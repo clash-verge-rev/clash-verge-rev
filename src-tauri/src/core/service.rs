@@ -884,12 +884,12 @@ impl ScheduledTask for ProviderSchedule {
             return Next::At(due);
         }
 
-        self.requested.take_if(|due| *due <= now);
-        Next::Run(
-            self.retry
-                .take_if(|(due, _)| *due <= now)
-                .map_or(1, |(_, attempt)| attempt),
-        )
+        let retry_attempt = self
+            .retry
+            .take_if(|(due, _)| *due <= now)
+            .map_or(1, |(_, attempt)| attempt);
+        let fresh_request = self.requested.take_if(|due| *due <= now).is_some();
+        Next::Run(if fresh_request { 1 } else { retry_attempt })
     }
 
     fn finished(&mut self, attempt: u32, result: std::thread::Result<Self::Output>, now: Instant) {
@@ -901,9 +901,7 @@ impl ScheduledTask for ProviderSchedule {
                     Type::Service,
                     "{pending} provider caches are not ready yet; retrying"
                 );
-                // A new request during backoff leaves the existing retry deadline and budget intact.
-                self.retry
-                    .get_or_insert_with(|| (now + constants::timing::RUNTIME_PROVIDER_SYNC_RETRY_DELAY, attempt + 1));
+                self.retry = Some((now + constants::timing::RUNTIME_PROVIDER_SYNC_RETRY_DELAY, attempt + 1));
             }
             Ok(Ok(ProviderSync { pending, .. })) => {
                 logging!(warn, Type::Service, "{pending} provider caches were not synced");
