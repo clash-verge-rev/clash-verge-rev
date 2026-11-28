@@ -1,6 +1,13 @@
 use futures::FutureExt as _;
 use parking_lot::Mutex;
-use std::{future::Future, panic::AssertUnwindSafe, sync::Arc};
+use std::{
+    future::Future,
+    panic::AssertUnwindSafe,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 use tokio::{
     sync::Notify,
     time::{Instant, sleep_until},
@@ -94,57 +101,46 @@ where
 }
 
 /// A request to run a job with at most one pending successor.
-pub struct CoalescingJob(Arc<Mailbox<bool>>);
+pub struct CoalescingJob(Arc<JobSignal>);
+
+#[derive(Default)]
+struct JobSignal {
+    pending: AtomicBool,
+    changed: Notify,
+}
 
 impl CoalescingJob {
     pub fn request(&self) {
-        self.0.update(|pending| !std::mem::replace(pending, true));
+        if !self.0.pending.swap(true, Ordering::Release) {
+            self.0.changed.notify_one();
+        }
     }
 }
 
 /// Reconcile on demand without interrupting work in progress.
 pub fn coalescing<Fut>(
     mut execute: impl FnMut() -> Fut + Send + 'static,
-    on_panic: impl FnMut() + Send + 'static,
+    mut on_panic: impl FnMut() + Send + 'static,
 ) -> (CoalescingJob, impl Future<Output = ()> + Send + 'static)
 where
     Fut: Future<Output = ()> + Send + 'static,
 {
-    let (mailbox, driver) = new(
-        Reconcile {
-            pending: false,
-            on_panic,
-        },
-        move |()| execute(),
-    );
-    (CoalescingJob(mailbox), driver)
-}
-
-struct Reconcile<P> {
-    pending: bool,
-    on_panic: P,
-}
-
-impl<P: FnMut()> ScheduledTask for Reconcile<P> {
-    type Input = bool;
-    type Work = ();
-    type Output = ();
-
-    fn on_input(&mut self, input: bool, _: Instant) {
-        self.pending = input;
-    }
-
-    fn next(&mut self, _: Instant) -> Next<()> {
-        if std::mem::take(&mut self.pending) {
-            Next::Run(())
-        } else {
-            Next::Idle
+    let signal = Arc::new(JobSignal::default());
+    let worker_signal = Arc::clone(&signal);
+    let driver = async move {
+        loop {
+            worker_signal.changed.notified().await;
+            // Requests coalesce until the driver claims the batch, even after it has been woken.
+            worker_signal.pending.swap(false, Ordering::Acquire);
+            let run = &mut execute;
+            if AssertUnwindSafe(async move { run().await })
+                .catch_unwind()
+                .await
+                .is_err()
+            {
+                on_panic();
+            }
         }
-    }
-
-    fn finished(&mut self, (): (), result: std::thread::Result<()>, _: Instant) {
-        if result.is_err() {
-            (self.on_panic)();
-        }
-    }
+    };
+    (CoalescingJob(signal), driver)
 }

@@ -109,6 +109,52 @@ async fn ready_disarm_wins_and_the_next_arm_starts_a_new_countdown() -> TestResu
     Ok(())
 }
 
+#[tokio::test]
+#[allow(clippy::panic, reason = "inject an unwind into a coalescing job")]
+async fn coalescing_preserves_one_pending_batch_through_a_panic() -> TestResult {
+    let (started, mut runs) = mpsc::unbounded_channel();
+    let (panicked, mut panics) = mpsc::unbounded_channel();
+    let mut first = true;
+    let (job, driver) = scheduled_task::coalescing(
+        move || {
+            let (release, wait) = oneshot::channel();
+            let _ = started.send(release);
+            let fail = std::mem::take(&mut first);
+            async move {
+                let _ = wait.await;
+                if fail {
+                    panic!("test job panic");
+                }
+            }
+        },
+        move || {
+            let _ = panicked.send(());
+        },
+    );
+    let mut driver = Box::pin(driver);
+
+    assert!(futures::poll!(driver.as_mut()).is_pending());
+    job.request();
+    job.request();
+    assert!(futures::poll!(driver.as_mut()).is_pending());
+    runs.try_recv()?.send(()).map_err(|()| "first job was dropped")?;
+    assert!(futures::poll!(driver.as_mut()).is_pending());
+    panics.try_recv()?;
+    assert!(runs.try_recv().is_err());
+
+    job.request();
+    assert!(futures::poll!(driver.as_mut()).is_pending());
+    let release = runs.try_recv()?;
+    job.request();
+    job.request();
+    release.send(()).map_err(|()| "second job was dropped")?;
+    assert!(futures::poll!(driver.as_mut()).is_pending());
+    runs.try_recv()?.send(()).map_err(|()| "successor was dropped")?;
+    assert!(futures::poll!(driver.as_mut()).is_pending());
+    assert!(runs.try_recv().is_err());
+    Ok(())
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_earlier_request_reschedules_an_idle_wait() -> TestResult {
     let (completed, mut results) = mpsc::unbounded_channel();
