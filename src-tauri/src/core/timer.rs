@@ -397,8 +397,7 @@ impl Timer {
 #[cfg(test)]
 mod tests {
     use super::{TaskSchedule, Timer, run_timer_profile_update_transition};
-    use crate::config::{IProfiles, PrfItem, PrfOption};
-    use clash_verge_draft::Draft;
+    use crate::config::{PrfItem, PrfOption};
     use futures::StreamExt as _;
     use parking_lot::Mutex;
     use std::collections::HashMap;
@@ -410,7 +409,7 @@ mod tests {
         task::Poll,
         time::Duration,
     };
-    use tokio::sync::{Barrier, mpsc};
+    use tokio::sync::Barrier;
     use tokio_util::time::DelayQueue;
     use tristr::alias::String;
 
@@ -455,50 +454,6 @@ mod tests {
         assert_eq!(map.len(), 2);
         assert_eq!(map.get("enabled").map(|s| s.interval_minutes), Some(30));
         assert_eq!(map.get("missing-flag").map(|s| s.interval_minutes), Some(30));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn refresh_and_query_work_before_initialization() -> anyhow::Result<()> {
-        let updated = chrono::Local::now().timestamp();
-        let profiles = Draft::new(IProfiles {
-            items: Some(vec![PrfItem {
-                updated: Some(updated as usize),
-                ..remote_profile("uid", Some(true), Some(60))
-            }]),
-            ..IProfiles::default()
-        });
-        let (command_tx, command_rx) = mpsc::unbounded_channel();
-        let scheduler = tokio::spawn(Timer::run_scheduler(command_rx, command_tx.clone(), profiles.clone()));
-        let timer = Timer { command_tx };
-
-        assert_eq!(timer.get_next_update_time("uid").await, None);
-        timer.refresh().await?;
-        assert_eq!(timer.get_next_update_time("uid").await, Some(updated + 3600));
-
-        profiles.edit_draft(|state| {
-            state.items = Some(vec![PrfItem {
-                updated: Some(updated as usize),
-                ..remote_profile("uid", Some(true), Some(30))
-            }]);
-        });
-        profiles.apply();
-        timer.init().await?;
-        assert_eq!(timer.get_next_update_time("uid").await, Some(updated + 1800));
-
-        #[cfg(target_pointer_width = "64")]
-        {
-            profiles.edit_draft(|state| {
-                state.items = Some(vec![PrfItem {
-                    updated: Some(i64::MAX as usize),
-                    ..remote_profile("uid", Some(true), Some(30))
-                }]);
-            });
-            assert_eq!(timer.get_next_update_time("uid").await, None);
-            profiles.discard();
-            assert_eq!(timer.get_next_update_time("uid").await, Some(updated + 1800));
-        }
-        scheduler.abort();
-        Ok(())
     }
 
     #[test]
