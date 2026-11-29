@@ -326,13 +326,6 @@ where
     start_sidecar().await
 }
 
-#[cfg(target_os = "windows")]
-enum HandoffOutcome {
-    NotReady,
-    Done,
-    Failed,
-}
-
 fn report_sidecar_failure(error: anyhow::Error, service_rejection: Option<&str>) -> anyhow::Error {
     let error = match service_rejection {
         Some(reason) => error.context(format!("Service core rejected: {reason}; Sidecar fallback failed")),
@@ -688,11 +681,6 @@ impl CoreManager {
             return result;
         }
 
-        #[cfg(target_os = "windows")]
-        if matches!(*self.get_running_mode(), RunningMode::Sidecar) {
-            self.spawn_service_handoff_watcher().await;
-        }
-
         result
     }
 
@@ -882,167 +870,6 @@ impl CoreManager {
         let attempts = (timing::SERVICE_WAIT_MAX.as_millis() / timing::SERVICE_WAIT_INTERVAL.as_millis()) as usize;
         let wait = crate::core::runstate::RUN_STATE.await_ready(attempts, timing::SERVICE_WAIT_INTERVAL);
         let _ = tokio::time::timeout(timing::SERVICE_WAIT_MAX, wait).await;
-    }
-
-    #[cfg(target_os = "windows")]
-    async fn spawn_service_handoff_watcher(&self) {
-        use crate::constants::timing;
-        use crate::process::AsyncHandler;
-        use std::sync::atomic::Ordering;
-        use std::time::Instant;
-
-        // An accepted Sidecar is the user's decision for this session, not a wait for the Service.
-        let needs_service = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false)
-            && !crate::core::runstate::RUN_STATE.state().sidecar_allowed;
-        if !needs_service {
-            return;
-        }
-
-        if self.handoff_watcher_running.swap(true, Ordering::AcqRel) {
-            return;
-        }
-
-        logging!(
-            info,
-            Type::Core,
-            "service not ready at startup; sidecar active, watching for handoff"
-        );
-
-        AsyncHandler::spawn(|| async move {
-            let manager = Self::global();
-            let started = Instant::now();
-            use crate::utils::retry::{RetryError, RetryPolicy, retry};
-            let attempts = std::num::NonZeroUsize::MIN.saturating_add(
-                (timing::SERVICE_HANDOFF_WINDOW.as_millis() / timing::SERVICE_HANDOFF_INTERVAL.as_millis()) as usize,
-            );
-            let _ = retry(RetryPolicy::fixed(attempts, std::time::Duration::ZERO), |_| async {
-                if started.elapsed() >= timing::SERVICE_HANDOFF_WINDOW {
-                    logging!(
-                        info,
-                        Type::Core,
-                        "service handoff window elapsed; staying in sidecar mode"
-                    );
-                    return Ok(());
-                }
-                // The window is checked before waiting, including the final handoff attempt.
-                tokio::time::sleep(timing::SERVICE_HANDOFF_INTERVAL).await;
-                if !matches!(*manager.get_running_mode(), RunningMode::Sidecar) {
-                    return Ok(());
-                }
-                match manager.try_handoff_sidecar_to_service().await {
-                    HandoffOutcome::Done => Ok(()),
-                    HandoffOutcome::Failed => {
-                        logging!(warn, Type::Core, "handoff attempt failed; staying in sidecar mode");
-                        Ok(())
-                    }
-                    HandoffOutcome::NotReady => Err(RetryError::Retry(())),
-                }
-            })
-            .await;
-            manager.handoff_watcher_running.store(false, Ordering::Release);
-        });
-    }
-
-    #[cfg(target_os = "windows")]
-    async fn refresh_service_readiness_for_handoff() -> bool {
-        if SERVICE_MANAGER.confirm_ready().await.is_err() {
-            return false;
-        }
-        crate::core::runstate::RUN_STATE.state().service_usable()
-    }
-
-    #[cfg(target_os = "windows")]
-    #[tracing::instrument(skip_all, level = "debug", fields(outcome = tracing::field::Empty))]
-    async fn try_handoff_sidecar_to_service(&self) -> HandoffOutcome {
-        // Before probing: a probe reply records an observation, which clears sidecar_allowed.
-        if crate::core::runstate::RUN_STATE.state().sidecar_allowed {
-            return HandoffOutcome::Done;
-        }
-        if !Self::refresh_service_readiness_for_handoff().await {
-            return HandoffOutcome::NotReady;
-        }
-
-        if !self.try_start_config_update() {
-            return HandoffOutcome::NotReady;
-        }
-        let _config_update = DropGuard::new((), |()| {
-            self.finish_config_update();
-        });
-
-        // Lock order is config then lifecycle.
-        let _life = self.lifecycle_lock.lock().await;
-
-        if !matches!(*self.get_running_mode(), RunningMode::Sidecar)
-            || !Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false)
-            || crate::core::runstate::RUN_STATE.state().sidecar_allowed
-        {
-            return HandoffOutcome::Done;
-        }
-
-        logging!(
-            info,
-            Type::Core,
-            "service became ready; handing off from sidecar to service"
-        );
-        if let Err(error) = self.stop_sidecar_after_proxy_clear().await {
-            logging!(
-                error,
-                Type::Core,
-                "failed to clear proxy before sidecar handoff: {error:#}"
-            );
-            return HandoffOutcome::Failed;
-        }
-
-        let service_result = run_ready_core_start_transition(
-            || self.start_core_by_service(),
-            || {
-                matches!(*self.get_running_mode(), RunningMode::Service)
-                    && self.current_core_readiness_generation().is_some()
-            },
-            || self.apply_proxy_after_start(),
-        )
-        .await;
-        let Err(service_error) = service_result else {
-            logging!(info, Type::Core, "handoff to service mode succeeded");
-            return HandoffOutcome::Done;
-        };
-
-        logging!(error, Type::Core, "handoff to service failed: {service_error:#}");
-        if let Err(cleanup_error) = self.controlled_stop_core_inner().await {
-            logging!(
-                error,
-                Type::Core,
-                "failed to stop service before sidecar fallback: {cleanup_error:#}"
-            );
-            return HandoffOutcome::Failed;
-        }
-
-        let sidecar_result = run_ready_core_start_transition(
-            || self.start_core_by_sidecar(),
-            || {
-                matches!(*self.get_running_mode(), RunningMode::Sidecar)
-                    && self.current_core_readiness_generation().is_some()
-            },
-            || self.apply_proxy_after_start(),
-        )
-        .await;
-        if let Err(sidecar_error) = sidecar_result {
-            logging!(error, Type::Core, "sidecar fallback failed: {sidecar_error:#}");
-            if let Err(cleanup_error) = self.rollback_failed_sidecar_transition().await {
-                logging!(
-                    error,
-                    Type::Core,
-                    "failed to clear proxy before sidecar rollback: {cleanup_error:#}"
-                );
-            }
-        } else {
-            logging!(
-                info,
-                Type::Core,
-                "sidecar fallback became ready and restored proxy state"
-            );
-        }
-        HandoffOutcome::Failed
     }
 }
 

@@ -3,12 +3,24 @@
 //! Proxy settings live per network service. A write that found no service wrote nothing, and a
 //! switch to another service leaves the proxy on the old one; both need the write repeated.
 
-use crate::{config::Config, core::CoreManager, core::proxy_control, process::AsyncHandler};
+use crate::{
+    config::Config,
+    core::{CoreManager, proxy_control},
+    process::AsyncHandler,
+};
 use clash_verge_logging::{Type, logging};
+use clash_verge_task::scheduled_task::{self, CoalescingJob};
 use parking_lot::Mutex;
+use std::sync::LazyLock;
 use sysproxy::NetworkServiceMonitor;
 
 static MONITOR: Mutex<Option<NetworkServiceMonitor>> = Mutex::new(None);
+
+static REAPPLY: LazyLock<CoalescingJob> = LazyLock::new(|| {
+    AsyncHandler::start_driver(scheduled_task::coalescing(reapply, || {
+        logging!(error, Type::Core, "network proxy reapply panicked");
+    }))
+});
 
 pub fn is_armed() -> bool {
     MONITOR.lock().is_some()
@@ -18,7 +30,7 @@ pub fn is_armed() -> bool {
 /// appearing from here on is never missed.
 pub fn start() {
     match NetworkServiceMonitor::start(|| {
-        AsyncHandler::spawn(reapply);
+        REAPPLY.request();
     }) {
         Ok(monitor) => {
             *MONITOR.lock() = Some(monitor);

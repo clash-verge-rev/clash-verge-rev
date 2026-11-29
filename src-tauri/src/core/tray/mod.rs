@@ -212,22 +212,9 @@ impl Tray {
             return Ok(());
         };
 
-        let verge = Config::verge().await.latest_arc();
-        let system_proxy = verge.enable_system_proxy.unwrap_or(false);
-        let tun_mode = verge.enable_tun_mode.unwrap_or(false);
-        let mode = {
-            Config::clash()
-                .await
-                .latest_arc()
-                .0
-                .get("mode")
-                .map_or("rule", |val| val.as_str().unwrap_or("rule"))
-                .to_owned()
-        };
-        let is_lightweight_mode = is_in_lightweight_mode();
-
+        let verge = Config::verge().await;
         let fetch_proxy_groups =
-            include_proxy_groups && verge.tray_proxy_groups_display_mode.as_deref() != Some("disable");
+            include_proxy_groups && verge.latest_arc().tray_proxy_groups_display_mode.as_deref() != Some("disable");
 
         // TODO: should update tray menu again when it was timeout error
         let (proxy_nodes_data, runtime_proxy_groups_order) = if fetch_proxy_groups {
@@ -257,29 +244,28 @@ impl Tray {
             (None, None)
         };
 
-        let verge = if fetch_proxy_groups {
-            Config::verge().await.latest_arc()
-        } else {
-            verge
-        };
-        let profiles = Config::profiles().await.latest_arc();
+        let clash = Config::clash().await;
+        let profiles = Config::profiles().await;
 
         let (tx, rx) = tokio::sync::oneshot::channel();
         let dispatch_handle = app_handle.clone();
         app_handle
             .run_on_main_thread(move || {
                 let _ = tx.send((|| -> Result<()> {
+                    let verge = verge.latest_arc();
+                    let clash = clash.latest_arc();
+                    let mode = clash.0.get("mode").and_then(|mode| mode.as_str()).unwrap_or("rule");
                     let menu = build_tray_menu(
                         &dispatch_handle,
                         TrayMenuOptions {
-                            mode: Some(mode.as_str()),
-                            system_proxy_enabled: system_proxy,
-                            tun_mode_enabled: tun_mode,
-                            is_lightweight_mode,
+                            mode: Some(mode),
+                            system_proxy_enabled: verge.enable_system_proxy.unwrap_or(false),
+                            tun_mode_enabled: verge.enable_tun_mode.unwrap_or(false),
+                            is_lightweight_mode: is_in_lightweight_mode(),
                             include_proxy_groups,
                         },
                         &verge,
-                        &profiles,
+                        &profiles.latest_arc(),
                         runtime_proxy_groups_order,
                         proxy_nodes_data,
                     )?;
