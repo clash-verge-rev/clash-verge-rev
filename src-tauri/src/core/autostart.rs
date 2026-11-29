@@ -20,7 +20,7 @@ pub async fn update_launch() -> Result<()> {
             use clash_verge_logging::logging_error;
             use tauri_plugin_autostart::ManagerExt as _;
 
-            let autostart_manager = app_handle.autolaunch();
+            let autostart_manager = app_handle.autostart();
             if is_enable {
                 logging_error!(Type::System, "{:?}", autostart_manager.enable());
             } else {

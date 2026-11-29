@@ -63,8 +63,9 @@ tracing-estuary = { git = "https://github.com/Tunglies/tracing-estuary.git", bra
 tauri-plugin-clash-verge-sysinfo = { path = "crates/tauri-plugin-clash-verge-sysinfo" }
 tracing = "0.1.44"
 
-tauri = { version = "2.12.7" }
-tauri-plugin-clipboard-manager = "2.5.0"
+tauri = { version = "=3.0.0-alpha.6" }
+tauri-runtime-wry = "=3.0.0-alpha.6"
+tauri-plugin-clipboard-manager = "=3.0.0-alpha.3"
 parking_lot = "0.13.0"
 anyhow = "1.0.105"
 futures = "0.3.34"
