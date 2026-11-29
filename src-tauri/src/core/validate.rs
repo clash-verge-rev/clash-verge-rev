@@ -143,7 +143,7 @@ impl fmt::Display for ValidationOutcome {
             Self::Valid => write!(f, "configuration is valid"),
             Self::Invalid { message, .. } => write!(f, "{message}"),
             Self::Skipped { reason } => write!(f, "Configuration validation skipped: {reason}"),
-            Self::Busy => write!(f, "Configuration validation is already running"),
+            Self::Busy => write!(f, "Another configuration operation is already running"),
         }
     }
 }
