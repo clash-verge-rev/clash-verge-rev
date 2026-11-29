@@ -73,7 +73,7 @@ const actionStyle = {
   transform: 'translateY(-50%)',
 } as const
 
-export const ConnectionRowItem = memo(
+const ConnectionRowItem = memo(
   function ConnectionRowItem({ row, closed, onShowDetail }: Props) {
     const { t } = useTranslation()
     const onDelete = useLockFn(async () => closeConnection(row.id))

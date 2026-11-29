@@ -1,5 +1,3 @@
-import { useMemo, useRef } from 'react'
-
 const TRAFFIC_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB']
 
 export interface ConnectionRowView {
@@ -113,67 +111,4 @@ export const createConnectionRowView = (connection: IConnectionsItem) => {
     searchableDestinationIP: connection.metadata.destinationIP || '',
     searchableProcess: connection.metadata.process || '',
   } satisfies ConnectionRowView
-}
-
-const sameConnectionRowView = (
-  left: ConnectionRowView,
-  right: ConnectionRowView,
-) =>
-  left.host === right.host &&
-  left.process === right.process &&
-  left.network === right.network &&
-  left.type === right.type &&
-  left.chains === right.chains &&
-  left.rule === right.rule &&
-  left.time === right.time &&
-  left.source === right.source &&
-  left.destination === right.destination &&
-  left.uploadText === right.uploadText &&
-  left.downloadText === right.downloadText &&
-  left.uploadSpeedText === right.uploadSpeedText &&
-  left.downloadSpeedText === right.downloadSpeedText &&
-  left.upload === right.upload &&
-  left.download === right.download &&
-  left.uploadSpeed === right.uploadSpeed &&
-  left.downloadSpeed === right.downloadSpeed &&
-  left.searchableHost === right.searchableHost &&
-  left.searchableDestinationIP === right.searchableDestinationIP &&
-  left.searchableProcess === right.searchableProcess
-
-export const useConnectionRowViews = (connections: IConnectionsItem[]) => {
-  const previousRowsRef = useRef(new Map<string, ConnectionRowView>())
-  const previousConnectionsRef = useRef(new Map<string, IConnectionsItem>())
-
-  return useMemo(() => {
-    const previousRows = previousRowsRef.current
-    const previousConnections = previousConnectionsRef.current
-    const nextRows = new Map<string, ConnectionRowView>()
-    const nextConnections = new Map<string, IConnectionsItem>()
-    const rows: ConnectionRowView[] = []
-
-    connections.forEach((connection) => {
-      nextConnections.set(connection.id, connection)
-
-      const previousRow = previousRows.get(connection.id)
-      const previousConnection = previousConnections.get(connection.id)
-
-      let row: ConnectionRowView
-      if (previousRow && previousConnection === connection) {
-        row = previousRow
-      } else {
-        const nextRow = createConnectionRowView(connection)
-        row =
-          previousRow && sameConnectionRowView(previousRow, nextRow)
-            ? previousRow
-            : nextRow
-      }
-
-      nextRows.set(connection.id, row)
-      rows.push(row)
-    })
-
-    previousRowsRef.current = nextRows
-    previousConnectionsRef.current = nextConnections
-    return rows
-  }, [connections])
 }
