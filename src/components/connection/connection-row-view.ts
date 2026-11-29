@@ -85,7 +85,7 @@ export const getConnectionTypeLabel = (connection: IConnectionsItem) => {
 export const getConnectionStartTime = (connection: IConnectionsItem) =>
   Date.parse(connection.start || '') || 0
 
-const createConnectionRowView = (connection: IConnectionsItem) => {
+export const createConnectionRowView = (connection: IConnectionsItem) => {
   const uploadSpeed = connection.curUpload ?? 0
   const downloadSpeed = connection.curDownload ?? 0
 
