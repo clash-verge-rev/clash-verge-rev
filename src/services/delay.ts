@@ -28,6 +28,11 @@ export interface DelayUpdate {
 
 const CACHE_TTL = 30 * 60 * 1000
 
+// Mihomo writes nanosecond fractions; the ECMAScript date-time format only
+// covers milliseconds, so longer fractions are not portable to `Date.parse`.
+const parseHistoryTime = (time: string) =>
+  Date.parse(time.replace(/(\.\d{3})\d+/, '$1'))
+
 class DelayManager {
   private cache = new Map<string, DelayUpdate>()
   private urlMap = new Map<string, string>()
@@ -242,6 +247,21 @@ class DelayManager {
     return entry
   }
 
+  /**
+   * The cached frontend measurement, unless the core has measured the member
+   * since: its own health checks (group `interval`, provider `health-check`)
+   * only reach `history`.
+   */
+  getCurrentUpdate(member: ResolvedProxyMember, group: string) {
+    const update = this.getDelayUpdate(member.ref.name, group)
+    if (!update || update.delay === -2) return update
+
+    const history = memberDetails(member)?.history
+    const last = history?.[history.length - 1]
+    if (last && parseHistoryTime(last.time) > update.updatedAt) return undefined
+    return update
+  }
+
   getDelay(name: string, group: string) {
     const update = this.getDelayUpdate(name, group)
     return update ? update.delay : -1
@@ -250,8 +270,7 @@ class DelayManager {
   getDelayFix(member: ResolvedProxyMember, group: string) {
     if (member.kind === 'unresolved') return -1
     const details = memberDetails(member)
-    const name = member.ref.name
-    const update = this.getDelayUpdate(name, group)
+    const update = this.getCurrentUpdate(member, group)
     if (update && (update.delay >= 0 || update.delay === -2)) {
       return update.delay
     }

@@ -13,7 +13,7 @@ const node = (memberIndex: number, delay: number, name = `${memberIndex}`) =>
       kind: 'node',
       ref: { kind: 'node', name, recordId: `${memberIndex}` },
       node: {
-        history: [{ delay }],
+        history: [{ time: '', delay }],
         source: { kind: 'provider', providerName: `${memberIndex}` },
       },
     },
