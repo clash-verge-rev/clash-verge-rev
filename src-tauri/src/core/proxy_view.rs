@@ -210,7 +210,7 @@ impl<'a> MemberResolver<'a> {
             .collect()
     }
 
-    fn resolve(&self, name: String, scoped: Option<&String>) -> ProxyMemberRef {
+    fn resolve(&self, name: String, scoped: impl FnOnce(&str) -> Option<&'a String>) -> ProxyMemberRef {
         if self.group_names.contains(&name) {
             ProxyMemberRef::Group { name }
         } else if let Some(record_id) = self.core_node_ids.get(&name) {
@@ -225,7 +225,7 @@ impl<'a> MemberResolver<'a> {
             }
         } else {
             let candidates = self.provider_candidates.get(&name).map_or(&[][..], Vec::as_slice);
-            match (scoped, candidates) {
+            match (scoped(&name), candidates) {
                 (Some(record_id), _) | (None, [(_, record_id)]) => ProxyMemberRef::Node {
                     name,
                     record_id: record_id.clone(),
@@ -415,12 +415,14 @@ fn build_group(name: String, proxy: Proxy, resolver: &MemberResolver<'_>) -> Pro
         .unwrap_or_default()
         .into_iter()
         .map(|member| {
-            let (occurrence, scoped) = seen
-                .entry(member.clone())
-                .or_insert_with(|| (0, resolver.scoped_candidates(&name, &member)));
-            let picked = scoped.get(*occurrence).or_else(|| scoped.first()).copied();
-            *occurrence += 1;
-            resolver.resolve(member, picked)
+            resolver.resolve(member, |member| {
+                let (occurrence, scoped) = seen
+                    .entry(member.to_owned())
+                    .or_insert_with(|| (0, resolver.scoped_candidates(&name, member)));
+                let picked = scoped.get(*occurrence).or_else(|| scoped.first()).copied();
+                *occurrence += 1;
+                picked
+            })
         })
         .collect();
 
