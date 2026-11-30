@@ -11,7 +11,6 @@ use crate::{
         CoreManager,
         handle::{self, Handle},
         listener::MIXED_PORT_KEY,
-        runtime_bundle::resolve_provider_path_conflicts,
         tray,
         validate::CoreConfigValidator,
     },
@@ -23,6 +22,7 @@ use anyhow::{Result, anyhow};
 use backon::{ExponentialBuilder, Retryable as _};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging, logging_error};
+use clash_verge_runtime_bundle::resolve_provider_path_conflicts;
 use serde_yaml_ng::{Mapping, Value};
 use std::{collections::HashSet, path::PathBuf};
 use tokio::sync::{Mutex, MutexGuard, OnceCell};

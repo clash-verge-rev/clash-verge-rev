@@ -1,12 +1,14 @@
-use anyhow::{Context as _, Result, bail};
+mod error;
+
+pub use error::RuntimeBundleError;
+
 use clash_verge_logging::{Type, logging};
-use clash_verge_service_ipc::{RemoteProvider, RuntimeAsset, RuntimeBundle};
 use serde_yaml_ng::{Mapping, Value};
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path, PathBuf, Prefix};
 
-pub(crate) const GEO_ASSETS: &[&str] = &[
+pub const GEO_ASSETS: &[&str] = &[
     "Country.mmdb",
     "ASN.mmdb",
     "geoip.dat",
@@ -17,10 +19,22 @@ pub(crate) const GEO_ASSETS: &[&str] = &[
 
 /// Provider identity used by the runtime config and core API.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RemoteProviderRef {
+pub struct RemoteProviderRef {
     pub section: &'static str,
     pub name: String,
-    pub provider: RemoteProvider,
+    pub destination: String,
+    pub url: String,
+}
+
+pub struct RuntimeAsset {
+    pub source: String,
+    pub destination: String,
+}
+
+pub struct RuntimeBundlePlan {
+    pub yaml: String,
+    pub assets: Vec<RuntimeAsset>,
+    pub remote_providers: Vec<RemoteProviderRef>,
 }
 
 struct RuntimeParts {
@@ -29,29 +43,29 @@ struct RuntimeParts {
     remote_providers: Vec<RemoteProviderRef>,
 }
 
-pub(crate) async fn collect_runtime_bundle(config_file: &Path, core_path: &Path) -> Result<RuntimeBundle> {
+type Result<T> = std::result::Result<T, RuntimeBundleError>;
+
+pub async fn collect_runtime_bundle(config_file: &Path) -> Result<RuntimeBundlePlan> {
     let yaml = tokio::fs::read_to_string(config_file)
         .await
-        .with_context(|| format!("failed to read runtime config {config_file:?}"))?;
-    let config: Value =
-        serde_yaml_ng::from_str(&yaml).with_context(|| format!("failed to parse runtime config {config_file:?}"))?;
-    let config_root = config_file
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("runtime config has no parent directory"))?;
+        .map_err(|source| RuntimeBundleError::ReadConfig {
+            path: config_file.to_owned(),
+            source,
+        })?;
+    let config: Value = serde_yaml_ng::from_str(&yaml).map_err(|source| RuntimeBundleError::ParseConfig {
+        path: config_file.to_owned(),
+        source,
+    })?;
+    let config_root = config_file.parent().ok_or(RuntimeBundleError::MissingConfigDirectory)?;
     let parts = collect_runtime_parts(config, config_root)?;
-    Ok(RuntimeBundle {
-        yaml: serde_yaml_ng::to_string(&parts.config).context("failed to serialize service runtime config")?,
+    Ok(RuntimeBundlePlan {
+        yaml: serde_yaml_ng::to_string(&parts.config).map_err(RuntimeBundleError::SerializeConfig)?,
         assets: parts.assets,
-        remote_providers: parts
-            .remote_providers
-            .into_iter()
-            .map(|declared| declared.provider)
-            .collect(),
-        core_path: core_path.to_string_lossy().into_owned(),
+        remote_providers: parts.remote_providers,
     })
 }
 
-pub(crate) fn remote_providers_of(config: &Mapping, config_root: &Path) -> Result<Vec<RemoteProviderRef>> {
+pub fn remote_providers_of(config: &Mapping, config_root: &Path) -> Result<Vec<RemoteProviderRef>> {
     Ok(collect_runtime_parts(Value::Mapping(config.clone()), config_root)?.remote_providers)
 }
 
@@ -61,7 +75,7 @@ struct ProviderPathOwners {
     local: bool,
 }
 
-pub(crate) fn resolve_provider_path_conflicts(config: &mut Mapping, config_root: &Path) -> Result<()> {
+pub fn resolve_provider_path_conflicts(config: &mut Mapping, config_root: &Path) -> Result<()> {
     let config_root = std::fs::canonicalize(config_root)?;
     let mut paths = BTreeMap::<String, ProviderPathOwners>::new();
     let mut reserved: HashSet<String> = GEO_ASSETS.iter().map(|name| (*name).to_owned()).collect();
@@ -122,7 +136,7 @@ fn allocate_provider_destination(destination: &str, url: &str, reserved: &mut Ha
     digest.update(destination.as_bytes());
     digest.update([0]);
     digest.update(url.as_bytes());
-    let digest: String = crate::utils::help::hex_encode(&digest.finalize());
+    let digest = hex::encode(digest.finalize());
     let path = Path::new(destination);
     let extension = path
         .extension()
@@ -214,26 +228,21 @@ fn collect_provider_assets(
             (true, Some(url)) => {
                 let destination = provider_destination(config_root, raw_path)?;
                 // Reserve remote destinations too; copied and downloaded files must not collide.
-                match remote_providers
-                    .iter()
-                    .find(|declared| declared.provider.destination == destination)
-                {
-                    Some(declared) if declared.provider.url == url => {}
-                    Some(_) => {
-                        bail!("runtime provider destination {destination:?} is declared for two different sources")
-                    }
-                    None => {
-                        if !destinations.insert(destination.clone()) {
-                            bail!("runtime provider destination {destination:?} is claimed more than once");
-                        }
-                        remote_providers.push(RemoteProviderRef {
-                            section,
-                            name: name.as_str().unwrap_or_default().to_owned(),
-                            provider: RemoteProvider {
-                                destination: destination.clone(),
-                                url,
-                            },
-                        });
+                if destinations.insert(destination.clone()) {
+                    remote_providers.push(RemoteProviderRef {
+                        section,
+                        name: name.as_str().unwrap_or_default().to_owned(),
+                        destination: destination.clone(),
+                        url,
+                    });
+                } else {
+                    match remote_providers
+                        .iter()
+                        .find(|declared| declared.destination == destination)
+                    {
+                        Some(declared) if declared.url == url => {}
+                        Some(_) => return Err(RuntimeBundleError::DifferentSources(destination)),
+                        None => return Err(RuntimeBundleError::DuplicateDestination(destination)),
                     }
                 }
                 destination
@@ -347,10 +356,13 @@ fn local_provider_source(config_root: &Path, raw_path: &str) -> Result<PathBuf> 
         config_root.join(path)
     };
     let canonical_source =
-        std::fs::canonicalize(&source).with_context(|| format!("local runtime provider is unavailable: {source:?}"))?;
+        std::fs::canonicalize(&source).map_err(|error| RuntimeBundleError::LocalProviderUnavailable {
+            path: source,
+            source: error,
+        })?;
     canonical_source
         .strip_prefix(config_root)
-        .map_err(|_| anyhow::anyhow!("local runtime provider is outside the config root: {canonical_source:?}"))?;
+        .map_err(|_| RuntimeBundleError::LocalProviderOutsideRoot(canonical_source.clone()))?;
     Ok(canonical_source)
 }
 
@@ -360,7 +372,7 @@ fn provider_destination(config_root: &Path, raw_path: &str) -> Result<String> {
         .components()
         .any(|component| matches!(component, Component::ParentDir))
     {
-        bail!("runtime provider destination traverses outside the runtime");
+        return Err(RuntimeBundleError::DestinationOutsideRuntime);
     }
     if path.is_absolute() {
         let normalized = canonicalize_with_missing_tail(path)?;
@@ -376,11 +388,11 @@ fn canonicalize_with_missing_tail(path: &Path) -> Result<PathBuf> {
     while !ancestor.exists() {
         let name = ancestor
             .file_name()
-            .ok_or_else(|| anyhow::anyhow!("runtime provider path has no existing ancestor: {path:?}"))?;
+            .ok_or_else(|| RuntimeBundleError::MissingAncestor(path.to_owned()))?;
         tail.push(name.to_owned());
         ancestor = ancestor
             .parent()
-            .ok_or_else(|| anyhow::anyhow!("runtime provider path has no existing ancestor: {path:?}"))?;
+            .ok_or_else(|| RuntimeBundleError::MissingAncestor(path.to_owned()))?;
     }
     let mut normalized = std::fs::canonicalize(ancestor)?;
     for component in tail.iter().rev() {
@@ -392,7 +404,7 @@ fn canonicalize_with_missing_tail(path: &Path) -> Result<PathBuf> {
 fn destination_below_root(config_root: &Path, path: &Path) -> Result<String> {
     let relative = path
         .strip_prefix(config_root)
-        .map_err(|_| anyhow::anyhow!("runtime provider path is outside the config root: {path:?}"))?;
+        .map_err(|_| RuntimeBundleError::ProviderOutsideRoot(path.to_owned()))?;
     normalized_destination(relative)
 }
 
@@ -402,11 +414,11 @@ fn normalized_destination(relative: &Path) -> Result<String> {
         match component {
             Component::Normal(component) => destination.push(component),
             Component::CurDir => {}
-            _ => bail!("local runtime provider destination traverses outside the runtime"),
+            _ => return Err(RuntimeBundleError::LocalDestinationOutsideRuntime),
         }
     }
     if destination.as_os_str().is_empty() {
-        bail!("local runtime provider destination is empty");
+        return Err(RuntimeBundleError::EmptyDestination);
     }
     Ok(destination.to_string_lossy().replace('\\', "/"))
 }
@@ -416,7 +428,8 @@ mod tests {
     use super::{collect_runtime_bundle, remote_providers_of, resolve_provider_path_conflicts};
 
     #[tokio::test]
-    async fn conflicting_sources_get_separate_paths_in_config_bundle_and_readback() -> anyhow::Result<()> {
+    async fn conflicting_sources_get_separate_paths_in_config_bundle_and_readback()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
         let root = std::env::temp_dir().join(format!("clash-verge-provider-paths-{}", std::process::id()));
         std::fs::create_dir_all(&root)?;
         let mut config: serde_yaml_ng::Mapping = serde_yaml_ng::from_str(
@@ -433,7 +446,7 @@ mod tests {
         resolve_provider_path_conflicts(&mut config, &root)?;
         let config_file = root.join("config.yaml");
         std::fs::write(&config_file, serde_yaml_ng::to_string(&config)?)?;
-        let bundle = collect_runtime_bundle(&config_file, &root.join("mihomo")).await?;
+        let bundle = collect_runtime_bundle(&config_file).await?;
         let paths = &config["rule-providers"];
         assert_ne!(paths["AppleDev"]["path"], paths["mirror"]["path"]);
         resolve_provider_path_conflicts(&mut reordered, &root)?;
@@ -452,11 +465,8 @@ mod tests {
         let readback = remote_providers_of(&config, &root)?;
         assert_eq!(bundle.remote_providers.len(), 2);
         for declared in readback {
-            assert!(bundle.remote_providers.contains(&declared.provider));
-            assert_eq!(
-                config[declared.section][&declared.name]["path"],
-                declared.provider.destination
-            );
+            assert!(bundle.remote_providers.contains(&declared));
+            assert_eq!(config[declared.section][&declared.name]["path"], declared.destination);
             assert_eq!(
                 config[declared.section][&declared.name]["url"],
                 original[declared.section][&declared.name]["url"]
@@ -467,7 +477,8 @@ mod tests {
     }
 
     #[test]
-    fn allocated_provider_paths_do_not_claim_another_declared_path() -> anyhow::Result<()> {
+    fn allocated_provider_paths_do_not_claim_another_declared_path()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
         let root = std::env::temp_dir();
         let original: serde_yaml_ng::Mapping = serde_yaml_ng::from_str(
             "proxy-providers:\n  a:\n    type: http\n    url: https://one.example/p.yaml\n    path: ./providers/shared.yaml\nrule-providers:\n  b:\n    type: http\n    url: https://two.example/r.yaml\n    path: ./providers/shared.yaml\n",
@@ -489,7 +500,8 @@ mod tests {
     }
 
     #[test]
-    fn provider_path_resolution_leaves_shared_sources_and_local_files_unchanged() -> anyhow::Result<()> {
+    fn provider_path_resolution_leaves_shared_sources_and_local_files_unchanged()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
         let mut config: serde_yaml_ng::Mapping = serde_yaml_ng::from_str(
             "rule-providers:\n  a:\n    type: http\n    url: https://one.example/r.yaml\n    path: ./rules/shared.yaml\n  b:\n    type: http\n    url: https://one.example/r.yaml\n    path: ./rules/shared.yaml\n  local:\n    type: file\n    path: ./rules/local.yaml\n  remote:\n    type: http\n    url: https://two.example/r.yaml\n    path: ./rules/local.yaml\n  mirror:\n    type: http\n    url: https://three.example/r.yaml\n    path: ./rules/local.yaml\n",
         )?;
@@ -500,7 +512,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn collects_only_local_providers_and_existing_geo_assets() -> anyhow::Result<()> {
+    async fn collects_only_local_providers_and_existing_geo_assets()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
         let root = std::env::temp_dir().join(format!("clash-verge-runtime-bundle-{}", std::process::id()));
         std::fs::create_dir_all(root.join("providers"))?;
         std::fs::write(root.join("providers/local.yaml"), b"proxies: []\n")?;
@@ -516,10 +529,8 @@ mod tests {
                 absolute_remote.display()
             ),
         )?;
-        let core = root.join("mihomo");
-        std::fs::write(&core, b"core")?;
 
-        let bundle = collect_runtime_bundle(&config, &core).await?;
+        let bundle = collect_runtime_bundle(&config).await?;
 
         let bundled_config: serde_yaml_ng::Value = serde_yaml_ng::from_str(&bundle.yaml)?;
         assert_eq!(
@@ -560,7 +571,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn two_names_for_one_remote_file_are_folded_rather_than_refused() -> anyhow::Result<()> {
+    async fn two_names_for_one_remote_file_are_folded_rather_than_refused()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
         // Identical repeats are one service-side file and are safe to fold.
         let root = std::env::temp_dir().join(format!("clash-verge-bundle-dup-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -570,10 +582,8 @@ mod tests {
             &config,
             "rule-providers:\n  a:\n    type: http\n    url: https://one.example/x.yaml\n    path: ./rules/x.yaml\n  b:\n    type: http\n    url: https://one.example/x.yaml\n    path: ./rules/x.yaml\n",
         )?;
-        let core = root.join("mihomo");
-        std::fs::write(&core, b"core")?;
 
-        let bundle = collect_runtime_bundle(&config, &core).await?;
+        let bundle = collect_runtime_bundle(&config).await?;
 
         assert_eq!(bundle.remote_providers.len(), 1, "one file, declared twice");
         assert_eq!(bundle.remote_providers[0].destination, "rules/x.yaml");
@@ -582,7 +592,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn two_sources_for_one_remote_file_are_refused() -> anyhow::Result<()> {
+    async fn two_sources_for_one_remote_file_are_refused() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let root = std::env::temp_dir().join(format!("clash-verge-bundle-conflict-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root)?;
@@ -591,11 +601,9 @@ mod tests {
             &config,
             "rule-providers:\n  a:\n    type: http\n    url: https://one.example/x.yaml\n    path: ./rules/x.yaml\n  b:\n    type: http\n    url: https://two.example/x.yaml\n    path: ./rules/x.yaml\n",
         )?;
-        let core = root.join("mihomo");
-        std::fs::write(&core, b"core")?;
 
-        let Err(error) = collect_runtime_bundle(&config, &core).await else {
-            anyhow::bail!("two sources cannot own one file");
+        let Err(error) = collect_runtime_bundle(&config).await else {
+            return Err("two sources cannot own one file".into());
         };
 
         assert!(error.to_string().contains("two different sources"), "{error}");
@@ -604,7 +612,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_odd_provider_is_left_alone_instead_of_failing_the_whole_bundle() -> anyhow::Result<()> {
+    async fn an_odd_provider_is_left_alone_instead_of_failing_the_whole_bundle()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
         // Odd providers accepted by mihomo must not block the rest of the bundle.
         let root = std::env::temp_dir().join(format!("clash-verge-bundle-odd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -614,10 +623,8 @@ mod tests {
             &config,
             "rule-providers:\n  nourl:\n    type: http\n    path: ./rules/nourl.yaml\n  missing:\n    type: inline\n    url: https://one.example/i.yaml\n    path: ./rules/missing.yaml\n  good:\n    type: http\n    url: https://one.example/g.yaml\n    path: ./rules/g.yaml\n",
         )?;
-        let core = root.join("mihomo");
-        std::fs::write(&core, b"core")?;
 
-        let bundle = collect_runtime_bundle(&config, &core).await?;
+        let bundle = collect_runtime_bundle(&config).await?;
 
         assert_eq!(
             bundle.remote_providers.len(),
@@ -636,13 +643,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rejects_provider_paths_outside_the_config_root() -> anyhow::Result<()> {
+    async fn rejects_provider_paths_outside_the_config_root() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let root = std::env::temp_dir().join(format!("clash-verge-runtime-bundle-outside-{}", std::process::id()));
         std::fs::create_dir_all(&root)?;
         let config = root.join("config.yaml");
         let outside = root
             .parent()
-            .ok_or_else(|| anyhow::anyhow!("test root has no parent"))?
+            .ok_or("test root has no parent")?
             .join(format!("outside-{}.yaml", std::process::id()));
         std::fs::write(
             &config,
@@ -651,11 +658,9 @@ mod tests {
                 outside.display()
             ),
         )?;
-        let core = root.join("mihomo");
-        std::fs::write(&core, b"core")?;
 
-        let Err(error) = collect_runtime_bundle(&config, &core).await else {
-            anyhow::bail!("outside provider path must be rejected");
+        let Err(error) = collect_runtime_bundle(&config).await else {
+            return Err("outside provider path must be rejected".into());
         };
 
         assert!(error.to_string().contains("outside the config root"));

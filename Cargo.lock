@@ -1099,6 +1099,7 @@ dependencies = [
  "clash-verge-logging",
  "clash-verge-media-unlock",
  "clash-verge-profile",
+ "clash-verge-runtime-bundle",
  "clash-verge-signal",
  "clash-verge-subscription",
  "clash-verge-task",
@@ -1235,6 +1236,19 @@ dependencies = [
  "specta",
  "thiserror 2.0.20",
  "tristr",
+]
+
+[[package]]
+name = "clash-verge-runtime-bundle"
+version = "0.1.0"
+dependencies = [
+ "clash-verge-logging",
+ "hex",
+ "log",
+ "serde_yaml_ng",
+ "sha2 0.11.2",
+ "thiserror 2.0.20",
+ "tokio",
 ]
 
 [[package]]
