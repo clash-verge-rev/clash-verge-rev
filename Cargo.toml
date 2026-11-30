@@ -68,6 +68,7 @@ tauri = { version = "2.13.0" }
 tauri-plugin-clipboard-manager = "2.5.0"
 parking_lot = "0.13.0"
 anyhow = "1.0.105"
+thiserror = "2.0.20"
 futures = "0.3.34"
 loom = "0.7.3"
 proptest = "1.12.0"
