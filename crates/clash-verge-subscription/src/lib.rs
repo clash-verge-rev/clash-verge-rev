@@ -1,5 +1,7 @@
+mod deep_link;
 mod error;
 
+pub use deep_link::{SubscriptionLink, decode_subscription_link};
 pub use error::SubscriptionError;
 
 use http::HeaderMap;
