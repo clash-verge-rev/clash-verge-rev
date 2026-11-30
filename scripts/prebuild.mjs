@@ -589,32 +589,35 @@ async function resolveServiceBundle() {
     .split(/\r?\n/)
     .find((line) => line.trimStart().startsWith('clash_verge_service_ipc ='))
   const sourcePath = serviceDependency?.match(/\bpath\s*=\s*"([^"]+)"/)?.[1]
-  if (sourcePath) {
-    const manifest = path.resolve(cwd, 'src-tauri', sourcePath, 'Cargo.toml')
+  const git = serviceDependency?.match(/\bgit\s*=\s*"([^"]+)"/)?.[1]
+  const rev = serviceDependency?.match(/\brev\s*=\s*"([^"]+)"/)?.[1]
+  if (sourcePath || (git && rev)) {
+    const source = sourcePath
+      ? ['--path', path.resolve(cwd, 'src-tauri', sourcePath)]
+      : ['--git', git, '--rev', rev]
     const targetDirectory = path.join(cwd, 'target', 'bundled-service')
+    const installRoot = path.join(targetDirectory, SIDECAR_HOST, 'install')
     execFileSync(
       'cargo',
       [
-        'build',
-        '--manifest-path',
-        manifest,
+        'install',
+        ...source,
+        '--locked',
+        '--root',
+        installRoot,
         '--target-dir',
         targetDirectory,
         '--target',
         SIDECAR_HOST,
-        '--release',
         '--features',
         'standalone,client',
-        '--bins',
+        ...SERVICE_BINARIES.flatMap((name) => ['--bin', name]),
       ],
       { stdio: 'inherit' },
     )
     await fsp.mkdir(SERVICE_DIR, { recursive: true })
     for (const { sourceFile, targetPath } of files) {
-      await fsp.copyFile(
-        path.join(targetDirectory, SIDECAR_HOST, 'release', sourceFile),
-        targetPath,
-      )
+      await fsp.copyFile(path.join(installRoot, 'bin', sourceFile), targetPath)
       if (platform !== 'win32') await fsp.chmod(targetPath, 0o755)
       await updateHashCache(targetPath)
     }
