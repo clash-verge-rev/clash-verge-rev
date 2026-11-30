@@ -1,0 +1,17 @@
+[package]
+name = "clash-verge-profile-script"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+boa_engine = { workspace = true }
+clash-verge-logging = { workspace = true }
+log = { workspace = true }
+parking_lot = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml_ng = { workspace = true }
+tokio = { workspace = true }
+tristr = { workspace = true }
+
+[lints]
+workspace = true

@@ -1099,6 +1099,7 @@ dependencies = [
  "clash-verge-logging",
  "clash-verge-media-unlock",
  "clash-verge-profile",
+ "clash-verge-profile-script",
  "clash-verge-runtime-bundle",
  "clash-verge-signal",
  "clash-verge-subscription",
@@ -1235,6 +1236,20 @@ dependencies = [
  "serde_yaml_ng",
  "specta",
  "thiserror 2.0.20",
+ "tristr",
+]
+
+[[package]]
+name = "clash-verge-profile-script"
+version = "0.1.0"
+dependencies = [
+ "boa_engine",
+ "clash-verge-logging",
+ "log",
+ "parking_lot 0.13.0",
+ "serde_json",
+ "serde_yaml_ng",
+ "tokio",
  "tristr",
 ]
 
