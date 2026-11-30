@@ -265,7 +265,7 @@ pub async fn enhance(
         exists_keys,
         logs,
         discarded_keys,
-    } = render(profile, settings.render, dns_config).await;
+    } = render(profile, settings.render, dns_config, clash_verge_profile_script::execute).await;
     notify_discarded_keys(discarded_keys);
 
     Ok((config, exists_keys, logs, dns_override))

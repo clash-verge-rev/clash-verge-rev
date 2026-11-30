@@ -22,6 +22,7 @@ use std::sync::Arc;
 use tristr::alias::String;
 
 pub type ResultLog = Vec<(String, String)>;
+pub type ScriptOutcome = (Result<Mapping, std::string::String>, ResultLog);
 
 pub const ITEM_SCRIPT: &str = "// Define main function (script entry)
 
@@ -79,14 +80,14 @@ pub struct RenderedConfig {
     pub discarded_keys: Vec<String>,
 }
 
-async fn process_override_items(
+async fn process_override_items<Fut: Future<Output = ScriptOutcome> + Send>(
     mut config: Mapping,
     mut exists_keys: Vec<String>,
     mut result_map: HashMap<String, ResultLog>,
-    merge_item: Arc<ChainItem>,
-    script_item: Arc<ChainItem>,
+    (merge_item, script_item): (Arc<ChainItem>, Arc<ChainItem>),
     profile_name: &str,
     authoritative: &AuthoritativeFields,
+    execute_script: &(impl Fn(String, serde_json::Value, String) -> Fut + Sync),
 ) -> (Mapping, Vec<String>, HashMap<String, ResultLog>) {
     if let ChainType::Merge(merge) = &merge_item.data {
         exists_keys.extend(use_keys(merge));
@@ -104,7 +105,8 @@ async fn process_override_items(
 
     if let ChainType::Script(script) = &script_item.data {
         let before = authoritative.current(&config);
-        let (res_config, changed_keys, mut logs) = use_script(script.clone(), config, profile_name.into()).await;
+        let (res_config, changed_keys, mut logs) =
+            use_script(script.clone(), config, profile_name.into(), execute_script).await;
         exists_keys.extend(changed_keys);
         config = res_config;
         logs.extend(
@@ -633,7 +635,12 @@ fn merge_dns_config(mut config: Mapping, mut dns_config: Mapping) -> (Mapping, M
     (config, applied)
 }
 
-pub async fn render(profile: RenderProfile, settings: RenderSettings, dns_config: Option<Mapping>) -> RenderedConfig {
+pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
+    profile: RenderProfile,
+    settings: RenderSettings,
+    dns_config: Option<Mapping>,
+    execute_script: impl Fn(String, serde_json::Value, String) -> Fut + Send + Sync,
+) -> RenderedConfig {
     let RenderSettings {
         clash_config,
         enable_tun,
@@ -687,10 +694,10 @@ pub async fn render(profile: RenderProfile, settings: RenderSettings, dns_config
         config,
         exists_keys,
         result_map,
-        global_merge,
-        global_script,
+        (global_merge, global_script),
         profile_name.as_str(),
         &authoritative,
+        &execute_script,
     )
     .await;
 
@@ -698,10 +705,10 @@ pub async fn render(profile: RenderProfile, settings: RenderSettings, dns_config
         config,
         exists_keys,
         result_map,
-        merge_item,
-        script_item,
+        (merge_item, script_item),
         profile_name.as_str(),
         &authoritative,
+        &execute_script,
     )
     .await;
 
@@ -1178,14 +1185,21 @@ mod authoritative_field_tests {
 #[cfg(test)]
 mod tests {
     use super::{
-        AuthoritativeFields, ChainItem, ChainType, Mapping, cleanup_proxy_groups, ensure_lan_bind_address,
-        process_override_items, use_keys,
+        AuthoritativeFields, ChainItem, ChainType, Mapping, ScriptOutcome, String, cleanup_proxy_groups,
+        ensure_lan_bind_address, process_override_items, use_keys,
     };
     use std::collections::HashMap;
+    use std::future::{Ready, ready};
     use std::sync::Arc;
 
     fn mapping(yaml: &str) -> serde_yaml_ng::Mapping {
         serde_yaml_ng::from_str(yaml).expect("test config should be valid")
+    }
+
+    fn apply_script_fixture(script: String, input: serde_json::Value, _: String) -> Ready<ScriptOutcome> {
+        let mut config: Mapping = serde_json::from_value(input).expect("script input should be a mapping");
+        config.extend(mapping(script.as_str()));
+        ready((Ok(config), vec![]))
     }
 
     #[tokio::test]
@@ -1203,18 +1217,11 @@ mod tests {
             "dns: {ipv6: false, nameserver-policy: {merge.example: 1.1.1.1}}\n\
              hosts: {merge.example: 192.0.2.3}",
         );
-        let script = r#"function main(config) {
-            config.dns = {
-                ipv6: false,
-                nameserver: ["4.4.4.4"],
-                "nameserver-policy": {"script.example": "4.4.4.4"},
-                "proxy-server-nameserver": ["4.4.4.4"],
-                fallback: ["4.4.4.4"],
-                listen: "127.0.0.1:1053"
-            };
-            config.hosts = {"script.example": "192.0.2.4"};
-            return config;
-        }"#;
+        let script = r#"dns: {ipv6: false, nameserver: ["4.4.4.4"],
+                             nameserver-policy: {script.example: "4.4.4.4"},
+                             proxy-server-nameserver: ["4.4.4.4"], fallback: ["4.4.4.4"],
+                             listen: "127.0.0.1:1053"}
+hosts: {script.example: "192.0.2.4"}"#;
 
         for enabled in [false, true] {
             let (config, dns_settings) = if enabled {
@@ -1234,26 +1241,32 @@ mod tests {
                 config,
                 vec![],
                 HashMap::new(),
-                merge_item("global-merge"),
-                Arc::new(ChainItem {
-                    uid: "global-script".into(),
-                    data: ChainType::Script(script.into()),
-                }),
+                (
+                    merge_item("global-merge"),
+                    Arc::new(ChainItem {
+                        uid: "global-script".into(),
+                        data: ChainType::Script(script.into()),
+                    }),
+                ),
                 profile_name,
                 &authoritative,
+                &apply_script_fixture,
             )
             .await;
             let (config, _, logs) = process_override_items(
                 config,
                 keys,
                 logs,
-                merge_item("profile-merge"),
-                Arc::new(ChainItem {
-                    uid: "profile-script".into(),
-                    data: ChainType::Script(script.into()),
-                }),
+                (
+                    merge_item("profile-merge"),
+                    Arc::new(ChainItem {
+                        uid: "profile-script".into(),
+                        data: ChainType::Script(script.into()),
+                    }),
+                ),
                 profile_name,
                 &authoritative,
+                &apply_script_fixture,
             )
             .await;
             let manual = config.clone();
@@ -1300,14 +1313,9 @@ mod tests {
         let global_script = Arc::new(ChainItem {
             uid: "Script".into(),
             data: ChainType::Script(
-                r#"function main(config) {
-              config["global-script-wins"] = "global-script";
-              config["profile-merge-wins"] = "global-script";
-              config["profile-script-wins"] = "global-script";
-              config.nested.winner = "global-script";
-              return config;
-            }"#
-                .into(),
+                r"{global-script-wins: global-script, profile-merge-wins: global-script,
+                   profile-script-wins: global-script, nested: {winner: global-script}}"
+                    .into(),
             ),
         });
         let profile_merge = Arc::new(ChainItem {
@@ -1319,14 +1327,7 @@ mod tests {
         });
         let profile_script = Arc::new(ChainItem {
             uid: "profile-script".into(),
-            data: ChainType::Script(
-                r#"function main(config) {
-              config["profile-script-wins"] = "profile-script";
-              config.nested.winner = "profile-script";
-              return config;
-            }"#
-                .into(),
-            ),
+            data: ChainType::Script(r"{profile-script-wins: profile-script, nested: {winner: profile-script}}".into()),
         });
 
         let profile_name = "test-profile";
@@ -1335,20 +1336,20 @@ mod tests {
             config,
             exists_keys,
             HashMap::new(),
-            global_merge,
-            global_script,
+            (global_merge, global_script),
             profile_name,
             &authoritative,
+            &apply_script_fixture,
         )
         .await;
         let (config, exists_keys, _) = process_override_items(
             config,
             exists_keys,
             result_map,
-            profile_merge,
-            profile_script,
+            (profile_merge, profile_script),
             profile_name,
             &authoritative,
+            &apply_script_fixture,
         )
         .await;
 

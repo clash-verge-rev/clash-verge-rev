@@ -1185,7 +1185,6 @@ name = "clash-verge-config-render"
 version = "0.1.0"
 dependencies = [
  "clash-verge-logging",
- "clash-verge-profile-script",
  "log",
  "serde",
  "serde_json",
