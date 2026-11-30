@@ -49,4 +49,9 @@ prepend: []
 append: []
 
 delete: []
+
+# fallback-order maps subscription fallback group names to explicit proxy priorities.
+# Each refresh keeps the order of members still present and adds new members at the end.
+# fallback-order:
+#   Group Name: [Preferred Proxy, Backup Proxy]
 ";

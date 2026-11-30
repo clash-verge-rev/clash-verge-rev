@@ -381,6 +381,11 @@ export interface TranslationResources {
             nameExists: string
             nameRequired: string
           }
+          fallbackPriority: {
+            description: string
+            dragHandle: string
+            title: string
+          }
           fields: {
             excludeFilter: string
             excludeType: string

@@ -1,12 +1,14 @@
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::{Mapping, Sequence, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SeqMap {
     pub prepend: Sequence,
     pub append: Sequence,
     pub delete: Vec<String>,
+    #[serde(default, rename = "fallback-order", skip_serializing_if = "HashMap::is_empty")]
+    pub fallback_order: HashMap<String, Vec<String>>,
 }
 
 fn collect_proxy_names(seq: &Sequence) -> Vec<String> {
@@ -26,11 +28,80 @@ fn is_selector_group(group_map: &Mapping) -> bool {
     })
 }
 
+fn fallback_group_name(group: &Value) -> Option<&str> {
+    if group.get("type").and_then(Value::as_str) == Some("fallback") {
+        group.get("name").and_then(Value::as_str)
+    } else {
+        None
+    }
+}
+
+fn sort_fallback_members(members: &mut [Value], order: &[String]) {
+    let ranks = order
+        .iter()
+        .map(String::as_str)
+        .enumerate()
+        .map(|(index, name)| (name, index))
+        .collect::<HashMap<_, _>>();
+    // The stable sort keeps unranked members in subscription order.
+    members.sort_by_key(|member| {
+        member
+            .as_str()
+            .and_then(|name| ranks.get(name))
+            .copied()
+            .unwrap_or(usize::MAX)
+    });
+}
+
+pub(crate) fn reconcile_groups_override(
+    overrides: &str,
+    subscription: &str,
+) -> Result<Option<String>, serde_yaml_ng::Error> {
+    // Existing overrides that the enhancement loader cannot read remain editable.
+    let Ok(mut seq) = serde_yaml_ng::from_str::<SeqMap>(overrides) else {
+        return Ok(None);
+    };
+    if seq.fallback_order.is_empty() {
+        return Ok(None);
+    }
+
+    let mut config: Mapping = serde_yaml_ng::from_str(subscription)?;
+    let Some(groups) = config.get_mut("proxy-groups").and_then(Value::as_sequence_mut) else {
+        return Ok(None);
+    };
+
+    let mut changed = false;
+    for group in groups {
+        if let Some(order) = fallback_group_name(group).and_then(|name| seq.fallback_order.get_mut(name))
+            && let Some(members) = group.get_mut("proxies").and_then(Value::as_sequence_mut)
+        {
+            sort_fallback_members(members, order);
+            let reconciled = members
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            if *order != reconciled {
+                *order = reconciled;
+                changed = true;
+            }
+        }
+    }
+    if !changed {
+        return Ok(None);
+    }
+
+    let mut mapping: Mapping = serde_yaml_ng::from_str(overrides)?;
+    mapping.insert("fallback-order".into(), serde_yaml_ng::to_value(seq.fallback_order)?);
+    serde_yaml_ng::to_string(&mapping).map(Some)
+}
+
 pub fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
     let SeqMap {
         prepend,
         append,
         delete,
+        fallback_order,
     } = seq;
 
     let added_proxy_names = if field == "proxies" {
@@ -50,7 +121,7 @@ pub fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
 
     if let Some(Value::Sequence(existing_items)) = config.remove(field) {
         // Filter out deleted items
-        let kept_items: Sequence = existing_items
+        let mut kept_items: Sequence = existing_items
             .into_iter()
             .filter(|item| {
                 if let Value::String(s) = item {
@@ -66,6 +137,15 @@ pub fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
                 }
             })
             .collect();
+        if field == "proxy-groups" && !fallback_order.is_empty() {
+            for group in &mut kept_items {
+                if let Some(order) = fallback_group_name(group).and_then(|name| fallback_order.get(name))
+                    && let Some(members) = group.get_mut("proxies").and_then(Value::as_sequence_mut)
+                {
+                    sort_fallback_members(members, order);
+                }
+            }
+        }
         updated_items.extend(kept_items);
     }
 
@@ -176,6 +256,7 @@ proxy-groups:
             prepend: Sequence::new(),
             append: Sequence::new(),
             delete: vec!["proxy1".to_string()],
+            ..SeqMap::default()
         };
 
         config = use_seq(seq, config, "proxies");
@@ -266,6 +347,7 @@ proxy-groups:
             prepend,
             append,
             delete: vec![],
+            ..SeqMap::default()
         };
 
         config = use_seq(seq, config, "proxies");
@@ -311,10 +393,74 @@ proxy-groups: "invalid"
             prepend: Sequence::new(),
             append: Sequence::new(),
             delete: vec!["proxy1".to_string()],
+            ..SeqMap::default()
         };
 
         config = use_seq(seq, config, "proxies");
 
         assert_eq!(config.get("proxy-groups").and_then(Value::as_str), Some("invalid"));
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn fallback_priority_tracks_refreshed_subscription_members() {
+        let mut overrides = r"
+prepend: [{name: Local, type: fallback, proxies: [A, C]}]
+append: [{name: Backup, type: select, proxies: [A]}]
+delete: [Removed]
+fallback-order:
+  Subscription: [C, A, B]
+  Local: [C, A]
+  Selector: [C, A]
+"
+        .to_owned();
+
+        for (members, expected, changed) in [
+            ("[A, B, C]", vec!["C", "A", "B"], false),
+            ("[D, A, E, C]", vec!["C", "A", "D", "E"], true),
+            ("[F, E, A, C, D]", vec!["C", "A", "D", "E", "F"], true),
+            ("[D, C, B, A, F]", vec!["C", "A", "D", "F", "B"], true),
+        ] {
+            let subscription = format!(
+                "proxy-groups:\n  - {{name: Subscription, type: fallback, proxies: {members}, use: [provider]}}\n  - {{name: Selector, type: select, proxies: [A, C]}}\n  - {{name: Removed, type: select, proxies: [A]}}"
+            );
+            let updated = reconcile_groups_override(&overrides, &subscription).expect("failed to reconcile overrides");
+            assert_eq!(updated.is_some(), changed);
+            if let Some(updated) = updated {
+                overrides = updated;
+            }
+            let seq: SeqMap = serde_yaml_ng::from_str(&overrides).expect("failed to reload group overrides");
+            assert_eq!(seq.fallback_order["Subscription"], expected);
+            assert_eq!(seq.fallback_order["Local"], ["C", "A"]);
+            assert_eq!(seq.fallback_order["Selector"], ["C", "A"]);
+
+            let config = serde_yaml_ng::from_str(&subscription).expect("failed to parse subscription");
+            let config = use_seq(seq, config, "proxy-groups");
+            let groups = config["proxy-groups"].as_sequence().expect("expected proxy groups");
+            let names = |group: &Value| {
+                group["proxies"]
+                    .as_sequence()
+                    .expect("expected proxy members")
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            };
+
+            assert_eq!(names(&groups[0]), ["A", "C"]);
+            assert_eq!(names(&groups[1]), expected);
+            assert_eq!(groups[1]["use"][0].as_str(), Some("provider"));
+            assert_eq!(names(&groups[2]), ["A", "C"]);
+            assert_eq!(groups[3]["name"].as_str(), Some("Backup"));
+            assert_eq!(groups.len(), 4);
+        }
+    }
+
+    #[test]
+    fn groups_override_requires_a_fallback_order_mapping() {
+        let legacy = "prepend: []\nappend: []\ndelete: []\n";
+        assert!(serde_yaml_ng::from_str::<SeqMap>(legacy).is_ok());
+        assert!(serde_yaml_ng::from_str::<SeqMap>(&format!("{legacy}fallback-order: []")).is_err());
+        assert!(serde_yaml_ng::from_str::<SeqMap>(&format!("{legacy}fallback-order: {{Failover: A}}")).is_err());
     }
 }

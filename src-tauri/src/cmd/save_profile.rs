@@ -2,12 +2,13 @@ use super::CmdResult;
 use crate::{
     cmd::StringifyErr as _,
     cmd::validate::{ValidationNoticeTarget, handle_validation_notice},
-    config::{Config, IProfiles, PrfItem},
+    config::{Config, IProfiles, PrfItem, profiles::PROFILE_WRITE_LOCK},
     core::auto_backup::{self, AutoBackupTrigger},
     core::{
         CoreManager, handle,
-        validate::{CoreConfigValidator, ValidationOutcome},
+        validate::{CoreConfigValidator, ValidationErrorKind, ValidationOutcome},
     },
+    enhance::seq::SeqMap,
     utils::dirs,
 };
 use clash_verge_logging::{Type, logging};
@@ -34,17 +35,25 @@ pub async fn save_profile_file(
         _ => None,
     };
 
+    let _profile_write = PROFILE_WRITE_LOCK.lock().await;
     // 在异步操作前获取必要元数据并释放锁
-    let (rel_path, is_merge_file, is_script_file, affects_runtime) = {
+    let (rel_path, is_merge_file, is_script_file, is_groups_file, affects_runtime) = {
         let profiles = Config::profiles().await;
         let profiles_guard = profiles.latest_arc();
         let item = profiles_guard.get_item(&index).stringify_err()?;
         let is_merge = item.itype.as_ref().is_some_and(|t| t == "merge");
         let path = item.file.clone().ok_or("file field is null")?;
         let is_script = item.itype.as_ref().is_some_and(|t| t == "script") || path.ends_with(".js");
+        let is_groups = item.itype.as_deref() == Some("groups");
         let affects_runtime = profile_affects_runtime(&profiles_guard, &index);
-        (path, is_merge, is_script, affects_runtime)
+        (path, is_merge, is_script, is_groups, affects_runtime)
     };
+
+    if is_groups_file && let Err(error) = serde_yaml_ng::from_str::<SeqMap>(&file_data) {
+        let outcome = ValidationOutcome::invalid(ValidationErrorKind::YamlMapping, error.to_string());
+        handle_validation_notice(&outcome, ValidationNoticeTarget::Runtime, "Groups override");
+        return Ok(outcome);
+    }
 
     let profiles_dir = dirs::app_profiles_dir().stringify_err()?;
     let file_path = profiles_dir.join(rel_path.as_str());

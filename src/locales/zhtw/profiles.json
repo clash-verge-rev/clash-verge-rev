@@ -158,6 +158,11 @@
     },
     "groupsEditor": {
       "title": "編輯代理組",
+      "fallbackPriority": {
+        "title": "編輯「{{name}}」的容錯移轉優先順序",
+        "description": "節點將依由上到下的順序嘗試。可拖曳節點，或在拖曳控制項上按空白鍵，再用上下方向鍵移動，最後再次按空白鍵。按 Esc 鍵可取消移動。",
+        "dragHandle": "調整「{{name}}」的順序"
+      },
       "errors": {
         "nameRequired": "代理組名稱為必填",
         "nameExists": "代理組名稱已存在"

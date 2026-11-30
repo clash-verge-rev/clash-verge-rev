@@ -158,6 +158,11 @@
     },
     "groupsEditor": {
       "title": "Редактировать группы прокси",
+      "fallbackPriority": {
+        "title": "Edit fallback priority for {{name}}",
+        "description": "Proxies are tried from top to bottom. Drag a proxy to move it, or press Space on its handle, use the Up and Down arrows, then press Space again. Press Escape to cancel a move.",
+        "dragHandle": "Reorder {{name}}"
+      },
       "errors": {
         "nameRequired": "Введите имя группы",
         "nameExists": "Группа с таким именем уже существует"
