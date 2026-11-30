@@ -17,7 +17,6 @@ import { useLockFn } from 'ahooks'
 import type { Ref } from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { closeAllConnections } from 'tauri-plugin-mihomo-api'
 
 import { BaseDialog, DialogRef } from '@/components/base'
 import { useClash, useClashInfo } from '@/hooks/use-clash'
@@ -47,6 +46,7 @@ const VALID_CORE = [
     core: 'verge-mihomo-alpha',
     chipKey: 'settings.modals.clashCore.variants.alpha',
   },
+  { name: 'ClashRS', core: 'clash-rs' },
 ]
 
 export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
@@ -79,10 +79,6 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const switchCore = async (core: string) => {
     try {
       setChangingCore(core)
-      void mutate(() => closeAllConnections(), {
-        id: 'close-all-connections',
-        errorNotice: false,
-      })
       const result = await mutate(() => changeClashCore(core), {
         id: 'change-clash-core',
         errorNotice: false,
@@ -92,13 +88,11 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
 
       if (errorMsg) {
         showNotice.error(errorMsg)
-        setChangingCore(null)
         return
       }
 
       mutateVerge()
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      Promise.all([invalidateClashConfig(), mutateVersion()]).catch(
+      await Promise.all([invalidateClashConfig(), mutateVersion()]).catch(
         console.error,
       )
     } catch (err) {
@@ -218,7 +212,9 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
               startIcon={<SwitchAccessShortcutRounded />}
               loadingPosition="start"
               loading={upgrading}
-              disabled={restarting || changingCore !== null}
+              disabled={
+                clash_core === 'clash-rs' || restarting || changingCore !== null
+              }
               sx={{ marginRight: '8px' }}
               data-setting-target="core-upgrade"
               onClick={onUpgrade}
@@ -270,7 +266,7 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
             {changingCore === each.core ? (
               <CircularProgress size={20} sx={{ mr: 1 }} />
             ) : (
-              <Chip label={t(each.chipKey)} size="small" />
+              each.chipKey && <Chip label={t(each.chipKey)} size="small" />
             )}
           </ListItemButton>
         ))}

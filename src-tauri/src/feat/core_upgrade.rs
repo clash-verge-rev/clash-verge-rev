@@ -7,7 +7,7 @@
 //! the running core is executing from, so no page validation can fail.
 
 use crate::{
-    config::{Config, IVerge},
+    config::Config,
     core::{CoreManager, manager::RunningMode, updater::DownloadEvent},
     utils::{
         dirs,
@@ -47,6 +47,10 @@ pub struct CoreUpgradeReport {
 pub async fn upgrade_core(force: bool) -> Result<CoreUpgradeReport> {
     let _serialized = UPGRADE_LOCK.lock().await;
     let core = Config::verge().await.latest_arc().get_valid_clash_core();
+    anyhow::ensure!(
+        matches!(core.as_str(), "verge-mihomo" | "verge-mihomo-alpha"),
+        "The built-in updater only supports Mihomo."
+    );
     tracing::Span::current().record("core", tracing::field::display(&core));
     let alpha = core.ends_with("-alpha");
     let target = dirs::clash_core_path(&core)?;
@@ -167,7 +171,7 @@ enum ServiceStaging {
 
 /// Installs a core that is not bundled with the app; returns false when cancelled.
 pub async fn download_core(core: &str, on_event: impl Fn(DownloadEvent) + Sync) -> Result<bool> {
-    if core == IVerge::BUNDLED_CLASH_CORE || !IVerge::VALID_CLASH_CORES.contains(&core) {
+    if core != "verge-mihomo-alpha" {
         bail!("clash core {core} cannot be downloaded");
     }
     // A download waiting here has no cancel token yet, so it must not queue behind an upgrade.

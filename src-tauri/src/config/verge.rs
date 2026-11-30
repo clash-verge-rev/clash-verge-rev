@@ -240,9 +240,14 @@ pub(crate) fn take_core_fallback_notice() -> bool {
 }
 
 impl IVerge {
-    pub const VALID_CLASH_CORES: &'static [&'static str] = &["verge-mihomo", "verge-mihomo-alpha"];
+    pub const CLASH_RS: &'static str = "clash-rs";
+    pub const VALID_CLASH_CORES: &'static [&'static str] = clash_verge_service_ipc::BUNDLED_CORE_NAMES;
     /// The only core shipped with the app; the others are downloaded on demand.
     pub const BUNDLED_CLASH_CORE: &'static str = "verge-mihomo";
+
+    pub fn uses_clash_rs(&self) -> bool {
+        self.clash_core.as_deref() == Some(Self::CLASH_RS)
+    }
 
     pub async fn validate_and_fix_config() -> Result<()> {
         let config_path = dirs::verge_path()?;

@@ -71,13 +71,15 @@ interface IConfigData {
       domain?: string[]
     }
   }
-  tunnels?: {
-    network: string[]
-    address: string
-    target: string
-    proxy?: string
-  }[]
+  tunnels?: (string | ITunnelEntry)[]
   'proxy-groups'?: IProxyGroupItem[]
+}
+
+interface ITunnelEntry {
+  network: string[]
+  address: string
+  target: string
+  proxy?: string
 }
 
 interface IProxyItem {
