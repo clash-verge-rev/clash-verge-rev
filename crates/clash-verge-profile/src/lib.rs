@@ -1,6 +1,8 @@
 mod error;
+mod subscription_schedule;
 
 pub use error::ProfileNotFound;
+pub use subscription_schedule::SubscriptionSchedule;
 
 use serde::{Deserialize, Serialize};
 use tristr::alias::String;
