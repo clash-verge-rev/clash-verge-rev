@@ -9,25 +9,45 @@ import type { AppStoreAction } from './app-state'
 
 export const createStoreReads = (
   dispatch: (action: AppStoreAction) => void,
+  options?: { onTunSwitchSettled?: () => Promise<unknown> },
 ) => {
   let runRevision = 0
   let failureRevision = 0
   let current: RunState | null = null
   let latestRead: Promise<RunState> | null = null
 
-  const acceptRunState = (runState: RunState) => {
-    runRevision += 1
-    latestRead = null
+  const applyRunState = (runState: RunState, revision: number) => {
+    if (
+      current?.tunSwitching != null &&
+      runState.tunSwitching == null &&
+      options?.onTunSwitchSettled
+    ) {
+      void options
+        .onTunSwitchSettled()
+        .catch(() => {})
+        .finally(() => {
+          if (revision === runRevision) {
+            current = runState
+            dispatch({ type: 'runState/loaded', runState })
+          }
+        })
+      return
+    }
     current = runState
     dispatch({ type: 'runState/loaded', runState })
+  }
+
+  const acceptRunState = (runState: RunState) => {
+    const revision = ++runRevision
+    latestRead = null
+    applyRunState(runState, revision)
   }
 
   const readRunState = (): Promise<RunState> => {
     const revision = ++runRevision
     const read: Promise<RunState> = getRuntimeState().then((runState) => {
       if (revision === runRevision) {
-        current = runState
-        dispatch({ type: 'runState/loaded', runState })
+        applyRunState(runState, revision)
       }
       if (latestRead && latestRead !== read) return latestRead
       return current ?? runState

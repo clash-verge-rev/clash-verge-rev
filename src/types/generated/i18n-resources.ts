@@ -151,7 +151,9 @@ export interface TranslationResources {
             systemProxyDisabled: string
             systemProxyEnabled: string
             tunModeDisabled: string
+            tunModeDisabling: string
             tunModeEnabled: string
+            tunModeEnabling: string
             tunModeServiceRequired: string
           }
           tooltips: {

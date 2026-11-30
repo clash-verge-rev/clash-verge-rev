@@ -72,6 +72,14 @@ const fn toggle_operation(requested: bool) -> FailedOperation {
 }
 
 pub async fn toggle_tun_mode(not_save_file: Option<bool>) -> bool {
+    if crate::core::runstate::RUN_STATE.is_tun_switching() {
+        logging!(
+            debug,
+            Type::ProxyMode,
+            "ignoring duplicate tun mode toggle while switch is in flight"
+        );
+        return Config::verge().await.data_arc().enable_tun_mode.unwrap_or(false);
+    }
     let current = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
     let enable = !current;
 

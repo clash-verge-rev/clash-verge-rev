@@ -76,6 +76,8 @@ export const translationKeys = [
   'home.components.proxyTun.status.systemProxyEnabled',
   'home.components.proxyTun.status.systemProxyDisabled',
   'home.components.proxyTun.status.tunModeServiceRequired',
+  'home.components.proxyTun.status.tunModeEnabling',
+  'home.components.proxyTun.status.tunModeDisabling',
   'home.components.proxyTun.status.tunModeEnabled',
   'home.components.proxyTun.status.tunModeDisabled',
   'home.components.proxyTun.tooltips.systemProxy',

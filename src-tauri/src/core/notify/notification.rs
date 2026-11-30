@@ -374,6 +374,7 @@ fn sample_frontend_events(uid: &str) -> Vec<(FrontendEvent<'_>, &'static str, se
         mode: crate::core::manager::RunningMode::NotRunning,
         is_admin: false,
         op_in_flight: false,
+        tun_switching: None,
     }
     .to_view();
     vec![

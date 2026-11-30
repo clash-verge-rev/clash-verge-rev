@@ -125,6 +125,9 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
         Patch::Verge { patch, .. } => patch,
         Patch::Clash(_) => &empty,
     };
+    let tun_switch = verge_patch
+        .enable_tun_mode
+        .map(|target| crate::core::runstate::RUN_STATE.begin_tun_switch(target));
     match &patch {
         Patch::Verge { patch, .. } => verge.edit_draft(|draft| draft.patch_config(patch)),
         Patch::Clash(patch) => clash.edit_draft(|draft| draft.patch_config(patch)),
@@ -161,6 +164,7 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
         };
     }
     transaction.commit();
+    drop(tun_switch);
     match patch {
         Patch::Verge { patch, .. } => {
             if patch.auto_check_update == Some(false) {

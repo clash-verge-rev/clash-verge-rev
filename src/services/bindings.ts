@@ -1014,6 +1014,7 @@ export type RunStateView_Deserialize = {
   sidecarAllowed: boolean
   isAdmin: boolean
   opInFlight: boolean
+  tunSwitching?: boolean | null
   serviceUsable: boolean
   tunCapable: boolean
   serviceNeedsAttention: boolean
@@ -1027,6 +1028,7 @@ export type RunStateView_Serialize = {
   sidecarAllowed: boolean
   isAdmin: boolean
   opInFlight: boolean
+  tunSwitching: boolean | null
   serviceUsable: boolean
   tunCapable: boolean
   serviceNeedsAttention: boolean
