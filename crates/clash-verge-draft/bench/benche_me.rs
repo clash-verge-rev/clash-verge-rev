@@ -2,7 +2,7 @@ use criterion::{Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 use tokio::runtime::Runtime;
 
-use clash_verge_draft::Draft;
+use clash_verge_draft::{Draft, DraftConflict};
 
 #[derive(Default, Clone, Debug)]
 struct IVerge {
@@ -99,8 +99,8 @@ pub fn bench_draft(c: &mut Criterion) {
     group.bench_function("with_data_modify_async", |b| {
         b.to_async(&rt).iter(|| async {
             let draft = black_box(make_draft());
-            let _: Result<(), anyhow::Error> = draft
-                .with_data_modify::<_, _, _>(|mut box_data| async move {
+            let _: Result<(), DraftConflict> = draft
+                .with_data_modify(|mut box_data| async move {
                     box_data.enable_auto_launch = Some(!box_data.enable_auto_launch.unwrap_or(false));
                     Ok((box_data, ()))
                 })

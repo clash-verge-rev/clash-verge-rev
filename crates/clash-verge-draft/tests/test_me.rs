@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use clash_verge_draft::{Draft, DraftTransaction};
+use clash_verge_draft::{Draft, DraftBusy, DraftConflict, DraftTransaction};
 use tokio::sync::Notify;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -28,14 +28,19 @@ fn edits_can_be_committed_or_discarded() {
 }
 
 #[tokio::test]
-async fn async_updates_are_serialized() -> anyhow::Result<()> {
+async fn async_updates_are_serialized() -> Result<(), Box<dyn std::error::Error>> {
     let draft = Arc::new(Draft::new(0_u8));
     let mut updates = Vec::new();
 
     for _ in 0..16 {
         let draft = Arc::clone(&draft);
         updates.push(tokio::spawn(async move {
-            draft.with_data_modify(|value| async move { Ok((value + 1, ())) }).await
+            draft
+                .with_data_modify(|value| async move {
+                    tokio::task::yield_now().await;
+                    Ok::<_, DraftConflict>((value + 1, ()))
+                })
+                .await
         }));
     }
     for update in updates {
@@ -47,7 +52,7 @@ async fn async_updates_are_serialized() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn async_update_rejects_a_changed_committed_value() -> anyhow::Result<()> {
+async fn async_update_rejects_a_changed_committed_value() -> Result<(), Box<dyn std::error::Error>> {
     let draft = Arc::new(Draft::new(Config::default()));
     let started = Arc::new(Notify::new());
     let finish = Arc::new(Notify::new());
@@ -61,7 +66,7 @@ async fn async_update_rejects_a_changed_committed_value() -> anyhow::Result<()> 
                     started.notify_one();
                     finish.notified().await;
                     config.enabled = true;
-                    Ok((config, ()))
+                    Ok::<_, DraftConflict>((config, ()))
                 })
                 .await
         })
@@ -72,14 +77,14 @@ async fn async_update_rejects_a_changed_committed_value() -> anyhow::Result<()> 
     draft.apply();
     finish.notify_one();
 
-    assert!(update.await?.is_err());
+    assert_eq!(update.await?, Err(DraftConflict));
     assert!(!draft.data_arc().enabled);
     assert_eq!(draft.data_arc().port, 7897);
     Ok(())
 }
 
 #[test]
-fn transaction_commits_every_layer() -> anyhow::Result<()> {
+fn transaction_commits_every_layer() -> Result<(), DraftBusy> {
     let first = Draft::new(1_u8);
     let second = Draft::new(String::from("a"));
     let transaction = DraftTransaction::begin(vec![&first, &second])?;
@@ -94,7 +99,7 @@ fn transaction_commits_every_layer() -> anyhow::Result<()> {
 }
 
 #[test]
-fn dropped_transaction_rolls_every_layer_back() -> anyhow::Result<()> {
+fn dropped_transaction_rolls_every_layer_back() -> Result<(), DraftBusy> {
     let first = Draft::new(1_u8);
     let second = Draft::new(String::from("a"));
 
@@ -110,7 +115,7 @@ fn dropped_transaction_rolls_every_layer_back() -> anyhow::Result<()> {
 }
 
 #[test]
-fn transaction_claims_are_exclusive_and_release_partial_claims() -> anyhow::Result<()> {
+fn transaction_claims_are_exclusive_and_release_partial_claims() -> Result<(), DraftBusy> {
     let first = Draft::new(1_u8);
     let second = Draft::new(2_u8);
     let held = DraftTransaction::begin(vec![&second])?;

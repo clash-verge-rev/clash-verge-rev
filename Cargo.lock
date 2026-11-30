@@ -1170,9 +1170,9 @@ dependencies = [
 name = "clash-verge-draft"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "criterion",
  "parking_lot 0.13.0",
+ "thiserror 2.0.20",
  "tokio",
 ]
 
