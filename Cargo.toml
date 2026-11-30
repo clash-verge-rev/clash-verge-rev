@@ -13,6 +13,7 @@ members = [
   "crates/clash-verge-runtime-bundle",
   "crates/clash-verge-config-render",
   "crates/clash-verge-profile-script",
+  "crates/clash-verge-proxy-view",
   "crates/clash-verge-profile",
   "crates/clash-verge-backup-archive",
 ]
@@ -69,6 +70,7 @@ clash-verge-i18n = { path = "crates/clash-verge-i18n" }
 clash-verge-limiter = { path = "crates/clash-verge-limiter" }
 clash-verge-subscription = { path = "crates/clash-verge-subscription" }
 clash-verge-runtime-bundle = { path = "crates/clash-verge-runtime-bundle" }
+clash-verge-proxy-view = { path = "crates/clash-verge-proxy-view" }
 clash_verge_service_ipc = { git = "https://github.com/clash-verge-rev/clash-verge-service-ipc.git", branch = "main", version = "2.8.2", default-features = false }
 clash-verge-profile = { path = "crates/clash-verge-profile" }
 clash-verge-backup-archive = { path = "crates/clash-verge-backup-archive" }

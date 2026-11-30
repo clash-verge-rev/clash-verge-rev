@@ -1,15 +1,40 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::Serialize;
-use tauri_plugin_mihomo::models::{
-    DelayHistory, Proxies, Proxy, ProxyProvider, ProxyProviders, ProxyType, VehicleType,
-};
+use tristr::alias::String;
 
 pub struct ProxyViewInput {
     pub runtime_group_order: Vec<String>,
     pub group_scopes: BTreeMap<String, GroupScope>,
-    pub proxies: Proxies,
-    pub providers: Option<ProxyProviders>,
+    pub proxies: HashMap<String, ProxySnapshot>,
+    pub providers: Option<HashMap<String, ProviderSnapshot>>,
+}
+
+pub struct ProxySnapshot {
+    pub name: String,
+    pub proxy_type: String,
+    pub all: Option<Vec<String>>,
+    pub fixed: Option<String>,
+    pub hidden: Option<bool>,
+    pub icon: Option<String>,
+    pub now: Option<String>,
+    pub test_url: Option<String>,
+    pub id: Option<String>,
+    pub history: Vec<DelayHistory>,
+    pub capabilities: ProxyCapabilities,
+}
+
+pub struct ProviderSnapshot {
+    pub vehicle_type: ProxyProviderVehicleType,
+    pub proxies: Vec<ProxySnapshot>,
+    pub updated_at: Option<String>,
+    pub subscription_info: Option<ProxySubscriptionInfo>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, specta::Type)]
+pub struct DelayHistory {
+    pub time: String,
+    pub delay: u16,
 }
 
 /// The providers a group draws from (Mihomo order) and its `exclude-type` entries.
@@ -62,8 +87,7 @@ pub struct ProxyCapabilities {
 pub struct ProxyGroupView {
     pub name: String,
     #[serde(rename = "type")]
-    #[specta(type = String)]
-    pub proxy_type: ProxyType,
+    pub proxy_type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub now: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -74,7 +98,6 @@ pub struct ProxyGroupView {
     pub icon: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub test_url: Option<String>,
-    #[specta(type = Vec<crate::ipc::DelayHistory>)]
     pub history: Vec<DelayHistory>,
     #[serde(flatten)]
     pub capabilities: ProxyCapabilities,
@@ -87,9 +110,7 @@ pub struct ProxyNodeView {
     pub record_id: String,
     pub name: String,
     #[serde(rename = "type")]
-    #[specta(type = String)]
-    pub proxy_type: ProxyType,
-    #[specta(type = Vec<crate::ipc::DelayHistory>)]
+    pub proxy_type: String,
     pub history: Vec<DelayHistory>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
@@ -200,12 +221,13 @@ impl<'a> MemberResolver<'a> {
             .flat_map(|provider| candidates.iter().filter(move |(owner, _)| owner == provider))
             .map(|(_, record_id)| record_id)
             .filter(|record_id| {
-                !self.records.get(*record_id).is_some_and(|node| {
-                    scope
-                        .exclude_types
-                        .iter()
-                        .any(|excluded| excluded.eq_ignore_ascii_case(node.proxy_type.as_str()))
-                })
+                scope.exclude_types.is_empty()
+                    || !self.records.get(*record_id).is_some_and(|node| {
+                        scope
+                            .exclude_types
+                            .iter()
+                            .any(|excluded| excluded.eq_ignore_ascii_case(node.proxy_type.as_str()))
+                    })
             })
             .collect()
     }
@@ -270,7 +292,7 @@ impl ProxyViewBuilder {
 
         let global = core_groups
             .remove("GLOBAL")
-            .map(|proxy| build_group("GLOBAL".to_owned(), proxy, &resolver));
+            .map(|proxy| build_group("GLOBAL".into(), proxy, &resolver));
         let (groups, order_source) = build_ordered_groups(core_groups, runtime_group_order, &resolver);
         let direct = core_node_ids.get("DIRECT").cloned();
         let standalone = build_standalone(&core_node_ids);
@@ -289,11 +311,13 @@ impl ProxyViewBuilder {
     }
 }
 
-fn partition_core(proxies: Proxies) -> (BTreeMap<String, Proxy>, BTreeMap<String, Proxy>) {
+fn partition_core(
+    proxies: HashMap<String, ProxySnapshot>,
+) -> (BTreeMap<String, ProxySnapshot>, BTreeMap<String, ProxySnapshot>) {
     let mut groups = BTreeMap::new();
     let mut nodes = BTreeMap::new();
 
-    for (name, proxy) in proxies.proxies {
+    for (name, proxy) in proxies {
         if proxy.all.is_some() {
             groups.insert(name, proxy);
         } else {
@@ -305,13 +329,13 @@ fn partition_core(proxies: Proxies) -> (BTreeMap<String, Proxy>, BTreeMap<String
 }
 
 fn build_core_records(
-    core_nodes: BTreeMap<String, Proxy>,
+    core_nodes: BTreeMap<String, ProxySnapshot>,
 ) -> (BTreeMap<String, ProxyNodeView>, BTreeMap<String, String>) {
     let mut records = BTreeMap::new();
     let mut ids = BTreeMap::new();
 
     for (index, (name, proxy)) in core_nodes.into_iter().enumerate() {
-        let record_id = format!("c:{index}");
+        let record_id: String = format!("c:{index}").into();
         ids.insert(name.clone(), record_id.clone());
         records.insert(
             record_id.clone(),
@@ -328,32 +352,25 @@ fn build_core_records(
 }
 
 fn build_provider_records(
-    providers: Option<ProxyProviders>,
+    providers: Option<HashMap<String, ProviderSnapshot>>,
     records: &mut BTreeMap<String, ProxyNodeView>,
 ) -> (Vec<ProxyProviderView>, ProviderCandidates) {
-    let providers = providers.map_or_default(|providers| providers.providers.into_iter().collect::<BTreeMap<_, _>>());
+    let providers = providers.map_or_default(|providers| providers.into_iter().collect::<BTreeMap<_, _>>());
     let mut views = Vec::new();
     let mut candidates = BTreeMap::new();
 
     for (provider_name, provider) in providers {
-        let ProxyProvider {
+        let ProviderSnapshot {
             vehicle_type,
             proxies,
             updated_at,
             subscription_info,
-            ..
         } = provider;
-        let vehicle_type = match vehicle_type {
-            VehicleType::HTTP => ProxyProviderVehicleType::Http,
-            VehicleType::File => ProxyProviderVehicleType::File,
-            VehicleType::Inline => ProxyProviderVehicleType::Inline,
-            _ => continue,
-        };
         let provider_index = views.len();
         let mut proxy_record_ids = Vec::new();
 
         for (member_index, proxy) in proxies.into_iter().enumerate() {
-            let record_id = format!("p:{provider_index}:{member_index}");
+            let record_id: String = format!("p:{provider_index}:{member_index}").into();
             let proxy_name = proxy.name.clone();
             let node_name = proxy.name.clone();
             candidates
@@ -379,12 +396,7 @@ fn build_provider_records(
             name: provider_name,
             vehicle_type,
             updated_at,
-            subscription_info: subscription_info.map(|subscription_info| ProxySubscriptionInfo {
-                upload: subscription_info.upload,
-                download: subscription_info.download,
-                total: subscription_info.total,
-                expire: subscription_info.expire,
-            }),
+            subscription_info,
             proxy_record_ids,
         });
     }
@@ -392,8 +404,8 @@ fn build_provider_records(
     (views, candidates)
 }
 
-fn build_group(name: String, proxy: Proxy, resolver: &MemberResolver<'_>) -> ProxyGroupView {
-    let Proxy {
+fn build_group(name: String, proxy: ProxySnapshot, resolver: &MemberResolver<'_>) -> ProxyGroupView {
+    let ProxySnapshot {
         all,
         fixed,
         hidden,
@@ -401,11 +413,7 @@ fn build_group(name: String, proxy: Proxy, resolver: &MemberResolver<'_>) -> Pro
         now,
         test_url,
         history,
-        udp,
-        xudp,
-        tfo,
-        mptcp,
-        smux,
+        capabilities,
         proxy_type,
         ..
     } = proxy;
@@ -433,29 +441,19 @@ fn build_group(name: String, proxy: Proxy, resolver: &MemberResolver<'_>) -> Pro
         icon,
         test_url,
         history,
-        capabilities: ProxyCapabilities {
-            udp,
-            xudp,
-            tfo,
-            mptcp,
-            smux,
-        },
+        capabilities,
         members,
     }
 }
 
-fn build_node(record_id: String, name: String, proxy: Proxy, source: ProxyNodeSource) -> ProxyNodeView {
-    let Proxy {
+fn build_node(record_id: String, name: String, proxy: ProxySnapshot, source: ProxyNodeSource) -> ProxyNodeView {
+    let ProxySnapshot {
         id,
         hidden,
         icon,
         test_url,
         history,
-        udp,
-        xudp,
-        tfo,
-        mptcp,
-        smux,
+        capabilities,
         proxy_type,
         ..
     } = proxy;
@@ -469,19 +467,13 @@ fn build_node(record_id: String, name: String, proxy: Proxy, source: ProxyNodeSo
         hidden,
         icon,
         test_url,
-        capabilities: ProxyCapabilities {
-            udp,
-            xudp,
-            tfo,
-            mptcp,
-            smux,
-        },
+        capabilities,
         source,
     }
 }
 
 fn build_ordered_groups(
-    mut core_groups: BTreeMap<String, Proxy>,
+    mut core_groups: BTreeMap<String, ProxySnapshot>,
     runtime_group_order: Vec<String>,
     resolver: &MemberResolver<'_>,
 ) -> (Vec<ProxyGroupView>, ProxyViewOrderSource) {
