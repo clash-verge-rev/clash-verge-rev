@@ -1,6 +1,6 @@
 use super::{
     PrfOption, patch_opt_field,
-    prfitem::{PrfItem, PrfSelected, normalize_profile_home_url},
+    prfitem::{PrfItem, PrfSelected},
 };
 use crate::core::notify::{Refresh, announce};
 use crate::utils::retry::{RetryError, RetryPolicy, retry, retry_with_state};
@@ -15,6 +15,7 @@ use crate::{
 use anyhow::{Context as _, Result, bail};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging};
+use clash_verge_subscription::normalize_profile_home_url;
 use futures::FutureExt as _;
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Mapping;

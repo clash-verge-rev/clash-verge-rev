@@ -1,0 +1,14 @@
+[package]
+name = "clash-verge-subscription"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+thiserror = { workspace = true }
+http = "1"
+percent-encoding = "2.3.2"
+serde_yaml_ng = { workspace = true }
+url = "2.5"
+
+[lints]
+workspace = true

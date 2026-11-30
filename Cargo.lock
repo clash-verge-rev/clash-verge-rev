@@ -1115,6 +1115,7 @@ dependencies = [
  "clash-verge-logging",
  "clash-verge-media-unlock",
  "clash-verge-signal",
+ "clash-verge-subscription",
  "clash-verge-task",
  "clash_verge_service_ipc",
  "dark-light",
@@ -1243,6 +1244,17 @@ dependencies = [
  "clash-verge-logging",
  "log",
  "tokio",
+]
+
+[[package]]
+name = "clash-verge-subscription"
+version = "0.1.0"
+dependencies = [
+ "http",
+ "percent-encoding",
+ "serde_yaml_ng",
+ "thiserror 2.0.20",
+ "url",
 ]
 
 [[package]]
