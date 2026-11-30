@@ -18,19 +18,21 @@ pub const HANDLE_FIELDS: [&str; 12] = [
 
 pub const DEFAULT_FIELDS: [&str; 5] = ["proxies", "proxy-providers", "proxy-groups", "rule-providers", "rules"];
 
-fn lowercase_key(key: &str) -> Value {
-    let mut key = String::from(key);
-    key.make_ascii_lowercase();
-    Value::from(key.as_str())
-}
-
 pub fn use_lowercase(config: Mapping) -> Mapping {
     let mut lowercased = Mapping::new();
 
     for (key, value) in config {
-        if let Some(key_str) = key.as_str() {
-            lowercased.insert(lowercase_key(key_str), value);
-        }
+        let mut key = match key {
+            Value::String(key) => key,
+            key => {
+                let Some(key) = key.as_str() else {
+                    continue;
+                };
+                key.to_owned()
+            }
+        };
+        key.make_ascii_lowercase();
+        lowercased.insert(Value::String(key), value);
     }
     lowercased
 }

@@ -2,7 +2,7 @@ use serde_yaml_ng::{Mapping, Value};
 use std::collections::{HashMap, HashSet};
 use tristr::alias::String;
 
-use crate::enhance::field::use_keys;
+use clash_verge_config_render::use_keys;
 
 const PATCH_CONFIG_INNER: [&str; 5] = ["allow-lan", "ipv6", "log-level", "unified-delay", "tunnels"];
 

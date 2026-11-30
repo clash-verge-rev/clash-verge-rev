@@ -1,31 +1,14 @@
-use super::SeqMap;
 use crate::{
     config::PrfItem,
     utils::{dirs, help},
 };
+use clash_verge_config_render::{ChainItem, ChainType, SeqMap};
 use parking_lot::Mutex;
-use serde_yaml_ng::Mapping;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 use std::time::SystemTime;
 use tokio::fs;
-use tristr::alias::String;
-
-#[derive(Debug)]
-pub struct ChainItem {
-    pub uid: String,
-    pub data: ChainType,
-}
-
-#[derive(Debug)]
-pub enum ChainType {
-    Merge(Mapping),
-    Script(String),
-    Rules(SeqMap),
-    Proxies(SeqMap),
-    Groups(SeqMap),
-}
 
 struct CachedChain {
     mtime: SystemTime,

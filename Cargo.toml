@@ -11,6 +11,7 @@ members = [
   "crates/clash-verge-limiter",
   "crates/clash-verge-subscription",
   "crates/clash-verge-runtime-bundle",
+  "crates/clash-verge-config-render",
   "crates/clash-verge-profile-script",
   "crates/clash-verge-profile",
   "crates/clash-verge-backup-archive",
@@ -57,6 +58,7 @@ split-debuginfo = "unpacked"
 muda = { git = "https://github.com/wonfen/muda.git", rev = "547de49352791653fbdfa785f20f3c7ece8468e2" }
 
 [workspace.dependencies]
+clash-verge-config-render = { path = "crates/clash-verge-config-render" }
 clash-verge-profile-script = { path = "crates/clash-verge-profile-script" }
 clash-verge-draft = { path = "crates/clash-verge-draft" }
 clash-verge-task = { path = "crates/clash-verge-task" }
