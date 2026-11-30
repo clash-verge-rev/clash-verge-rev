@@ -43,6 +43,10 @@ pub struct CoreUpgradeReport {
 pub async fn upgrade_core(force: bool) -> Result<CoreUpgradeReport> {
     let _serialized = UPGRADE_LOCK.lock().await;
     let core = Config::verge().await.latest_arc().get_valid_clash_core();
+    anyhow::ensure!(
+        matches!(core.as_str(), "verge-mihomo" | "verge-mihomo-alpha"),
+        "The built-in updater only supports Mihomo. Update ClashRS with the application."
+    );
     tracing::Span::current().record("core", tracing::field::display(&core));
     let alpha = core.ends_with("-alpha");
     let target = managed_core_path(&core)?;

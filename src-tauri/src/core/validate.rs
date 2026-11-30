@@ -351,7 +351,10 @@ impl CoreConfigValidator {
         let command = app_handle.shell().sidecar(clash_core.as_str()).map_err(|error| {
             anyhow::anyhow!("failed to build validation command for core {clash_core:?}: {error:#}")
         })?;
-        let command = command.args(["-t", "-d", app_dir_str, "-f", config_path]);
+        let command =
+            command
+                .env("CLASH_RS_COMPATIBILITY_MODE", "1")
+                .args(["-t", "-d", app_dir_str, "-f", config_path]);
         let output = command.output().await.map_err(|error| {
             anyhow::anyhow!(
                 "failed to run validation core {clash_core:?} for config {config_path:?} in data directory {}: {error:#}",

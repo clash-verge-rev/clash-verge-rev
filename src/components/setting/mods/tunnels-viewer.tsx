@@ -41,13 +41,6 @@ interface TunnelsViewerRef {
   close: () => void
 }
 
-interface TunnelEntry {
-  network: string[]
-  address: string
-  target: string
-  proxy?: string
-}
-
 interface TunnelProxyOption {
   memberIndex: number
   member: ResolvedProxyMember
@@ -70,6 +63,18 @@ const proxyOptionToken = ({ memberIndex, member }: TunnelProxyOption) =>
     member.kind === 'node' ? member.node.recordId : member.ref.name
   }`
 
+function displayTunnel(entry: string): ITunnelEntry {
+  const [transports, address, target, proxy] = entry
+    .split(',')
+    .map((v) => v.trim())
+  return {
+    network: transports.split('/').map((v) => v.trim()),
+    address,
+    target,
+    proxy,
+  }
+}
+
 const buildInitialValues = (): TunnelFormValues => ({
   localAddr: '',
   localPort: '',
@@ -87,7 +92,9 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
   const [open, setOpen] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [values, setValues] = useState<TunnelFormValues>(buildInitialValues)
-  const [draftTunnels, setDraftTunnels] = useState<TunnelEntry[]>([])
+  const [draftTunnels, setDraftTunnels] = useState<
+    NonNullable<IConfigData['tunnels']>
+  >([])
 
   useSettingDialog(ref, 'tunnels-viewer', open, () => ({
     open: () => {
@@ -104,7 +111,8 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
 
   const tunnelEntries = useMemo(() => {
     const counts: Record<string, number> = {}
-    return draftTunnels.map((tunnel, index) => {
+    return draftTunnels.map((entry, index) => {
+      const tunnel = typeof entry === 'string' ? displayTunnel(entry) : entry
       const base = `${tunnel.address}_${tunnel.target}_${tunnel.network.join('+')}`
       const occurrence = (counts[base] = (counts[base] ?? 0) + 1)
       return {
@@ -235,7 +243,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
     // 构造新 entry
     const transports: ListenerTransport[] =
       network === 'tcp+udp' ? ['tcp', 'udp'] : [network]
-    const entry: TunnelEntry = {
+    const entry: ITunnelEntry = {
       network: transports,
       address: formatHostPort(localHost, localPort),
       target: formatHostPort(targetHost, targetPort),

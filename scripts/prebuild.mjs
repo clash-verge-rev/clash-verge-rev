@@ -589,32 +589,35 @@ async function resolveServiceBundle() {
     .split(/\r?\n/)
     .find((line) => line.trimStart().startsWith('clash_verge_service_ipc ='))
   const sourcePath = serviceDependency?.match(/\bpath\s*=\s*"([^"]+)"/)?.[1]
-  if (sourcePath) {
-    const manifest = path.resolve(cwd, 'src-tauri', sourcePath, 'Cargo.toml')
+  const git = serviceDependency?.match(/\bgit\s*=\s*"([^"]+)"/)?.[1]
+  const rev = serviceDependency?.match(/\brev\s*=\s*"([^"]+)"/)?.[1]
+  if (sourcePath || (git && rev)) {
+    const source = sourcePath
+      ? ['--path', path.resolve(cwd, 'src-tauri', sourcePath)]
+      : ['--git', git, '--rev', rev]
     const targetDirectory = path.join(cwd, 'target', 'bundled-service')
+    const installRoot = path.join(targetDirectory, SIDECAR_HOST, 'install')
     execFileSync(
       'cargo',
       [
-        'build',
-        '--manifest-path',
-        manifest,
+        'install',
+        ...source,
+        '--locked',
+        '--root',
+        installRoot,
         '--target-dir',
         targetDirectory,
         '--target',
         SIDECAR_HOST,
-        '--release',
         '--features',
         'standalone,client',
-        '--bins',
+        ...SERVICE_BINARIES.flatMap((name) => ['--bin', name]),
       ],
       { stdio: 'inherit' },
     )
     await fsp.mkdir(SERVICE_DIR, { recursive: true })
     for (const { sourceFile, targetPath } of files) {
-      await fsp.copyFile(
-        path.join(targetDirectory, SIDECAR_HOST, 'release', sourceFile),
-        targetPath,
-      )
+      await fsp.copyFile(path.join(installRoot, 'bin', sourceFile), targetPath)
       if (platform !== 'win32') await fsp.chmod(targetPath, 0o755)
       await updateHashCache(targetPath)
     }
@@ -665,6 +668,48 @@ async function resolveServiceBundle() {
   }
 }
 
+async function resolveClashRs() {
+  const source = path.resolve(
+    cwd,
+    process.env.CLASH_RS_SOURCE_DIR || '../clash-rs',
+  )
+  const suffix = platform === 'win32' ? '.exe' : ''
+  const features = []
+  if (platform === 'win32') {
+    if (arch !== 'ia32') features.push('naive-static', 'naive-download')
+  }
+  const targetDir = JSON.parse(
+    execFileSync('cargo', ['metadata', '--format-version', '1', '--no-deps'], {
+      cwd: source,
+      encoding: 'utf8',
+    }),
+  ).target_directory
+  execFileSync(
+    'cargo',
+    [
+      'build',
+      '--locked',
+      '--release',
+      '--target',
+      SIDECAR_HOST,
+      '-p',
+      'clash-rs',
+      ...(features.length ? ['--features', features.join(',')] : []),
+    ],
+    { cwd: source, stdio: 'inherit' },
+  )
+  await fsp.mkdir(SIDECAR_DIR, { recursive: true })
+  await fsp.mkdir(RESOURCES_DIR, { recursive: true })
+  await fsp.copyFile(
+    path.join(targetDir, SIDECAR_HOST, 'release', `clash-rs${suffix}`),
+    path.join(SIDECAR_DIR, `clash-rs-${SIDECAR_HOST}${suffix}`),
+  )
+  await fsp.copyFile(
+    path.join(source, 'LICENSE'),
+    path.join(RESOURCES_DIR, 'ClashRS-LICENSE.txt'),
+  )
+}
+
 /// The NSIS installer publishes the bundled cores into the service's approved directory and must
 /// attest exactly the bytes it unpacked. The digests are computed here, where the sidecars land,
 /// and reach installer.nsi through the installerHooks include (see tauri.windows.conf.json).
@@ -680,6 +725,7 @@ async function resolveCoreHashes() {
   for (const [define, name] of [
     ['MIHOMO_SHA256', 'verge-mihomo'],
     ['MIHOMO_ALPHA_SHA256', 'verge-mihomo-alpha'],
+    ['CLASH_RS_SHA256', 'clash-rs'],
   ]) {
     const sidecar = path.join(SIDECAR_DIR, `${name}-${SIDECAR_HOST}.exe`)
     const digest = createHash('sha256')
@@ -740,7 +786,7 @@ const tasks = [
     func: () => getLatestReleaseVersion().then(() => resolveSidecar(mihomo())),
     retry: 5,
   },
-  // After both sidecar tasks: it hashes what they downloaded.
+  { name: 'clash-rs', func: resolveClashRs, retry: 1 },
   { name: 'core_hashes', func: resolveCoreHashes, retry: 1, winOnly: true },
   { name: 'plugin', func: resolvePlugin, retry: 5, winOnly: true },
   { name: 'service', func: resolveServiceBundle, retry: 5 },
@@ -758,7 +804,7 @@ const tasks = [
     name: 'service_chmod',
     func: resolveServicePermission,
     retry: 5,
-    unixOnly: platform === 'linux' || platform === 'darwin',
+    unixOnly: true,
   },
   {
     name: 'set_dns_script',
