@@ -1,20 +1,56 @@
 use anyhow::{Result, anyhow};
 use clash_verge_profile_store::RECOVERY_JOURNAL_NAME;
-use std::sync::OnceLock;
+use parking_lot::Mutex;
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 static PROFILE_IO: RwLock<()> = RwLock::const_new(());
-static BLOCKED: OnceLock<String> = OnceLock::new();
+static BLOCKED: Mutex<Option<StorageBlock>> = Mutex::new(None);
+
+enum StorageBlock {
+    Transaction(String),
+    Restore(String),
+}
 
 pub(crate) fn check() -> Result<()> {
-    match BLOCKED.get() {
-        Some(reason) => Err(anyhow!("Profile storage requires recovery before use: {reason}")),
+    match BLOCKED.lock().as_ref() {
+        Some(StorageBlock::Transaction(reason) | StorageBlock::Restore(reason)) => {
+            Err(anyhow!("Profile storage requires recovery before use: {reason}"))
+        }
         None => Ok(()),
     }
 }
 
 pub(crate) fn block(error: &anyhow::Error) {
-    let _ = BLOCKED.set(format!("{error:#}"));
+    let mut blocked = BLOCKED.lock();
+    if !matches!(*blocked, Some(StorageBlock::Transaction(_))) {
+        *blocked = Some(StorageBlock::Transaction(format!("{error:#}")));
+    }
+}
+
+pub(crate) fn block_restore(error: &anyhow::Error) {
+    let mut blocked = BLOCKED.lock();
+    if !matches!(*blocked, Some(StorageBlock::Transaction(_))) {
+        *blocked = Some(StorageBlock::Restore(format!("{error:#}")));
+    }
+}
+
+pub(crate) async fn write_for_restore() -> Result<(RwLockWriteGuard<'static, ()>, bool)> {
+    let guard = PROFILE_IO.write().await;
+    let retry = match BLOCKED.lock().as_ref() {
+        Some(StorageBlock::Transaction(reason)) => {
+            return Err(anyhow!("Profile storage requires recovery before use: {reason}"));
+        }
+        Some(StorageBlock::Restore(_)) => true,
+        None => false,
+    };
+    Ok((guard, retry))
+}
+
+pub(crate) fn finish_restore(_guard: &RwLockWriteGuard<'_, ()>) {
+    let mut blocked = BLOCKED.lock();
+    if matches!(*blocked, Some(StorageBlock::Restore(_))) {
+        *blocked = None;
+    }
 }
 
 pub(crate) async fn read() -> Result<RwLockReadGuard<'static, ()>> {

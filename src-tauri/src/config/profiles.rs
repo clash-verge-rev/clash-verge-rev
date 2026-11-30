@@ -82,6 +82,10 @@ pub(crate) async fn load_profiles() -> IProfiles {
 
 pub(crate) async fn load_profiles_checked() -> Result<IProfiles> {
     profile_storage::check()?;
+    load_profiles_unlocked().await
+}
+
+pub(crate) async fn load_profiles_unlocked() -> Result<IProfiles> {
     let mut profiles: IProfiles = help::read_yaml(&dirs::profiles_path()?).await?;
     let items = profiles.items.get_or_insert_with(Vec::new);
     let mut home_changed = false;
@@ -179,7 +183,7 @@ async fn patch_item(profiles: &mut IProfiles, uid: &str, item: &PrfItem) -> Resu
     bail!("failed to find the profile item \"uid:{uid}\"")
 }
 
-fn validate_profile_file(file: &str) -> Result<()> {
+pub(crate) fn validate_profile_file(file: &str) -> Result<()> {
     let mut components = Path::new(file).components();
     if file.is_empty()
         || file.contains('/')

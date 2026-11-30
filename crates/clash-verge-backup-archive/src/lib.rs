@@ -65,7 +65,7 @@ impl<R: Read + Seek> ValidatedBackup<R> {
         Ok(Self { zip })
     }
 
-    pub fn extract_to(mut self, destination: &Path) -> Result<(), ArchiveError> {
+    pub fn extract_to(&mut self, destination: &Path) -> Result<(), ArchiveError> {
         self.zip.extract(destination)?;
         Ok(())
     }
