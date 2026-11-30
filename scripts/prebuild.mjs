@@ -665,6 +665,49 @@ async function resolveServiceBundle() {
   }
 }
 
+async function resolveClashRs() {
+  const source = path.resolve(
+    cwd,
+    process.env.CLASH_RS_SOURCE_DIR || '../clash-rs',
+  )
+  const suffix = platform === 'win32' ? '.exe' : ''
+  const features = []
+  if (platform === 'win32') {
+    features.push('wintun-embed')
+    if (arch !== 'ia32') features.push('naive-static', 'naive-download')
+  }
+  const targetDir = JSON.parse(
+    execFileSync('cargo', ['metadata', '--format-version', '1', '--no-deps'], {
+      cwd: source,
+      encoding: 'utf8',
+    }),
+  ).target_directory
+  execFileSync(
+    'cargo',
+    [
+      'build',
+      '--locked',
+      '--release',
+      '--target',
+      SIDECAR_HOST,
+      '-p',
+      'clash-rs',
+      ...(features.length ? ['--features', features.join(',')] : []),
+    ],
+    { cwd: source, stdio: 'inherit' },
+  )
+  await fsp.mkdir(SIDECAR_DIR, { recursive: true })
+  await fsp.mkdir(RESOURCES_DIR, { recursive: true })
+  await fsp.copyFile(
+    path.join(targetDir, SIDECAR_HOST, 'release', `clash-rs${suffix}`),
+    path.join(SIDECAR_DIR, `clash-rs-${SIDECAR_HOST}${suffix}`),
+  )
+  await fsp.copyFile(
+    path.join(source, 'LICENSE'),
+    path.join(RESOURCES_DIR, 'ClashRS-LICENSE.txt'),
+  )
+}
+
 /// The NSIS installer publishes the bundled cores into the service's approved directory and must
 /// attest exactly the bytes it unpacked. The digests are computed here, where the sidecars land,
 /// and reach installer.nsi through the installerHooks include (see tauri.windows.conf.json).
@@ -680,6 +723,7 @@ async function resolveCoreHashes() {
   for (const [define, name] of [
     ['MIHOMO_SHA256', 'verge-mihomo'],
     ['MIHOMO_ALPHA_SHA256', 'verge-mihomo-alpha'],
+    ['CLASH_RS_SHA256', 'clash-rs'],
   ]) {
     const sidecar = path.join(SIDECAR_DIR, `${name}-${SIDECAR_HOST}.exe`)
     const digest = createHash('sha256')
@@ -740,7 +784,7 @@ const tasks = [
     func: () => getLatestReleaseVersion().then(() => resolveSidecar(mihomo())),
     retry: 5,
   },
-  // After both sidecar tasks: it hashes what they downloaded.
+  { name: 'clash-rs', func: resolveClashRs, retry: 1 },
   { name: 'core_hashes', func: resolveCoreHashes, retry: 1, winOnly: true },
   { name: 'plugin', func: resolvePlugin, retry: 5, winOnly: true },
   { name: 'service', func: resolveServiceBundle, retry: 5 },
@@ -758,7 +802,7 @@ const tasks = [
     name: 'service_chmod',
     func: resolveServicePermission,
     retry: 5,
-    unixOnly: platform === 'linux' || platform === 'darwin',
+    unixOnly: true,
   },
   {
     name: 'set_dns_script',

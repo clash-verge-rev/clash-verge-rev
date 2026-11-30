@@ -21,10 +21,11 @@ const SYNTAX_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 
 static LAST_VALIDATED: LazyLock<parking_lot::Mutex<Option<u64>>> = LazyLock::new(|| parking_lot::Mutex::new(None));
 
-async fn validation_fingerprint(yaml: &str) -> u64 {
+async fn validation_fingerprint(yaml: &str, service_paths: bool) -> u64 {
     let core = Config::verge().await.latest_arc().get_valid_clash_core();
     let mut hasher = DefaultHasher::new();
     yaml.hash(&mut hasher);
+    service_paths.hash(&mut hasher);
     core.as_str().hash(&mut hasher);
     let binary = std::env::current_exe()
         .into_iter()
@@ -323,7 +324,7 @@ impl CoreConfigValidator {
             Ok(result) => result,
             Err(err) => {
                 logging!(warn, Type::Validate, "无法确定文件类型: {}, 错误: {}", config_path, err);
-                return Self::validate_config_internal_outcome(config_path).await;
+                return Self::validate_config_internal_outcome(config_path, false).await;
             }
         };
 
@@ -338,10 +339,10 @@ impl CoreConfigValidator {
         }
 
         logging!(info, Type::Validate, "使用Clash内核验证配置文件: {}", config_path);
-        Self::validate_config_internal_outcome(config_path).await
+        Self::validate_config_internal_outcome(config_path, false).await
     }
 
-    async fn validate_config_internal_outcome(config_path: &str) -> Result<ValidationOutcome> {
+    async fn validate_config_internal_outcome(config_path: &str, service_paths: bool) -> Result<ValidationOutcome> {
         if handle::Handle::global().is_exiting() {
             logging!(info, Type::Validate, "应用正在退出，跳过验证");
             return Ok(ValidationOutcome::Skipped {
@@ -362,6 +363,15 @@ impl CoreConfigValidator {
         let command = app_handle.shell().sidecar(clash_core.as_str()).map_err(|error| {
             anyhow::anyhow!("failed to build validation command for core {clash_core:?}: {error:#}")
         })?;
+        let command = if clash_core.as_str() == crate::config::IVerge::CLASH_RS {
+            command.arg(if service_paths {
+                "--service-mode"
+            } else {
+                "--compatibility"
+            })
+        } else {
+            command
+        };
         let command = command.args(["-t", "-d", app_dir_str, "-f", config_path]);
         let output = command.output().await.map_err(|error| {
             anyhow::anyhow!(
@@ -422,7 +432,9 @@ impl CoreConfigValidator {
 
         // The test run reads the app dir, which never sees updates made by a service core.
         crate::core::service::sync_runtime_geo_by_service().await;
-        let fingerprint = validation_fingerprint(yaml).await;
+        let service_paths = Config::verge().await.latest_arc().uses_clash_rs()
+            && crate::core::runstate::RUN_STATE.state().service_usable();
+        let fingerprint = validation_fingerprint(yaml, service_paths).await;
         if *LAST_VALIDATED.lock() == Some(fingerprint) {
             logging!(info, Type::Validate, "配置与上次通过验证的字节一致，跳过内核检查");
             return Ok(ValidationOutcome::Valid);
@@ -430,7 +442,7 @@ impl CoreConfigValidator {
 
         let check_path = dirs::app_home_dir()?.join(crate::constants::files::CHECK_CONFIG);
         help::save_yaml_str(&check_path, yaml, None).await?;
-        let outcome = Self::validate_config_internal_outcome(dirs::path_to_str(&check_path)?).await?;
+        let outcome = Self::validate_config_internal_outcome(dirs::path_to_str(&check_path)?, service_paths).await?;
         if outcome.is_valid() {
             *LAST_VALIDATED.lock() = Some(fingerprint);
             let _ = fs::remove_file(&check_path).await;

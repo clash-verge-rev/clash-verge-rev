@@ -711,6 +711,9 @@ FunctionEnd
   !ifdef MIHOMO_ALPHA_SHA256
     StrCpy $R0 '$R0 --install-core "$INSTDIR\verge-mihomo-alpha.exe" --sha256 "${MIHOMO_ALPHA_SHA256}"'
   !endif
+  !ifdef CLASH_RS_SHA256
+    StrCpy $R0 '$R0 --install-core "$INSTDIR\clash-rs.exe" --sha256 "${CLASH_RS_SHA256}"'
+  !endif
   DetailPrint "Reinstalling ${PRODUCTNAME} Service..."
   nsExec::ExecToLog $R0
   Pop $0
@@ -1057,6 +1060,12 @@ Section Install
   ${If} $ServiceExisted = 1
     !insertmacro ReinstallVergeService
   ${Else}
+    !ifdef CLASH_RS_SHA256
+      DetailPrint "Staging clash-rs for ${PRODUCTNAME} Service..."
+      nsExec::ExecToLog '"$INSTDIR\resources\clash-verge-service-install.exe" --install-core "$INSTDIR\clash-rs.exe" --sha256 "${CLASH_RS_SHA256}"'
+      Pop $0
+      ${IfThen} $0 != 0 ${|} DetailPrint "Staging clash-rs returned $0" ${|}
+    !endif
     !insertmacro StartVergeService
   ${EndIf}
 

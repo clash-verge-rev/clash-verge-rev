@@ -57,24 +57,14 @@ pub async fn change_clash_core(clash_core: std::string::String) -> CmdResult<Opt
     let clash_core: String = clash_core.into();
     logging!(info, Type::Config, "changing core to {clash_core}");
 
+    logging_error!(Type::Core, profiles_save_file_safe().await);
     match CoreManager::global().change_core(&clash_core).await {
         Ok(_) => {
-            logging_error!(Type::Core, profiles_save_file_safe().await);
-
-            match CoreManager::global().restart_core().await {
-                Ok(_) => {
-                    handle::Handle::notice(NoticeStatus::ConfigCoreChangeSuccess, clash_core.as_str());
-                    handle::Handle::refresh_clash();
-                    Ok(None)
-                }
-                Err(err) => {
-                    let failed = err.context("core changed but failed to restart");
-                    let error_msg: String = format!("{failed:#}").into();
-                    handle::Handle::notice(NoticeStatus::ConfigCoreChangeError, error_msg.as_str());
-                    logging!(error, Type::Core, "core changed but failed to restart: {error_msg}");
-                    Ok(Some(proxy_aware_coded_error(&failed, "CORE_CHANGE_FAILED")))
-                }
-            }
+            handle::Handle::notice(NoticeStatus::ConfigCoreChangeSuccess, clash_core.as_str());
+            handle::Handle::refresh_clash();
+            handle::Handle::refresh_verge();
+            crate::core::tray::Tray::global().update_menu_and_icon().await;
+            Ok(None)
         }
         Err(err) => {
             let error_msg: String = format!("{err:#}").into();
