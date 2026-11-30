@@ -9,25 +9,14 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result, bail};
+use clash_verge_subscription::decode_subscription;
 use serde::{Deserialize, Serialize};
-use serde_yaml_ng::Mapping;
 use std::time::Duration;
 use tokio::fs;
 use tristr::alias::String;
 // TODO, use other re-export
 use reqwest_dav::re_exports::url::form_urlencoded;
 use tauri::Url;
-
-pub(super) fn normalize_profile_home_url(raw: &str) -> Option<String> {
-    let url = Url::parse(raw.trim()).ok()?;
-
-    if !matches!(url.scheme(), "http" | "https") {
-        return None;
-    }
-
-    url.host_str()?;
-    Some(url.as_str().into())
-}
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default, specta::Type)]
 #[serde(default)]
@@ -290,84 +279,19 @@ impl PrfItem {
             bail!("failed to fetch remote profile with status {status_code}")
         }
 
-        let header = resp.headers();
-
-        let extra;
-        'extra: {
-            for (k, v) in header.iter() {
-                let key_lower = k.as_str().to_ascii_lowercase();
-                // Accept standard custom-metadata prefixes (x-amz-meta-, x-obs-meta-, x-cos-meta-, etc.).
-                if key_lower
-                    .strip_suffix("subscription-userinfo")
-                    .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('-'))
-                {
-                    let sub_info = v.to_str().unwrap_or("");
-                    extra = Some(PrfExtra {
-                        upload: help::parse_str(sub_info, "upload").unwrap_or(0),
-                        download: help::parse_str(sub_info, "download").unwrap_or(0),
-                        total: help::parse_str(sub_info, "total").unwrap_or(0),
-                        expire: help::parse_str(sub_info, "expire").unwrap_or(0),
-                    });
-                    break 'extra;
-                }
-            }
-            extra = None;
-        }
-
-        let filename = match header.get("Content-Disposition") {
-            Some(value) => {
-                let filename = format!("{value:?}");
-                let filename = filename.trim_matches('"');
-                match help::parse_str::<String>(filename, "filename*") {
-                    Some(filename) => {
-                        let iter = percent_encoding::percent_decode(filename.as_bytes());
-                        let filename = iter.decode_utf8().unwrap_or_default();
-                        filename.split("''").last().map(|s| s.into())
-                    }
-                    None => match help::parse_str::<String>(filename, "filename") {
-                        Some(filename) => {
-                            let filename = filename.trim_matches('"');
-                            Some(filename.into())
-                        }
-                        None => None,
-                    },
-                }
-            }
-            None => {
-                Some(crate::utils::help::get_last_part_and_decode(url.as_str()).unwrap_or_else(|| "Remote File".into()))
-            }
-        };
-        let update_interval = match update_interval {
-            Some(val) => Some(val),
-            None => match header.get("profile-update-interval") {
-                Some(value) => match value.to_str().unwrap_or("").parse::<u64>() {
-                    Ok(val) => Some(val * 60), // hour -> min
-                    Err(_) => None,
-                },
-                None => None,
-            },
-        };
-
-        let home = header
-            .get("profile-web-page-url")
-            .and_then(|value| value.to_str().ok())
-            .and_then(normalize_profile_home_url);
-
+        let document = decode_subscription(&url, resp.headers(), resp.text())?;
+        let update_interval = update_interval.or(document.update_interval_minutes);
+        let extra = document.usage.map(|usage| PrfExtra {
+            upload: usage.upload,
+            download: usage.download,
+            total: usage.total,
+            expire: usage.expire,
+        });
         let uid = help::get_uid("R").into();
         let file = format!("{uid}.yaml").into();
-        let name = name.map_or_else(
-            || filename.map_or_else(|| "Remote File".into(), |s| s.into()),
-            |s| s.to_owned(),
-        );
-        let data = resp.text();
-
-        let data = data.trim_start_matches('\u{feff}');
-
-        let yaml = serde_yaml_ng::from_str::<Mapping>(data).context("the remote profile data is invalid yaml")?;
-
-        if !yaml.contains_key("proxies") && !yaml.contains_key("proxy-providers") {
-            bail!("profile does not contain `proxies` or `proxy-providers`");
-        }
+        let name = name
+            .cloned()
+            .unwrap_or_else(|| document.filename.map_or_else(|| "Remote File".into(), Into::into));
 
         Self::ensure_companion_items(&mut merge, &mut script, &mut rules, &mut proxies, &mut groups).await?;
 
@@ -390,9 +314,9 @@ impl PrfItem {
                 allow_auto_update,
                 ..PrfOption::default()
             }),
-            home,
+            home: document.home.map(Into::into),
             updated: Some(chrono::Local::now().timestamp() as usize),
-            file_data: Some(data.into()),
+            file_data: Some(document.body.into()),
         })
     }
 
