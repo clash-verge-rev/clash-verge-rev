@@ -11,6 +11,7 @@
       "proxyMode": "Vekil Modu"
     },
     "settings": {
+      "reorderCard": "{{card}} sırasını değiştir",
       "cards": {
         "profile": "Profil Kartı",
         "currentProxy": "Geçerli Vekil Kartı",

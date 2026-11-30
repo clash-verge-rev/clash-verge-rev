@@ -11,6 +11,7 @@
       "proxyMode": "Proxy Mode"
     },
     "settings": {
+      "reorderCard": "غيّر ترتيب {{card}}",
       "cards": {
         "profile": "Profile Card",
         "currentProxy": "Current Proxy Card",

@@ -11,6 +11,7 @@
       "proxyMode": "프록시 모드"
     },
     "settings": {
+      "reorderCard": "{{card}} 순서 변경",
       "cards": {
         "profile": "프로필 카드",
         "currentProxy": "현재 프록시 카드",

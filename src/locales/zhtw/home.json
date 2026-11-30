@@ -11,6 +11,7 @@
       "proxyMode": "代理模式"
     },
     "settings": {
+      "reorderCard": "調整「{{card}}」的順序",
       "cards": {
         "profile": "訂閱卡",
         "currentProxy": "目前代理卡",

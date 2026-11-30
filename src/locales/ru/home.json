@@ -11,6 +11,7 @@
       "proxyMode": "Режим работы"
     },
     "settings": {
+      "reorderCard": "Переместить «{{card}}»",
       "cards": {
         "profile": "Карточка профиля",
         "currentProxy": "Карточка текущего прокси",

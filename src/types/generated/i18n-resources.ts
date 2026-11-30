@@ -222,6 +222,7 @@ export interface TranslationResources {
             tests: string
             traffic: string
           }
+          reorderCard: string
           title: string
         }
         title: string

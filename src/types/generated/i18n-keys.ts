@@ -62,6 +62,7 @@ export const translationKeys = [
   'home.page.cards.trafficStats',
   'home.page.cards.networkSettings',
   'home.page.cards.proxyMode',
+  'home.page.settings.reorderCard',
   'home.page.settings.cards.profile',
   'home.page.settings.cards.currentProxy',
   'home.page.settings.cards.network',
