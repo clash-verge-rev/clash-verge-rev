@@ -1089,10 +1089,10 @@ dependencies = [
  "async-trait",
  "backon",
  "base64 0.23.1",
- "boa_engine",
  "bytes",
  "chrono",
  "clash-verge-backup-archive",
+ "clash-verge-config-render",
  "clash-verge-draft",
  "clash-verge-i18n",
  "clash-verge-limiter",
@@ -1177,6 +1177,20 @@ version = "0.1.0"
 dependencies = [
  "thiserror 2.0.20",
  "zip",
+]
+
+[[package]]
+name = "clash-verge-config-render"
+version = "0.1.0"
+dependencies = [
+ "clash-verge-logging",
+ "clash-verge-profile-script",
+ "log",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "tokio",
+ "tristr",
 ]
 
 [[package]]

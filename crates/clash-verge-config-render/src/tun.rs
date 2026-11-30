@@ -45,3 +45,20 @@ pub fn use_tun(mut config: Mapping, enable: bool) -> Mapping {
 
     config
 }
+
+pub(super) const DEFAULT_MTU: u16 = 1500;
+
+/// Saved dialog fields; `enable` belongs to the verge switch.
+pub(super) const GUI_KEYS: &[&str] = &[
+    "stack",
+    "device",
+    "auto-route",
+    "route-exclude-address",
+    #[cfg(target_os = "linux")]
+    "auto-redirect",
+    "auto-detect-interface",
+    "dns-hijack",
+    "dns-mode",
+    "strict-route",
+    "mtu",
+];

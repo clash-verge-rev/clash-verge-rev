@@ -38,6 +38,7 @@ clash-verge-i18n = { workspace = true }
 clash-verge-limiter = { workspace = true }
 clash-verge-subscription = { workspace = true }
 clash-verge-runtime-bundle = { workspace = true }
+clash-verge-config-render = { workspace = true }
 clash-verge-profile-script = { workspace = true }
 clash-verge-profile = { workspace = true }
 clash-verge-backup-archive = { workspace = true }
@@ -67,7 +68,6 @@ dirs = "7.0.0"
 dunce = "1.0.5"
 nanoid = "0.5"
 chrono = { workspace = true }
-boa_engine = { workspace = true }
 http-body-util = "0.1.5"
 percent-encoding = "2.3.2"
 reqwest = { workspace = true }
