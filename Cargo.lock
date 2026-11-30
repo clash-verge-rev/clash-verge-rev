@@ -1249,6 +1249,7 @@ dependencies = [
  "sha2 0.11.2",
  "thiserror 2.0.20",
  "tokio",
+ "tristr",
 ]
 
 [[package]]
