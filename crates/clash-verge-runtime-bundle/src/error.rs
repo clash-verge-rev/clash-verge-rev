@@ -18,8 +18,6 @@ pub enum RuntimeBundleError {
     },
     #[error("runtime config has no parent directory")]
     MissingConfigDirectory,
-    #[error("failed to serialize service runtime config")]
-    SerializeConfig(#[source] serde_yaml_ng::Error),
     #[error("runtime provider destination {0:?} is declared for two different sources")]
     DifferentSources(String),
     #[error("runtime provider destination {0:?} is claimed more than once")]

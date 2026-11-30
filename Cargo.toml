@@ -71,9 +71,9 @@ clash-verge-limiter = { path = "crates/clash-verge-limiter" }
 clash-verge-subscription = { path = "crates/clash-verge-subscription" }
 clash-verge-runtime-bundle = { path = "crates/clash-verge-runtime-bundle" }
 clash-verge-proxy-view = { path = "crates/clash-verge-proxy-view" }
-clash_verge_service_ipc = { git = "https://github.com/clash-verge-rev/clash-verge-service-ipc.git", branch = "main", version = "2.8.2", default-features = false }
 clash-verge-profile = { path = "crates/clash-verge-profile" }
 clash-verge-backup-archive = { path = "crates/clash-verge-backup-archive" }
+clash_verge_service_ipc = { git = "https://github.com/clash-verge-rev/clash-verge-service-ipc.git", branch = "main", version = "2.8.2", default-features = false }
 tracing-estuary = { git = "https://github.com/Tunglies/tracing-estuary.git", branch = "main" }
 tauri-plugin-clash-verge-sysinfo = { path = "crates/tauri-plugin-clash-verge-sysinfo" }
 tracing = "0.1.44"
@@ -83,8 +83,8 @@ tauri-plugin-clipboard-manager = "2.5.0"
 parking_lot = "0.13.0"
 anyhow = "1.0.105"
 thiserror = "2.0.20"
-boa_engine = "0.22.0"
 zip = "9.9.0"
+boa_engine = "0.22.0"
 futures = "0.3.34"
 chrono = "0.4.45"
 criterion = { version = "0.8.2", features = ["async_tokio"] }
