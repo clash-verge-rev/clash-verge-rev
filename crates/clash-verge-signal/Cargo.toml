@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.91"
 
-[dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
 clash-verge-logging = { workspace = true }
 log = { workspace = true }
 tokio = { workspace = true, features = ["signal"] }
