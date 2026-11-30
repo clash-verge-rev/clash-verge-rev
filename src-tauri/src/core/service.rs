@@ -1282,7 +1282,7 @@ async fn create_sync_temp(target: &Path) -> Result<(PathBuf, tokio::fs::File)> {
             .with_context(|| format!("failed to create provider cache directory {}", parent.display()))?;
     }
     let name = target.file_name().map_or_default(|name| name.to_string_lossy());
-    use crate::utils::retry::{RetryError, RetryPolicy, retry};
+    use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
     retry(
         RetryPolicy::fixed(std::num::NonZeroUsize::MIN.saturating_add(7), std::time::Duration::ZERO),
         |_| async {
@@ -1699,7 +1699,7 @@ async fn recover_after_owner_loss_while_locked(reason: OwnerRecoveryReason) {
 }
 
 async fn clear_proxy_after_owner_loss() {
-    use crate::utils::retry::{RetryError, RetryPolicy, retry};
+    use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
     let result = retry(
         RetryPolicy::fixed(
             std::num::NonZeroUsize::MIN.saturating_add(2),
