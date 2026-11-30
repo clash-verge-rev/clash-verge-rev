@@ -3,7 +3,6 @@ use super::{
     prfitem::{RemoteProfileRefresh, build_profile},
 };
 use crate::core::notify::{Refresh, announce};
-use crate::utils::retry::{RetryError, RetryPolicy, retry, retry_with_state};
 use crate::{
     core::{handle, tray::Tray},
     process::AsyncHandler,
@@ -20,6 +19,7 @@ use clash_verge_profile::selected_nodes::{
 };
 pub use clash_verge_profile::{IProfilePreview, IProfiles};
 use clash_verge_subscription::normalize_profile_home_url;
+use clash_verge_task::retry::{RetryError, RetryPolicy, retry, retry_with_state};
 use futures::FutureExt as _;
 use serde_yaml_ng::Mapping;
 use std::num::NonZeroUsize;
