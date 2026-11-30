@@ -31,7 +31,7 @@ async fn validation_fingerprint(yaml: &str) -> u64 {
         .map(|exe| exe.with_file_name(format!("{}{}", core.as_str(), std::env::consts::EXE_SUFFIX)));
     // The test run reads geo databases from the app dir; a geo update must revalidate.
     let geo = dirs::app_home_dir().into_iter().flat_map(|dir| {
-        super::runtime_bundle::GEO_ASSETS
+        clash_verge_runtime_bundle::GEO_ASSETS
             .iter()
             .map(move |asset| dir.join(asset))
     });
