@@ -10,6 +10,7 @@ hex = "0.4.3"
 log = { workspace = true }
 serde_yaml_ng = { workspace = true }
 sha2 = { workspace = true }
+tristr = { workspace = true }
 tokio = { workspace = true, features = ["fs"] }
 
 [lints]
