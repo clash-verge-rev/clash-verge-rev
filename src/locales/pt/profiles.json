@@ -165,7 +165,8 @@
       },
       "errors": {
         "nameRequired": "Nome do grupo obrigatório",
-        "nameExists": "O nome do grupo já existe"
+        "nameExists": "O nome do grupo já existe",
+        "profileChanged": "Os grupos de proxy mudaram durante a edição. Copie seu rascunho no modo avançado e reabra o editor."
       },
       "fields": {
         "type": "Tipo de grupo",

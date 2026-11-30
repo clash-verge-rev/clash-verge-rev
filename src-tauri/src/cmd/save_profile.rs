@@ -1,19 +1,48 @@
-use super::CmdResult;
+use super::{CmdResult, read_profile_file};
 use crate::{
-    cmd::StringifyErr as _,
     cmd::validate::{ValidationNoticeTarget, handle_validation_notice},
+    cmd::{StringifyErr as _, coded_error},
     config::{Config, IProfiles, PrfItem, profiles::PROFILE_WRITE_LOCK},
     core::auto_backup::{self, AutoBackupTrigger},
     core::{
         CoreManager, handle,
         validate::{CoreConfigValidator, ValidationErrorKind, ValidationOutcome},
     },
-    enhance::seq::SeqMap,
+    enhance::seq::{groups_editor_override, groups_editor_subscription, parse_groups_override},
+    ipc::YamlValue,
     utils::dirs,
 };
 use clash_verge_logging::{Type, logging};
 use tokio::fs;
 use tristr::alias::String;
+
+#[derive(serde::Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum GroupsEditorSource {
+    Subscription(std::string::String),
+    Override(std::string::String),
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn resolve_groups_editor(source: GroupsEditorSource) -> CmdResult<Option<YamlValue>> {
+    match source {
+        GroupsEditorSource::Subscription(index) => {
+            let content = read_profile_file(index).await?;
+            let subscription = groups_editor_subscription(&content).stringify_err()?;
+            Ok(Some(YamlValue(serde_yaml_ng::Value::Mapping(subscription))))
+        }
+        GroupsEditorSource::Override(content) => {
+            let Ok(overrides) = groups_editor_override(&content) else {
+                return Ok(None);
+            };
+            serde_yaml_ng::to_value(overrides)
+                .map(YamlValue)
+                .map(Some)
+                .stringify_err()
+        }
+    }
+}
 
 /// 保存profiles的配置
 #[tauri::command]
@@ -21,6 +50,7 @@ use tristr::alias::String;
 pub async fn save_profile_file(
     index: std::string::String,
     file_data: Option<std::string::String>,
+    expected_content: Option<std::string::String>,
 ) -> CmdResult<ValidationOutcome> {
     let index: String = index.into();
     let file_data = file_data.map(String::from);
@@ -49,12 +79,6 @@ pub async fn save_profile_file(
         (path, is_merge, is_script, is_groups, affects_runtime)
     };
 
-    if is_groups_file && let Err(error) = serde_yaml_ng::from_str::<SeqMap>(&file_data) {
-        let outcome = ValidationOutcome::invalid(ValidationErrorKind::YamlMapping, error.to_string());
-        handle_validation_notice(&outcome, ValidationNoticeTarget::Runtime, "Groups override");
-        return Ok(outcome);
-    }
-
     let profiles_dir = dirs::app_profiles_dir().stringify_err()?;
     let file_path = profiles_dir.join(rel_path.as_str());
     let file_path_str = file_path.to_string_lossy().to_string();
@@ -77,6 +101,22 @@ pub async fn save_profile_file(
     } else {
         String::new()
     };
+
+    if expected_content
+        .as_deref()
+        .is_some_and(|expected| expected != original_content.as_str())
+    {
+        return Err(coded_error(
+            "PROFILE_GROUPS_CHANGED",
+            "The Groups override changed since it was opened.",
+        ));
+    }
+
+    if is_groups_file && let Err(error) = parse_groups_override(&file_data) {
+        let outcome = ValidationOutcome::invalid(ValidationErrorKind::YamlMapping, error.to_string());
+        handle_validation_notice(&outcome, ValidationNoticeTarget::Runtime, "Groups override");
+        return Ok(outcome);
+    }
 
     // 保存新的配置文件
     fs::write(&file_path, &file_data).await.stringify_err()?;

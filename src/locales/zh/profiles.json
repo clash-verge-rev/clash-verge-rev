@@ -165,7 +165,8 @@
       },
       "errors": {
         "nameRequired": "代理组名称不能为空",
-        "nameExists": "代理组名称已存在"
+        "nameExists": "代理组名称已存在",
+        "profileChanged": "编辑期间代理组已发生变化。请在高级模式中复制草稿，然后重新打开编辑器。"
       },
       "fields": {
         "type": "代理组类型",

@@ -165,7 +165,8 @@
       },
       "errors": {
         "nameRequired": "代理組名稱為必填",
-        "nameExists": "代理組名稱已存在"
+        "nameExists": "代理組名稱已存在",
+        "profileChanged": "編輯期間代理群組已變更。請在進階模式中複製草稿，然後重新開啟編輯器。"
       },
       "fields": {
         "type": "代理組類型",

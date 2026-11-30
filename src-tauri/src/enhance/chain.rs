@@ -1,4 +1,4 @@
-use super::SeqMap;
+use super::{SeqMap, seq::parse_groups_override};
 use crate::{
     config::PrfItem,
     utils::{dirs, help},
@@ -65,12 +65,16 @@ impl AsyncChainItemFrom for Option<Arc<ChainItem>> {
                 uid,
                 data: ChainType::Merge(help::read_mapping(&path).await.ok()?),
             }),
-            "rules" | "proxies" | "groups" => {
+            "groups" => Some(ChainItem {
+                uid,
+                data: ChainType::Groups(parse_groups_override(&fs::read_to_string(&path).await.ok()?).ok()?),
+            }),
+            "rules" | "proxies" => {
                 let seq_map = help::read_yaml::<SeqMap>(&path).await.ok()?;
-                let data = match itype {
-                    "rules" => ChainType::Rules(seq_map),
-                    "proxies" => ChainType::Proxies(seq_map),
-                    _ => ChainType::Groups(seq_map),
+                let data = if itype == "rules" {
+                    ChainType::Rules(seq_map)
+                } else {
+                    ChainType::Proxies(seq_map)
                 };
                 Some(ChainItem { uid, data })
             }

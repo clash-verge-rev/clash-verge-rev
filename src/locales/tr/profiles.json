@@ -165,7 +165,8 @@
       },
       "errors": {
         "nameRequired": "Grup Adı Gerekli",
-        "nameExists": "Grup Adı Zaten Var"
+        "nameExists": "Grup Adı Zaten Var",
+        "profileChanged": "Düzenleme sırasında proxy grupları değişti. Taslağınızı gelişmiş modda kopyalayın ve düzenleyiciyi yeniden açın."
       },
       "fields": {
         "type": "Grup Tipi",

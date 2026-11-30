@@ -165,7 +165,8 @@
       },
       "errors": {
         "nameRequired": "Der Proxy-Gruppenname darf nicht leer sein",
-        "nameExists": "Der Proxy-Gruppenname existiert bereits"
+        "nameExists": "Der Proxy-Gruppenname existiert bereits",
+        "profileChanged": "Die Proxygruppen wurden während der Bearbeitung geändert. Kopiere deinen Entwurf im erweiterten Modus und öffne den Editor erneut."
       },
       "fields": {
         "type": "Proxy-Gruppentyp",

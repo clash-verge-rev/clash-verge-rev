@@ -287,6 +287,7 @@ export const translationKeys = [
   'profiles.modals.groupsEditor.fallbackPriority.dragHandle',
   'profiles.modals.groupsEditor.errors.nameRequired',
   'profiles.modals.groupsEditor.errors.nameExists',
+  'profiles.modals.groupsEditor.errors.profileChanged',
   'profiles.modals.groupsEditor.fields.type',
   'profiles.modals.groupsEditor.fields.name',
   'profiles.modals.groupsEditor.fields.icon',

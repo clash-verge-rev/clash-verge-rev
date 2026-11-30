@@ -165,7 +165,8 @@
       },
       "errors": {
         "nameRequired": "El nombre del grupo de proxy no puede estar vacío",
-        "nameExists": "El nombre del grupo de proxy ya existe"
+        "nameExists": "El nombre del grupo de proxy ya existe",
+        "profileChanged": "Los grupos de proxy cambiaron mientras editabas. Copia tu borrador en el modo avanzado y vuelve a abrir el editor."
       },
       "fields": {
         "type": "Tipo de grupo de proxy",

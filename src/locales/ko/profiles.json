@@ -165,7 +165,8 @@
       },
       "errors": {
         "nameRequired": "그룹 이름 필수",
-        "nameExists": "그룹 이름이 이미 존재함"
+        "nameExists": "그룹 이름이 이미 존재함",
+        "profileChanged": "편집 중에 프록시 그룹이 변경되었습니다. 고급 모드에서 초안을 복사한 다음 편집기를 다시 여세요."
       },
       "fields": {
         "type": "그룹 유형",

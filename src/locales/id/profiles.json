@@ -165,7 +165,8 @@
       },
       "errors": {
         "nameRequired": "Nama Grup Diperlukan",
-        "nameExists": "Nama Grup Sudah Ada"
+        "nameExists": "Nama Grup Sudah Ada",
+        "profileChanged": "Grup proksi berubah saat Anda mengedit. Salin draf Anda dalam mode lanjutan, lalu buka kembali editor."
       },
       "fields": {
         "type": "Jenis Grup",
