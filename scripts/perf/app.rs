@@ -1,6 +1,7 @@
 use objc2::{class, msg_send, runtime::AnyObject, sel};
 use objc2_foundation::{NSPoint, NSRect, ns_string};
 use tauri::{Manager as _, WebviewWindow};
+use tauri_runtime_wry::WebviewWryExt as _;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -140,7 +141,7 @@ async fn perf_state(window: WebviewWindow, action: String) -> Result<serde_json:
     let (tx, rx) = std::sync::mpsc::channel();
     let fail_app = window.app_handle().clone();
     window
-        .with_webview(move |view| unsafe {
+        .with_wry_webview(move |view| unsafe {
             let native = &*(view.ns_window() as *const AnyObject);
             let sender = std::ptr::null::<AnyObject>();
             let display = match display_state(native) {
@@ -212,6 +213,7 @@ pub fn run() -> std::process::ExitCode {
     #[cfg(not(feature = "clippy"))]
     let context = tauri::generate_context!();
     let result = tauri::Builder::default()
+        .runtime(tauri_runtime_wry::Wry::default())
         .plugin(tauri_plugin_wdio_webdriver::init())
         .invoke_handler(tauri::generate_handler![perf_state, get_clash_logs, get_verge_config])
         .setup(|app| {
