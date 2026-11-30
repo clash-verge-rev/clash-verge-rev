@@ -247,7 +247,7 @@ const settingsCatalog: readonly SettingEntry[] = [
     'settings.modals.sysproxy.fields.proxyGuard': 'proxy guard',
     'settings.modals.sysproxy.fields.guardDuration': 'guard duration',
     'settings.modals.sysproxy.fields.alwaysUseDefaultBypass':
-      'always use default bypass',
+      'include default bypass list',
     'settings.modals.sysproxy.fields.enableBypassCheck': 'enable bypass check',
     'settings.modals.sysproxy.fields.proxyBypass': 'proxy bypass',
     'settings.modals.sysproxy.fields.pacScriptContent': 'pac script content',

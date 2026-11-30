@@ -468,7 +468,7 @@
         "usePacMode": "Usar Modo PAC",
         "proxyGuard": "Proteção do Proxy",
         "guardDuration": "Duração da Proteção",
-        "alwaysUseDefaultBypass": "Sempre usar o Bypass Padrão",
+        "alwaysUseDefaultBypass": "Incluir a lista de bypass padrão",
         "enableBypassCheck": "Validar Formato do Bypass do Proxy",
         "proxyBypass": "Configurações de Bypass do Proxy: ",
         "bypass": "Bypass: ",
