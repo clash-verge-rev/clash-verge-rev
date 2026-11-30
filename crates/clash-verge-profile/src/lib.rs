@@ -1,4 +1,5 @@
 mod error;
+pub mod selected_nodes;
 mod subscription_schedule;
 
 pub use error::ProfileNotFound;
