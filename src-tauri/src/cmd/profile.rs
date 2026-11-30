@@ -5,12 +5,13 @@ use crate::core::notify::NoticeStatus;
 use crate::utils::window_manager::WindowManager;
 use crate::{
     config::{
-        Config, IProfiles, PrfItem, PrfOption,
+        Config, IProfiles, PrfItem, PrfOption, fetch_remote_profile,
         profiles::{
-            PROFILE_WRITE_LOCK, profiles_append_item_with_filedata_safe, profiles_patch_item_safe,
-            profiles_reorder_safe, profiles_save_file_safe,
+            PROFILE_WRITE_LOCK, cleanup_profile_files, profiles_append_item_safe,
+            profiles_append_item_with_filedata_safe, profiles_patch_item_safe, profiles_reorder_safe,
+            profiles_save_file_safe, save_profiles,
         },
-        profiles_append_item_safe,
+        read_profile_item_file,
     },
     core::{CoreManager, handle, timer::Timer, tray::Tray, validate::ValidationOutcome},
     feat,
@@ -71,7 +72,7 @@ pub async fn enhance_profiles() -> CmdResult<ValidationOutcome> {
 #[tracing::instrument(skip_all, level = "info", fields(url = %help::mask_url(&url), uid = tracing::field::Empty))]
 #[specta::specta]
 pub async fn import_profile(url: std::string::String, option: Option<PrfOption>) -> CmdResult {
-    let item = &mut match PrfItem::from_url(&url, None, None, option.as_ref()).await {
+    let item = &mut match fetch_remote_profile(&url, None, None, option.as_ref()).await {
         Ok(it) => it,
         Err(e) => {
             logging!(error, Type::Cmd, "[导入订阅] 下载失败: {e:#}");
@@ -161,7 +162,8 @@ pub async fn delete_profile(index: std::string::String) -> CmdResult {
     let result = profiles
         .with_data_modify::<_, _, _, anyhow::Error>(|mut candidate| async move {
             let original = candidate.clone();
-            let (should_update, plan) = candidate.plan_delete_item(&index)?;
+            let plan = candidate.plan_delete_item(&index)?;
+            let should_update = plan.deleting_current;
             let guard = if should_update {
                 match CoreManager::global()
                     .update_config_forced_with_profiles(&candidate, &original)
@@ -171,11 +173,11 @@ pub async fn delete_profile(index: std::string::String) -> CmdResult {
                     Err(outcome) => return Ok((original, Err(outcome))),
                 }
             } else {
-                candidate.save_file().await?;
+                save_profiles(&candidate).await?;
                 None
             };
             let current = candidate.current.clone();
-            plan.cleanup().await;
+            cleanup_profile_files(plan.files).await;
             Ok((candidate, Ok((should_update, current, guard))))
         })
         .await
@@ -210,15 +212,11 @@ pub async fn delete_profile(index: std::string::String) -> CmdResult {
     Ok(())
 }
 
-async fn restore_previous_profile(prev_profile: &str) -> CmdResult<()> {
+async fn restore_previous_profile(prev_profile: &String) -> CmdResult<()> {
     logging!(info, Type::Cmd, "尝试恢复到之前的配置: {}", prev_profile);
-    let restore_profiles = IProfiles {
-        current: Some(prev_profile.into()),
-        items: None,
-    };
     Config::profiles()
         .await
-        .edit_draft(|d| d.patch_config(&restore_profiles));
+        .edit_draft(|d| d.patch_current(Some(prev_profile)));
     Config::profiles().await.apply();
     crate::process::AsyncHandler::spawn(|| async move {
         if let Err(e) = profiles_save_file_safe().await {
@@ -236,10 +234,7 @@ async fn commit_current_profile(profiles: &Draft<IProfiles>, current: Option<Str
 
     profiles
         .with_data_modify(|mut committed| async move {
-            committed.patch_config(&IProfiles {
-                current: Some(current),
-                items: None,
-            });
+            committed.patch_current(Some(&current));
             Ok((committed, ()))
         })
         .await
@@ -397,16 +392,12 @@ pub async fn patch_profiles_config(profiles: ProfileSelection) -> CmdResult<Vali
     });
     let _profile_write_guard = PROFILE_WRITE_LOCK.lock().await;
 
-    let profiles = IProfiles {
-        current: profiles.current,
-        items: None,
-    };
     let target_profile = profiles.current.as_ref();
 
     let previous_profile = Config::profiles().await.data_arc().current.clone();
 
     Config::profiles().await.edit_draft(|d| {
-        d.patch_config(&profiles);
+        d.patch_current(target_profile);
     });
 
     perform_config_update(target_profile, previous_profile.as_ref())
@@ -492,20 +483,17 @@ pub async fn view_profile(index: std::string::String) -> CmdResult {
 #[tauri::command]
 #[specta::specta]
 pub async fn read_profile_file(index: std::string::String) -> CmdResult<std::string::String> {
-    let item = {
+    let file = {
         let profiles = Config::profiles().await;
         let profiles_ref = profiles.latest_arc();
-        PrfItem {
-            file: profiles_ref
-                .get_item(&index)
-                .with_error_code("PROFILE_READ_FAILED")?
-                .file
-                .to_owned(),
-            ..Default::default()
-        }
+        profiles_ref
+            .get_item(&index)
+            .with_error_code("PROFILE_READ_FAILED")?
+            .file
+            .clone()
     };
 
-    if let Some(file) = item.file.as_ref() {
+    if let Some(file) = file.as_ref() {
         let path = dirs::app_profiles_dir()
             .with_error_code("PROFILE_READ_FAILED")?
             .join(file.as_str());
@@ -521,7 +509,9 @@ pub async fn read_profile_file(index: std::string::String) -> CmdResult<std::str
         }
     }
 
-    let data = item.read_file().await.with_error_code("PROFILE_READ_FAILED")?;
+    let data = read_profile_item_file(file.as_deref())
+        .await
+        .with_error_code("PROFILE_READ_FAILED")?;
     Ok(data.into())
 }
 
@@ -575,12 +565,7 @@ mod tests {
             current: Some("a".into()),
             items: Some(vec![profile("a"), profile("b")]),
         });
-        profiles.edit_draft(|draft| {
-            draft.patch_config(&IProfiles {
-                current: Some("b".into()),
-                items: None,
-            });
-        });
+        profiles.edit_draft(|draft| draft.patch_current(Some(&"b".into())));
         profiles
             .with_data_modify(|mut committed| async move {
                 committed.items.get_or_insert_with(Vec::new).push(profile("new"));

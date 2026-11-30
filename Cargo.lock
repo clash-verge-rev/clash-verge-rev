@@ -1097,6 +1097,7 @@ dependencies = [
  "clash-verge-limiter",
  "clash-verge-logging",
  "clash-verge-media-unlock",
+ "clash-verge-profile",
  "clash-verge-signal",
  "clash-verge-subscription",
  "clash-verge-task",
@@ -1213,6 +1214,18 @@ dependencies = [
  "serde_json",
  "specta",
  "tokio",
+]
+
+[[package]]
+name = "clash-verge-profile"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "specta",
+ "thiserror 2.0.20",
+ "tristr",
 ]
 
 [[package]]

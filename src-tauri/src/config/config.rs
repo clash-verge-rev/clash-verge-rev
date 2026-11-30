@@ -1,7 +1,11 @@
 use super::{IClashTemp, IProfiles, IVerge, MixedPort};
 use crate::core::notify::NoticeStatus;
 use crate::{
-    config::{PrfItem, profiles_append_item_to_safe, runtime::IRuntime},
+    config::{
+        prfitem::{build_merge_profile, build_script_profile},
+        profiles::{load_profiles, profiles_append_item_to_safe, save_profiles},
+        runtime::IRuntime,
+    },
     constants::{files, timing},
     core::{
         CoreManager,
@@ -45,7 +49,7 @@ impl Config {
                 Self {
                     clash_config: Draft::new(IClashTemp::new().await),
                     verge_config: Draft::new(IVerge::new().await),
-                    profiles_config: Draft::new(IProfiles::new().await),
+                    profiles_config: Draft::new(load_profiles().await),
                     runtime_config: Draft::new(IRuntime::default()),
                 }
             })
@@ -137,11 +141,11 @@ impl Config {
         }
 
         if profiles.latest_arc().get_item("Merge").is_err() {
-            let merge_item = &mut PrfItem::from_merge(Some("Merge".into()));
+            let merge_item = &mut build_merge_profile(Some("Merge".into()));
             profiles_append_item_to_safe(&profiles, merge_item).await?;
         }
         if profiles.latest_arc().get_item("Script").is_err() {
-            let script_item = &mut PrfItem::from_script(Some("Script".into()));
+            let script_item = &mut build_script_profile(Some("Script".into()));
             profiles_append_item_to_safe(&profiles, script_item).await?;
         }
         Ok(())
@@ -310,7 +314,7 @@ impl Config {
             let _profile_write = super::profiles::PROFILE_WRITE_LOCK.lock().await;
             let profiles = Self::profiles().await;
             profiles.apply();
-            logging_error!(Type::Config, profiles.data_arc().save_file().await);
+            logging_error!(Type::Config, save_profiles(&profiles.data_arc()).await);
         });
 
         let _ = tokio::join!(save_clash_task, save_verge_task, save_profiles_task);

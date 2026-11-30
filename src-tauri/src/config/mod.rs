@@ -12,7 +12,9 @@ pub(crate) mod snapshot;
 mod verge;
 
 pub(crate) use self::config::Config;
-pub use self::{clash::*, encrypt::*, mixed_port::*, prfitem::*, profiles::*, verge::*};
+pub(crate) use self::prfitem::{fetch_remote_profile, read_profile_item_file};
+pub use self::{clash::*, encrypt::*, mixed_port::*, profiles::*, verge::*};
+pub use clash_verge_profile::{PrfExtra, PrfItem, PrfOption, PrfSelected};
 
 macro_rules! patch_opt_field {
     ($lv:expr, $rv:expr, $key:tt) => {

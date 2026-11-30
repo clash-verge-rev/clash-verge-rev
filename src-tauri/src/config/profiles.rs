@@ -1,7 +1,4 @@
-use super::{
-    PrfOption, patch_opt_field,
-    prfitem::{PrfItem, PrfSelected},
-};
+use super::{PrfItem, PrfOption, PrfSelected, patch_opt_field, prfitem::build_profile};
 use crate::core::notify::{Refresh, announce};
 use crate::utils::retry::{RetryError, RetryPolicy, retry, retry_with_state};
 use crate::{
@@ -15,9 +12,9 @@ use crate::{
 use anyhow::{Context as _, Result, bail};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging};
+pub use clash_verge_profile::{IProfilePreview, IProfiles};
 use clash_verge_subscription::normalize_profile_home_url;
 use futures::FutureExt as _;
-use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Mapping;
 use std::num::NonZeroUsize;
 use std::{
@@ -49,359 +46,218 @@ const SELECTED_NODES_SETTLE_INTERVAL: Duration = Duration::from_secs(1);
 /// Bounds startup waiting; remaining selections continue restoring in the background.
 const SELECTED_NODES_FIRST_PASS_BUDGET: Duration = Duration::from_secs(3);
 
-/// Define the `profiles.yaml` schema
-#[derive(Default, Debug, Clone, Deserialize, Serialize, specta::Type)]
-#[serde(default)]
-pub struct IProfiles {
-    pub current: Option<String>,
-
-    pub items: Option<Vec<PrfItem>>,
-}
-
-pub struct IProfilePreview<'a> {
-    pub uid: &'a String,
-    pub name: &'a String,
-    pub is_current: bool,
-}
-
-pub(crate) struct ProfileDeletePlan {
-    files: Vec<String>,
-}
-
-impl ProfileDeletePlan {
-    pub(crate) async fn cleanup(self) {
-        let Ok(dir) = dirs::app_profiles_dir() else {
-            return;
-        };
-        for file in self.files {
-            let path = dir.join(file.as_str());
-            if let Err(error) = path.remove_if_exists().await {
-                logging!(
-                    warn,
-                    Type::Config,
-                    "Failed to remove deleted profile file {}: {error:#}",
-                    path.display()
-                );
-            }
+pub(crate) async fn cleanup_profile_files(files: Vec<String>) {
+    let Ok(dir) = dirs::app_profiles_dir() else {
+        return;
+    };
+    for file in files {
+        let path = dir.join(file.as_str());
+        if let Err(error) = path.remove_if_exists().await {
+            logging!(
+                warn,
+                Type::Config,
+                "Failed to remove deleted profile file {}: {error:#}",
+                path.display()
+            );
         }
     }
 }
 
-impl IProfiles {
-    fn take_item_file_by_uid(items: &mut Vec<PrfItem>, target_uid: Option<&str>) -> Option<String> {
-        let index = items.iter().position(|item| item.uid.as_deref() == target_uid)?;
-        items.remove(index).file
-    }
+pub(crate) async fn load_profiles() -> IProfiles {
+    let path = match dirs::profiles_path() {
+        Ok(p) => p,
+        Err(err) => {
+            logging!(error, Type::Config, "failed to get profiles path: {err:#}");
+            return IProfiles::default();
+        }
+    };
 
-    pub async fn new() -> Self {
-        let path = match dirs::profiles_path() {
-            Ok(p) => p,
-            Err(err) => {
-                logging!(error, Type::Config, "failed to get profiles path: {err:#}");
-                return Self::default();
-            }
-        };
-
-        match help::read_yaml::<Self>(&path).await {
-            Ok(mut profiles) => {
-                let items = profiles.items.get_or_insert_with(Vec::new);
-                let mut home_changed = false;
-                for item in items.iter_mut() {
-                    if item.uid.is_none() {
-                        item.uid = Some(help::get_uid("d").into());
-                    }
-                    if item.itype.as_deref() == Some("remote") {
-                        item.option
-                            .get_or_insert_with(PrfOption::default)
-                            .allow_auto_update
-                            .get_or_insert(true);
-                    }
-
-                    if item
-                        .home
-                        .as_deref()
-                        .is_some_and(|home| normalize_profile_home_url(home).is_none())
-                    {
-                        item.home = None;
-                        home_changed = true;
-                    }
+    match help::read_yaml::<IProfiles>(&path).await {
+        Ok(mut profiles) => {
+            let items = profiles.items.get_or_insert_with(Vec::new);
+            let mut home_changed = false;
+            for item in items.iter_mut() {
+                if item.uid.is_none() {
+                    item.uid = Some(help::get_uid("d").into());
+                }
+                if item.itype.as_deref() == Some("remote") {
+                    item.option
+                        .get_or_insert_with(PrfOption::default)
+                        .allow_auto_update
+                        .get_or_insert(true);
                 }
 
-                if home_changed && let Err(err) = profiles.save_file().await {
-                    logging!(error, Type::Config, "无法保存已清理的 profiles.yaml: {err:#}");
-                }
-                profiles
-            }
-            Err(err) => {
-                logging!(error, Type::Config, "failed to read profiles.yaml: {err:#}");
-                Self::default()
-            }
-        }
-    }
-
-    pub async fn save_file(&self) -> Result<()> {
-        help::save_yaml(&dirs::profiles_path()?, self, Some("# Profiles Config for Clash Verge")).await
-    }
-
-    /// 只修改current，valid和chain
-    pub fn patch_config(&mut self, patch: &Self) {
-        if self.items.is_none() {
-            self.items = Some(vec![]);
-        }
-
-        if let Some(current) = &patch.current
-            && let Some(items) = self.items.as_ref()
-        {
-            let some_uid = Some(current);
-            if items.iter().any(|e| e.uid.as_ref() == some_uid) {
-                self.current = some_uid.cloned();
-            }
-        }
-    }
-
-    pub fn get_item(&self, uid: impl AsRef<str>) -> Result<&PrfItem> {
-        let uid_str = uid.as_ref();
-
-        if let Some(items) = self.items.as_ref() {
-            for each in items.iter() {
-                if let Some(uid_val) = &each.uid
-                    && uid_val.as_str() == uid_str
+                if item
+                    .home
+                    .as_deref()
+                    .is_some_and(|home| normalize_profile_home_url(home).is_none())
                 {
-                    return Ok(each);
+                    item.home = None;
+                    home_changed = true;
                 }
             }
-        }
 
-        bail!("failed to get the profile item \"uid:{}\"", uid_str);
-    }
-
-    async fn append_item(&mut self, item: &mut PrfItem) -> Result<()> {
-        let uid = &item.uid;
-        if uid.is_none() {
-            bail!("the uid should not be null");
-        }
-
-        if let Some(file_data) = item.file_data.take() {
-            if item.file.is_none() {
-                bail!("the file should not be null");
+            if home_changed && let Err(err) = save_profiles(&profiles).await {
+                logging!(error, Type::Config, "无法保存已清理的 profiles.yaml: {err:#}");
             }
-
-            let file = item
-                .file
-                .clone()
-                .ok_or_else(|| anyhow::anyhow!("file field is required when file_data is provided"))?;
-            let path = dirs::app_profiles_dir()?.join(file.as_str());
-
-            fs::write(&path, file_data.as_bytes())
-                .await
-                .with_context(|| format!("failed to write to file \"{file}\""))?;
+            profiles
         }
-
-        if self.current.is_none() && (item.itype == Some("remote".into()) || item.itype == Some("local".into())) {
-            self.current = uid.to_owned();
+        Err(err) => {
+            logging!(error, Type::Config, "failed to read profiles.yaml: {err:#}");
+            IProfiles::default()
         }
+    }
+}
 
-        if self.items.is_none() {
-            self.items = Some(vec![]);
-        }
+pub(crate) async fn save_profiles(profiles: &IProfiles) -> Result<()> {
+    help::save_yaml(
+        &dirs::profiles_path()?,
+        profiles,
+        Some("# Profiles Config for Clash Verge"),
+    )
+    .await
+}
 
-        if let Some(items) = self.items.as_mut() {
-            items.push(item.to_owned());
-        }
-
-        Ok(())
+async fn append_item(profiles: &mut IProfiles, item: &mut PrfItem) -> Result<()> {
+    if item.uid.is_none() {
+        bail!("the uid should not be null");
     }
 
-    async fn reorder(&mut self, active_id: &str, over_id: &str) -> Result<()> {
-        {
-            let Some(items) = self.items.as_mut() else {
-                return Ok(());
-            };
-            let old_index = items.iter().rposition(|item| item.uid.as_deref() == Some(active_id));
-            let new_index = items.iter().rposition(|item| item.uid.as_deref() == Some(over_id));
-            let (Some(old_idx), Some(new_idx)) = (old_index, new_index) else {
-                return Ok(());
-            };
-            let item = items.remove(old_idx);
-            items.insert(new_idx, item);
+    if let Some(file_data) = item.file_data.take() {
+        if item.file.is_none() {
+            bail!("the file should not be null");
         }
-        self.save_file().await
+
+        let file = item
+            .file
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("file field is required when file_data is provided"))?;
+        let path = dirs::app_profiles_dir()?.join(file.as_str());
+
+        fs::write(&path, file_data.as_bytes())
+            .await
+            .with_context(|| format!("failed to write to file \"{file}\""))?;
     }
 
-    async fn patch_item(&mut self, uid: &str, item: &PrfItem) -> Result<()> {
-        if let Some(file) = &item.file {
-            Self::validate_profile_file(file)?;
+    profiles.append_item(item);
+    Ok(())
+}
+
+async fn patch_item(profiles: &mut IProfiles, uid: &str, item: &PrfItem) -> Result<()> {
+    if let Some(file) = &item.file {
+        validate_profile_file(file)?;
+    }
+
+    let mut items = profiles.items.take().unwrap_or_default();
+
+    for each in items.iter_mut() {
+        if each.uid.as_deref() == Some(uid) {
+            patch_opt_field!(each, item, itype);
+            patch_opt_field!(each, item, name);
+            patch_opt_field!(each, item, desc);
+            patch_opt_field!(each, item, file);
+            patch_opt_field!(each, item, url);
+            patch_opt_field!(each, item, selected);
+            patch_opt_field!(each, item, extra);
+            patch_opt_field!(each, item, updated);
+            patch_opt_field!(each, item, option);
+
+            profiles.items = Some(items);
+            return save_profiles(profiles).await;
         }
+    }
 
-        let mut items = self.items.take().unwrap_or_default();
+    profiles.items = Some(items);
+    bail!("failed to find the profile item \"uid:{uid}\"")
+}
 
+fn validate_profile_file(file: &str) -> Result<()> {
+    let mut components = Path::new(file).components();
+    if file.is_empty()
+        || file.contains('/')
+        || file.contains('\\')
+        || !matches!(
+            (components.next(), components.next()),
+            (Some(Component::Normal(_)), None)
+        )
+    {
+        bail!("profile file must be a single filename");
+    }
+
+    Ok(())
+}
+
+/// Updates fields returned by a remote profile refresh.
+async fn update_item(profiles: &mut IProfiles, uid: &str, item: &mut PrfItem) -> Result<()> {
+    if profiles.items.is_none() {
+        profiles.items = Some(vec![]);
+    }
+
+    let _ = profiles.get_item(uid)?;
+
+    if let Some(items) = profiles.items.as_mut() {
         for each in items.iter_mut() {
             if each.uid.as_deref() == Some(uid) {
-                patch_opt_field!(each, item, itype);
-                patch_opt_field!(each, item, name);
-                patch_opt_field!(each, item, desc);
-                patch_opt_field!(each, item, file);
-                patch_opt_field!(each, item, url);
-                patch_opt_field!(each, item, selected);
-                patch_opt_field!(each, item, extra);
-                patch_opt_field!(each, item, updated);
-                patch_opt_field!(each, item, option);
+                each.extra = item.extra;
+                each.updated = item.updated;
+                each.home = item.home.to_owned();
+                each.option = PrfOption::merge(each.option.as_ref(), item.option.as_ref());
+                if let Some(file_data) = item.file_data.take() {
+                    let file = each.file.take();
+                    let file =
+                        file.unwrap_or_else(|| item.file.take().unwrap_or_else(|| format!("{}.yaml", uid).into()));
 
-                self.items = Some(items);
-                return self.save_file().await;
+                    each.file = Some(file.clone());
+
+                    let path = dirs::app_profiles_dir()?.join(file.as_str());
+
+                    fs::write(&path, file_data.as_bytes())
+                        .await
+                        .with_context(|| format!("failed to write to file \"{file}\""))?;
+                }
+
+                break;
             }
         }
-
-        self.items = Some(items);
-        bail!("failed to find the profile item \"uid:{uid}\"")
     }
 
-    fn validate_profile_file(file: &str) -> Result<()> {
-        let mut components = Path::new(file).components();
-        if file.is_empty()
-            || file.contains('/')
-            || file.contains('\\')
-            || !matches!(
-                (components.next(), components.next()),
-                (Some(Component::Normal(_)), None)
-            )
+    save_profiles(profiles).await
+}
+
+/// Raise intervals below `min_minutes`. `None`/`0` mean "never auto-update", left alone.
+/// Returns how many changed so the caller can skip a pointless write.
+pub(crate) fn raise_short_update_intervals(profiles: &mut IProfiles, min_minutes: u64) -> usize {
+    let mut raised = 0;
+
+    for item in profiles.items.iter_mut().flatten() {
+        let Some(option) = item.option.as_mut() else {
+            continue;
+        };
+        if option
+            .update_interval
+            .is_some_and(|interval| (1..min_minutes).contains(&interval))
         {
-            bail!("profile file must be a single filename");
-        }
-
-        Ok(())
-    }
-
-    /// Updates fields returned by a remote profile refresh.
-    async fn update_item(&mut self, uid: &str, item: &mut PrfItem) -> Result<()> {
-        if self.items.is_none() {
-            self.items = Some(vec![]);
-        }
-
-        let _ = self.get_item(uid)?;
-
-        if let Some(items) = self.items.as_mut() {
-            for each in items.iter_mut() {
-                if each.uid.as_deref() == Some(uid) {
-                    each.extra = item.extra;
-                    each.updated = item.updated;
-                    each.home = item.home.to_owned();
-                    each.option = PrfOption::merge(each.option.as_ref(), item.option.as_ref());
-                    if let Some(file_data) = item.file_data.take() {
-                        let file = each.file.take();
-                        let file =
-                            file.unwrap_or_else(|| item.file.take().unwrap_or_else(|| format!("{}.yaml", uid).into()));
-
-                        each.file = Some(file.clone());
-
-                        let path = dirs::app_profiles_dir()?.join(file.as_str());
-
-                        fs::write(&path, file_data.as_bytes())
-                            .await
-                            .with_context(|| format!("failed to write to file \"{file}\""))?;
-                    }
-
-                    break;
-                }
-            }
-        }
-
-        self.save_file().await
-    }
-
-    /// Raise intervals below `min_minutes`. `None`/`0` mean "never auto-update", left alone.
-    /// Returns how many changed so the caller can skip a pointless write.
-    pub fn raise_short_update_intervals(&mut self, min_minutes: u64) -> usize {
-        let mut raised = 0;
-
-        for item in self.items.iter_mut().flatten() {
-            let Some(option) = item.option.as_mut() else {
-                continue;
-            };
-            if option
-                .update_interval
-                .is_some_and(|interval| (1..min_minutes).contains(&interval))
-            {
-                option.update_interval = Some(min_minutes);
-                raised += 1;
-            }
-        }
-
-        raised
-    }
-
-    pub(crate) fn plan_delete_item(&mut self, uid: &str) -> Result<(bool, ProfileDeletePlan)> {
-        let deleting_current = self.current.as_deref().is_none_or(|current| current == uid);
-        let delete_uids = self.get_item(uid)?.option.as_ref().map_or_else(Vec::new, |op| {
-            [
-                op.merge.clone(),
-                op.script.clone(),
-                op.rules.clone(),
-                op.proxies.clone(),
-                op.groups.clone(),
-            ]
-            .into_iter()
-            .collect::<Vec<_>>()
-        });
-        let mut items = self.items.take().unwrap_or_default();
-        let mut files = Vec::new();
-
-        if let Some(file) = Self::take_item_file_by_uid(&mut items, Some(uid)) {
-            files.push(file);
-        }
-
-        for delete_uid in delete_uids {
-            if let Some(file) = Self::take_item_file_by_uid(&mut items, delete_uid.as_deref()) {
-                files.push(file);
-            }
-        }
-
-        if deleting_current {
-            self.current = None;
-            for item in items.iter() {
-                if item.itype == Some("remote".into()) || item.itype == Some("local".into()) {
-                    self.current = item.uid.clone();
-                    break;
-                }
-            }
-        }
-
-        self.items = Some(items);
-        Ok((deleting_current, ProfileDeletePlan { files }))
-    }
-
-    /// 获取current指向的订阅内容
-    pub async fn current_mapping(&self) -> Result<Mapping> {
-        match (self.current.as_ref(), self.items.as_ref()) {
-            (Some(current), Some(items)) => {
-                if let Some(item) = items.iter().find(|e| e.uid.as_ref() == Some(current)) {
-                    let file_path = match item.file.as_ref() {
-                        Some(file) => dirs::app_profiles_dir()?.join(file.as_str()),
-                        None => bail!("failed to get the file field"),
-                    };
-                    return help::read_mapping(&file_path).await;
-                }
-                bail!("failed to find the current profile \"uid:{current}\"");
-            }
-            _ => Ok(Mapping::new()),
+            option.update_interval = Some(min_minutes);
+            raised += 1;
         }
     }
 
-    pub fn profiles_preview(&self) -> Option<Vec<IProfilePreview<'_>>> {
-        self.items.as_ref().map(|items| {
-            items
-                .iter()
-                .filter_map(|e| {
-                    if let (Some(uid), Some(name)) = (e.uid.as_ref(), e.name.as_ref()) {
-                        let is_current = self.current.as_ref() == Some(uid);
-                        let preview = IProfilePreview { uid, name, is_current };
-                        Some(preview)
-                    } else {
-                        None
-                    }
-                })
-                .collect()
-        })
+    raised
+}
+
+pub(crate) async fn current_mapping(profiles: &IProfiles) -> Result<Mapping> {
+    match (profiles.current.as_ref(), profiles.items.as_ref()) {
+        (Some(current), Some(items)) => {
+            if let Some(item) = items.iter().find(|e| e.uid.as_ref() == Some(current)) {
+                let file_path = match item.file.as_ref() {
+                    Some(file) => dirs::app_profiles_dir()?.join(file.as_str()),
+                    None => bail!("failed to get the file field"),
+                };
+                return help::read_mapping(&file_path).await;
+            }
+            bail!("failed to find the current profile \"uid:{current}\"");
+        }
+        _ => Ok(Mapping::new()),
     }
 }
 
@@ -409,7 +265,7 @@ impl IProfiles {
 use crate::config::Config;
 
 pub(crate) async fn profiles_append_item_with_filedata_safe(item: &PrfItem, file_data: Option<String>) -> Result<()> {
-    let item = &mut PrfItem::from(item, file_data).await?;
+    let item = &mut build_profile(item, file_data).await?;
     profiles_append_item_safe(item).await
 }
 
@@ -436,26 +292,40 @@ pub(crate) async fn profiles_append_item_safe(item: &mut PrfItem) -> Result<()> 
 pub(super) async fn profiles_append_item_to_safe(profiles: &Draft<IProfiles>, item: &mut PrfItem) -> Result<()> {
     profiles
         .with_data_modify(|mut profiles| async move {
-            profiles.append_item(item).await?;
+            append_item(&mut profiles, item).await?;
             Ok((profiles, ()))
         })
         .await
 }
 
 pub(crate) async fn profiles_patch_item_safe(index: &str, item: &PrfItem) -> Result<()> {
-    with_profiles_edit(|mut profiles| async move { profiles.patch_item(index, item).await.map(|_| profiles) }).await
+    with_profiles_edit(|mut profiles| async move {
+        patch_item(&mut profiles, index, item).await?;
+        Ok(profiles)
+    })
+    .await
 }
 
 pub(crate) async fn profiles_reorder_safe(active_id: &str, over_id: &str) -> Result<()> {
-    with_profiles_edit(|mut profiles| async move { profiles.reorder(active_id, over_id).await.map(|_| profiles) }).await
+    with_profiles_edit(|mut profiles| async move {
+        if profiles.reorder(active_id, over_id) {
+            save_profiles(&profiles).await?;
+        }
+        Ok(profiles)
+    })
+    .await
 }
 
 pub(crate) async fn profiles_save_file_safe() -> Result<()> {
-    with_profiles_edit(|profiles| async move { profiles.save_file().await.map(|_| profiles) }).await
+    with_profiles_edit(|profiles| async move { save_profiles(&profiles).await.map(|_| profiles) }).await
 }
 
 pub(crate) async fn profiles_update_item_safe(index: &str, item: &mut PrfItem) -> Result<()> {
-    with_profiles_edit(|mut profiles| async move { profiles.update_item(index, item).await.map(|_| profiles) }).await
+    with_profiles_edit(|mut profiles| async move {
+        update_item(&mut profiles, index, item).await?;
+        Ok(profiles)
+    })
+    .await
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -784,7 +654,7 @@ pub(crate) async fn record_selected_node(group_name: &str, node: &str) -> Result
                 now: Some(node.into()),
             }),
         }
-        profiles.save_file().await?;
+        save_profiles(&profiles).await?;
         Ok((profiles, true))
     })
     .await
@@ -813,7 +683,7 @@ pub(crate) async fn forget_selected_node(group_name: &str) -> Result<()> {
         if !selected.is_empty() {
             item.selected = Some(selected);
         }
-        profiles.save_file().await?;
+        save_profiles(&profiles).await?;
         Ok((profiles, true))
     })
     .await
@@ -844,7 +714,7 @@ async fn persist_reconciled_selected(
         }
 
         profile.selected = (!selected.is_empty()).then_some(selected);
-        profiles.save_file().await?;
+        save_profiles(&profiles).await?;
         Ok((profiles, true))
     })
     .await
@@ -1128,19 +998,6 @@ mod tests {
     use super::*;
     use tauri_plugin_mihomo::models::Proxy;
 
-    fn deletion_item(uid: &str, kind: &str, file: &str, merge: Option<&str>) -> PrfItem {
-        PrfItem {
-            uid: Some(uid.into()),
-            itype: Some(kind.into()),
-            file: Some(file.into()),
-            option: merge.map(|uid| PrfOption {
-                merge: Some(uid.into()),
-                ..PrfOption::default()
-            }),
-            ..PrfItem::default()
-        }
-    }
-
     fn interval_item(uid: &str, update_interval: Option<u64>) -> PrfItem {
         PrfItem {
             uid: Some(uid.into()),
@@ -1151,43 +1008,6 @@ mod tests {
             }),
             ..PrfItem::default()
         }
-    }
-
-    #[tokio::test]
-    async fn missing_reorder_ids_preserve_ordered_items() -> Result<()> {
-        let mut profiles = IProfiles {
-            current: Some("a".into()),
-            items: Some(vec![
-                PrfItem {
-                    uid: Some("a".into()),
-                    ..PrfItem::default()
-                },
-                PrfItem {
-                    uid: Some("b".into()),
-                    ..PrfItem::default()
-                },
-                PrfItem {
-                    uid: Some("c".into()),
-                    ..PrfItem::default()
-                },
-            ]),
-        };
-        let expected = Some(vec![Some("a"), Some("b"), Some("c")]);
-
-        profiles.reorder("missing", "b").await?;
-        let ordered_uids = profiles
-            .items
-            .as_ref()
-            .map(|items| items.iter().map(|item| item.uid.as_deref()).collect::<Vec<_>>());
-        assert_eq!(ordered_uids, expected);
-
-        profiles.reorder("a", "missing").await?;
-        let ordered_uids = profiles
-            .items
-            .as_ref()
-            .map(|items| items.iter().map(|item| item.uid.as_deref()).collect::<Vec<_>>());
-        assert_eq!(ordered_uids, expected);
-        Ok(())
     }
 
     #[test]
@@ -1210,7 +1030,7 @@ mod tests {
             ]),
         };
 
-        assert_eq!(profiles.raise_short_update_intervals(1440), 2);
+        assert_eq!(raise_short_update_intervals(&mut profiles, 1440), 2);
 
         let intervals: Vec<Option<u64>> = profiles
             .items
@@ -1224,30 +1044,10 @@ mod tests {
         );
 
         assert_eq!(
-            profiles.raise_short_update_intervals(1440),
+            raise_short_update_intervals(&mut profiles, 1440),
             0,
             "a second pass must be a no-op, so re-running the migration cannot churn the file"
         );
-    }
-
-    #[test]
-    fn delete_plan_defers_files_and_selects_replacement() -> Result<()> {
-        let mut profiles = IProfiles {
-            current: Some("a".into()),
-            items: Some(vec![
-                deletion_item("a", "remote", "a.yaml", Some("owned")),
-                deletion_item("owned", "merge", "owned.yaml", None),
-                deletion_item("b", "local", "b.yaml", None),
-            ]),
-        };
-
-        let (should_update, plan) = profiles.plan_delete_item("a")?;
-
-        assert!(should_update);
-        assert_eq!(profiles.current.as_deref(), Some("b"));
-        assert_eq!(plan.files, vec![String::from("a.yaml"), String::from("owned.yaml")]);
-        assert!(profiles.get_item("owned").is_err());
-        Ok(())
     }
 
     fn selected(group: &str, node: &str) -> PrfSelected {
