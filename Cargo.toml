@@ -10,6 +10,7 @@ members = [
   "crates/clash-verge-i18n",
   "crates/clash-verge-limiter",
   "crates/clash-verge-subscription",
+  "crates/clash-verge-profile",
 ]
 resolver = "2"
 
@@ -61,6 +62,7 @@ clash-verge-signal = { path = "crates/clash-verge-signal" }
 clash-verge-i18n = { path = "crates/clash-verge-i18n" }
 clash-verge-limiter = { path = "crates/clash-verge-limiter" }
 clash-verge-subscription = { path = "crates/clash-verge-subscription" }
+clash-verge-profile = { path = "crates/clash-verge-profile" }
 tracing-estuary = { git = "https://github.com/Tunglies/tracing-estuary.git", branch = "main" }
 tauri-plugin-clash-verge-sysinfo = { path = "crates/tauri-plugin-clash-verge-sysinfo" }
 tracing = "0.1.44"
@@ -94,6 +96,7 @@ serde = { version = "1.0.229" }
 tristr = { git = "https://github.com/Tunglies/tristr", rev = "d849e5cff47a570849c2e1bada0a2b6481cf3378", default-features = false, features = ["serde", "specta"] }
 serde_json = { version = "1.0.154" }
 serde_yaml_ng = { version = "0.10.0" }
+specta = "=2.0.0-rc.26"
 socket2 = "0.6.5"
 
 # *** For Windows platform only ***

@@ -1,4 +1,4 @@
-use super::patch_opt_field;
+use super::{PrfExtra, PrfItem, PrfOption};
 
 use crate::{
     config::profiles,
@@ -10,7 +10,6 @@ use crate::{
 };
 use anyhow::{Context as _, Result, bail};
 use clash_verge_subscription::decode_subscription;
-use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tokio::fs;
 use tristr::alias::String;
@@ -18,396 +17,266 @@ use tristr::alias::String;
 use reqwest_dav::re_exports::url::form_urlencoded;
 use tauri::Url;
 
-#[derive(Debug, Clone, Deserialize, Serialize, Default, specta::Type)]
-#[serde(default)]
-pub struct PrfItem {
-    pub uid: Option<String>,
-
-    /// enum value: remote | local | script | merge
-    #[serde(rename = "type")]
-    pub itype: Option<String>,
-    pub name: Option<String>,
-    pub file: Option<String>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub desc: Option<String>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub selected: Option<Vec<PrfSelected>>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub extra: Option<PrfExtra>,
-
-    pub updated: Option<usize>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub option: Option<PrfOption>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub home: Option<String>,
-
-    #[serde(skip)]
-    pub file_data: Option<String>,
-}
-
-#[derive(Default, Debug, Clone, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
-#[serde(default)]
-pub struct PrfSelected {
-    pub name: Option<String>,
-    pub now: Option<String>,
-}
-
-#[derive(Default, Debug, Clone, Copy, Deserialize, Serialize, specta::Type)]
-pub struct PrfExtra {
-    pub upload: u64,
-    pub download: u64,
-    pub total: u64,
-    pub expire: u64,
-}
-
-#[derive(Default, Debug, Clone, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
-#[serde(default)]
-pub struct PrfOption {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub user_agent: Option<String>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub with_proxy: Option<bool>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub self_proxy: Option<bool>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub update_interval: Option<u64>,
-
-    /// HTTP request timeout in seconds
-    /// default is 60 seconds
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub timeout_seconds: Option<u64>,
-
-    /// default is `false`
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub danger_accept_invalid_certs: Option<bool>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub allow_auto_update: Option<bool>,
-    pub merge: Option<String>,
-    pub script: Option<String>,
-    pub rules: Option<String>,
-    pub proxies: Option<String>,
-    pub groups: Option<String>,
-}
-
-impl PrfOption {
-    pub(crate) fn merge(one: Option<&Self>, other: Option<&Self>) -> Option<Self> {
-        match (one, other) {
-            (Some(a_ref), Some(b_ref)) => {
-                let mut result = a_ref.clone();
-                patch_opt_field!(result, b_ref, user_agent);
-                patch_opt_field!(result, b_ref, with_proxy);
-                patch_opt_field!(result, b_ref, self_proxy);
-                patch_opt_field!(result, b_ref, danger_accept_invalid_certs);
-                patch_opt_field!(result, b_ref, allow_auto_update);
-                patch_opt_field!(result, b_ref, update_interval);
-                patch_opt_field!(result, b_ref, merge);
-                patch_opt_field!(result, b_ref, script);
-                patch_opt_field!(result, b_ref, rules);
-                patch_opt_field!(result, b_ref, proxies);
-                patch_opt_field!(result, b_ref, groups);
-                patch_opt_field!(result, b_ref, timeout_seconds);
-                Some(result)
-            }
-            (Some(a_ref), None) => Some(a_ref.clone()),
-            (None, Some(b_ref)) => Some(b_ref.clone()),
-            (None, None) => None,
+/// Builds an item from a partial value that must include `itype`.
+pub(super) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> Result<PrfItem> {
+    let itype = item
+        .itype
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("type should not be null"))?;
+    match itype.as_str() {
+        "remote" => {
+            let url = item
+                .url
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("url should not be null"))?;
+            let name = item.name.as_ref();
+            let desc = item.desc.as_ref();
+            let option = item.option.as_ref();
+            fetch_remote_profile(url, name, desc, option).await
         }
+        "local" => {
+            let name = item.name.clone().unwrap_or_else(|| "Local File".into());
+            let desc = item.desc.clone().unwrap_or_else(|| "".into());
+            let option = item.option.as_ref();
+            from_local(name, desc, file_data, option).await
+        }
+        typ => bail!("invalid profile item type \"{typ}\""),
     }
 }
 
-impl PrfItem {
-    /// Builds an item from a partial value that must include `itype`.
-    pub(super) async fn from(item: &Self, file_data: Option<String>) -> Result<Self> {
-        let itype = item
-            .itype
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("type should not be null"))?;
-        match itype.as_str() {
-            "remote" => {
-                let url = item
-                    .url
-                    .as_ref()
-                    .ok_or_else(|| anyhow::anyhow!("url should not be null"))?;
-                let name = item.name.as_ref();
-                let desc = item.desc.as_ref();
-                let option = item.option.as_ref();
-                Self::from_url(url, name, desc, option).await
-            }
-            "local" => {
-                let name = item.name.clone().unwrap_or_else(|| "Local File".into());
-                let desc = item.desc.clone().unwrap_or_else(|| "".into());
-                let option = item.option.as_ref();
-                Self::from_local(name, desc, file_data, option).await
-            }
-            typ => bail!("invalid profile item type \"{typ}\""),
-        }
-    }
-
-    async fn append_companion_item(item: &mut Self) -> Result<String> {
-        profiles::profiles_append_item_safe(item).await?;
-        item.uid
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("appended companion item has no uid"))
-    }
-
-    async fn ensure_companion_items(
-        merge: &mut Option<String>,
-        script: &mut Option<String>,
-        rules: &mut Option<String>,
-        proxies: &mut Option<String>,
-        groups: &mut Option<String>,
-    ) -> Result<()> {
-        if merge.is_none() {
-            *merge = Some(Self::append_companion_item(&mut Self::from_merge(None)).await?);
-        }
-        if script.is_none() {
-            *script = Some(Self::append_companion_item(&mut Self::from_script(None)).await?);
-        }
-        if rules.is_none() {
-            *rules = Some(Self::append_companion_item(&mut Self::from_rules()).await?);
-        }
-        if proxies.is_none() {
-            *proxies = Some(Self::append_companion_item(&mut Self::from_proxies()).await?);
-        }
-        if groups.is_none() {
-            *groups = Some(Self::append_companion_item(&mut Self::from_groups()).await?);
-        }
-        Ok(())
-    }
-
-    async fn from_local(
-        name: String,
-        desc: String,
-        file_data: Option<String>,
-        option: Option<&PrfOption>,
-    ) -> Result<Self> {
-        let uid = help::get_uid("L").into();
-        let file = format!("{uid}.yaml").into();
-        let opt_ref = option.as_ref();
-        let update_interval = opt_ref.and_then(|o| o.update_interval);
-        let mut merge = opt_ref.and_then(|o| o.merge.clone());
-        let mut script = opt_ref.and_then(|o| o.script.clone());
-        let mut rules = opt_ref.and_then(|o| o.rules.clone());
-        let mut proxies = opt_ref.and_then(|o| o.proxies.clone());
-        let mut groups = opt_ref.and_then(|o| o.groups.clone());
-
-        Self::ensure_companion_items(&mut merge, &mut script, &mut rules, &mut proxies, &mut groups).await?;
-        Ok(Self {
-            uid: Some(uid),
-            itype: Some("local".into()),
-            name: Some(name),
-            desc: Some(desc),
-            file: Some(file),
-            url: None,
-            selected: None,
-            extra: None,
-            option: Some(PrfOption {
-                update_interval,
-                merge,
-                script,
-                rules,
-                proxies,
-                groups,
-                ..PrfOption::default()
-            }),
-            home: None,
-            updated: Some(chrono::Local::now().timestamp() as usize),
-            file_data: Some(file_data.unwrap_or_else(|| tmpl::ITEM_LOCAL.into())),
-        })
-    }
-
-    pub(crate) async fn from_url(
-        url: &str,
-        name: Option<&String>,
-        desc: Option<&String>,
-        option: Option<&PrfOption>,
-    ) -> Result<Self> {
-        let with_proxy = option.is_some_and(|o| o.with_proxy.unwrap_or(false));
-        let self_proxy = option.is_some_and(|o| o.self_proxy.unwrap_or(false));
-        let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
-        let allow_auto_update = Some(allow_auto_update_enabled(option));
-        let user_agent = option.and_then(|o| o.user_agent.clone());
-        let update_interval = option.and_then(|o| o.update_interval);
-        let timeout = option.and_then(|o| o.timeout_seconds).unwrap_or(20);
-        let mut merge = option.and_then(|o| o.merge.clone());
-        let mut script = option.and_then(|o| o.script.clone());
-        let mut rules = option.and_then(|o| o.rules.clone());
-        let mut proxies = option.and_then(|o| o.proxies.clone());
-        let mut groups = option.and_then(|o| o.groups.clone());
-
-        let proxy_type = if self_proxy {
-            ProxyType::Localhost
-        } else if with_proxy {
-            ProxyType::System
-        } else {
-            ProxyType::None
-        };
-
-        let url = fix_dirty_url(url)?;
-
-        let resp = match NetworkManager::new()
-            .get(
-                url.as_str(),
-                proxy_type,
-                Some(timeout),
-                user_agent.clone(),
-                accept_invalid_certs,
-            )
-            .await
-        {
-            Ok(r) => r,
-            Err(e) => {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                return Err(e).context("failed to fetch remote profile");
-            }
-        };
-
-        let status_code = resp.status();
-        if !status_code.is_success() {
-            bail!("failed to fetch remote profile with status {status_code}")
-        }
-
-        let document = decode_subscription(&url, resp.headers(), resp.text())?;
-        let update_interval = update_interval.or(document.update_interval_minutes);
-        let extra = document.usage.map(|usage| PrfExtra {
-            upload: usage.upload,
-            download: usage.download,
-            total: usage.total,
-            expire: usage.expire,
-        });
-        let uid = help::get_uid("R").into();
-        let file = format!("{uid}.yaml").into();
-        let name = name
-            .cloned()
-            .unwrap_or_else(|| document.filename.map_or_else(|| "Remote File".into(), Into::into));
-
-        Self::ensure_companion_items(&mut merge, &mut script, &mut rules, &mut proxies, &mut groups).await?;
-
-        Ok(Self {
-            uid: Some(uid),
-            itype: Some("remote".into()),
-            name: Some(name),
-            desc: desc.cloned(),
-            file: Some(file),
-            url: Some(url.as_str().into()),
-            selected: None,
-            extra,
-            option: Some(PrfOption {
-                update_interval,
-                merge,
-                script,
-                rules,
-                proxies,
-                groups,
-                allow_auto_update,
-                ..PrfOption::default()
-            }),
-            home: document.home.map(Into::into),
-            updated: Some(chrono::Local::now().timestamp() as usize),
-            file_data: Some(document.body.into()),
-        })
-    }
-
-    pub(super) fn from_merge(uid: Option<String>) -> Self {
-        let (id, template) = if let Some(uid) = uid {
-            (uid, tmpl::ITEM_MERGE.into())
-        } else {
-            (help::get_uid("m").into(), tmpl::ITEM_MERGE_EMPTY.into())
-        };
-        let file = format!("{id}.yaml").into();
-
-        Self {
-            uid: Some(id),
-            itype: Some("merge".into()),
-            file: Some(file),
-            updated: Some(chrono::Local::now().timestamp() as usize),
-            file_data: Some(template),
-            ..Default::default()
-        }
-    }
-
-    pub(super) fn from_script(uid: Option<String>) -> Self {
-        let id = if let Some(uid) = uid {
-            uid
-        } else {
-            help::get_uid("s").into()
-        };
-        let file = format!("{id}.js").into(); // js ext
-        Self {
-            uid: Some(id),
-            itype: Some("script".into()),
-            file: Some(file),
-            updated: Some(chrono::Local::now().timestamp() as usize),
-            file_data: Some(tmpl::ITEM_SCRIPT.into()),
-            ..Default::default()
-        }
-    }
-
-    fn new_seq_item(prefix: &str, itype: &str, template: &str) -> Self {
-        let uid = help::get_uid(prefix).into();
-        let file = format!("{uid}.yaml").into(); // yaml ext
-
-        Self {
-            uid: Some(uid),
-            itype: Some(itype.into()),
-            file: Some(file),
-            updated: Some(chrono::Local::now().timestamp() as usize),
-            file_data: Some(template.into()),
-            ..Default::default()
-        }
-    }
-
-    fn from_rules() -> Self {
-        Self::new_seq_item("r", "rules", tmpl::ITEM_RULES)
-    }
-
-    fn from_proxies() -> Self {
-        Self::new_seq_item("p", "proxies", tmpl::ITEM_PROXIES)
-    }
-
-    fn from_groups() -> Self {
-        Self::new_seq_item("g", "groups", tmpl::ITEM_GROUPS)
-    }
-
-    pub(crate) async fn read_file(&self) -> Result<String> {
-        let file = self
-            .file
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("could not find the file"))?;
-        let path = dirs::app_profiles_dir()?.join(file.as_str());
-        let content = fs::read_to_string(&path)
-            .await
-            .with_context(|| format!("failed to read the file \"{}\"", path.display()))?;
-        Ok(content.into())
-    }
+async fn append_companion_item(item: &mut PrfItem) -> Result<String> {
+    profiles::profiles_append_item_safe(item).await?;
+    item.uid
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("appended companion item has no uid"))
 }
 
-macro_rules! current_field {
-    ($name:ident, $field:ident) => {
-        pub(crate) fn $name(&self) -> Option<&String> {
-            self.option.as_ref().and_then(|o| o.$field.as_ref())
+async fn ensure_companion_items(
+    merge: &mut Option<String>,
+    script: &mut Option<String>,
+    rules: &mut Option<String>,
+    proxies: &mut Option<String>,
+    groups: &mut Option<String>,
+) -> Result<()> {
+    if merge.is_none() {
+        *merge = Some(append_companion_item(&mut build_merge_profile(None)).await?);
+    }
+    if script.is_none() {
+        *script = Some(append_companion_item(&mut build_script_profile(None)).await?);
+    }
+    if rules.is_none() {
+        *rules = Some(append_companion_item(&mut from_rules()).await?);
+    }
+    if proxies.is_none() {
+        *proxies = Some(append_companion_item(&mut from_proxies()).await?);
+    }
+    if groups.is_none() {
+        *groups = Some(append_companion_item(&mut from_groups()).await?);
+    }
+    Ok(())
+}
+
+async fn from_local(
+    name: String,
+    desc: String,
+    file_data: Option<String>,
+    option: Option<&PrfOption>,
+) -> Result<PrfItem> {
+    let uid = help::get_uid("L").into();
+    let file = format!("{uid}.yaml").into();
+    let opt_ref = option.as_ref();
+    let update_interval = opt_ref.and_then(|o| o.update_interval);
+    let mut merge = opt_ref.and_then(|o| o.merge.clone());
+    let mut script = opt_ref.and_then(|o| o.script.clone());
+    let mut rules = opt_ref.and_then(|o| o.rules.clone());
+    let mut proxies = opt_ref.and_then(|o| o.proxies.clone());
+    let mut groups = opt_ref.and_then(|o| o.groups.clone());
+
+    ensure_companion_items(&mut merge, &mut script, &mut rules, &mut proxies, &mut groups).await?;
+    Ok(PrfItem {
+        uid: Some(uid),
+        itype: Some("local".into()),
+        name: Some(name),
+        desc: Some(desc),
+        file: Some(file),
+        url: None,
+        selected: None,
+        extra: None,
+        option: Some(PrfOption {
+            update_interval,
+            merge,
+            script,
+            rules,
+            proxies,
+            groups,
+            ..PrfOption::default()
+        }),
+        home: None,
+        updated: Some(chrono::Local::now().timestamp() as usize),
+        file_data: Some(file_data.unwrap_or_else(|| tmpl::ITEM_LOCAL.into())),
+    })
+}
+
+pub(crate) async fn fetch_remote_profile(
+    url: &str,
+    name: Option<&String>,
+    desc: Option<&String>,
+    option: Option<&PrfOption>,
+) -> Result<PrfItem> {
+    let with_proxy = option.is_some_and(|o| o.with_proxy.unwrap_or(false));
+    let self_proxy = option.is_some_and(|o| o.self_proxy.unwrap_or(false));
+    let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
+    let allow_auto_update = Some(allow_auto_update_enabled(option));
+    let user_agent = option.and_then(|o| o.user_agent.clone());
+    let update_interval = option.and_then(|o| o.update_interval);
+    let timeout = option.and_then(|o| o.timeout_seconds).unwrap_or(20);
+    let mut merge = option.and_then(|o| o.merge.clone());
+    let mut script = option.and_then(|o| o.script.clone());
+    let mut rules = option.and_then(|o| o.rules.clone());
+    let mut proxies = option.and_then(|o| o.proxies.clone());
+    let mut groups = option.and_then(|o| o.groups.clone());
+
+    let proxy_type = if self_proxy {
+        ProxyType::Localhost
+    } else if with_proxy {
+        ProxyType::System
+    } else {
+        ProxyType::None
+    };
+
+    let url = fix_dirty_url(url)?;
+
+    let resp = match NetworkManager::new()
+        .get(
+            url.as_str(),
+            proxy_type,
+            Some(timeout),
+            user_agent.clone(),
+            accept_invalid_certs,
+        )
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            return Err(e).context("failed to fetch remote profile");
         }
     };
+
+    let status_code = resp.status();
+    if !status_code.is_success() {
+        bail!("failed to fetch remote profile with status {status_code}")
+    }
+
+    let document = decode_subscription(&url, resp.headers(), resp.text())?;
+    let update_interval = update_interval.or(document.update_interval_minutes);
+    let extra = document.usage.map(|usage| PrfExtra {
+        upload: usage.upload,
+        download: usage.download,
+        total: usage.total,
+        expire: usage.expire,
+    });
+    let uid = help::get_uid("R").into();
+    let file = format!("{uid}.yaml").into();
+    let name = name
+        .cloned()
+        .unwrap_or_else(|| document.filename.map_or_else(|| "Remote File".into(), Into::into));
+
+    ensure_companion_items(&mut merge, &mut script, &mut rules, &mut proxies, &mut groups).await?;
+
+    Ok(PrfItem {
+        uid: Some(uid),
+        itype: Some("remote".into()),
+        name: Some(name),
+        desc: desc.cloned(),
+        file: Some(file),
+        url: Some(url.as_str().into()),
+        selected: None,
+        extra,
+        option: Some(PrfOption {
+            update_interval,
+            merge,
+            script,
+            rules,
+            proxies,
+            groups,
+            allow_auto_update,
+            ..PrfOption::default()
+        }),
+        home: document.home.map(Into::into),
+        updated: Some(chrono::Local::now().timestamp() as usize),
+        file_data: Some(document.body.into()),
+    })
 }
 
-impl PrfItem {
-    current_field!(current_merge, merge);
-    current_field!(current_script, script);
-    current_field!(current_rules, rules);
-    current_field!(current_proxies, proxies);
-    current_field!(current_groups, groups);
+pub(super) fn build_merge_profile(uid: Option<String>) -> PrfItem {
+    let (id, template) = if let Some(uid) = uid {
+        (uid, tmpl::ITEM_MERGE.into())
+    } else {
+        (help::get_uid("m").into(), tmpl::ITEM_MERGE_EMPTY.into())
+    };
+    let file = format!("{id}.yaml").into();
+
+    PrfItem {
+        uid: Some(id),
+        itype: Some("merge".into()),
+        file: Some(file),
+        updated: Some(chrono::Local::now().timestamp() as usize),
+        file_data: Some(template),
+        ..Default::default()
+    }
+}
+
+pub(super) fn build_script_profile(uid: Option<String>) -> PrfItem {
+    let id = if let Some(uid) = uid {
+        uid
+    } else {
+        help::get_uid("s").into()
+    };
+    let file = format!("{id}.js").into(); // js ext
+    PrfItem {
+        uid: Some(id),
+        itype: Some("script".into()),
+        file: Some(file),
+        updated: Some(chrono::Local::now().timestamp() as usize),
+        file_data: Some(tmpl::ITEM_SCRIPT.into()),
+        ..Default::default()
+    }
+}
+
+fn new_seq_item(prefix: &str, itype: &str, template: &str) -> PrfItem {
+    let uid = help::get_uid(prefix).into();
+    let file = format!("{uid}.yaml").into(); // yaml ext
+
+    PrfItem {
+        uid: Some(uid),
+        itype: Some(itype.into()),
+        file: Some(file),
+        updated: Some(chrono::Local::now().timestamp() as usize),
+        file_data: Some(template.into()),
+        ..Default::default()
+    }
+}
+
+fn from_rules() -> PrfItem {
+    new_seq_item("r", "rules", tmpl::ITEM_RULES)
+}
+
+fn from_proxies() -> PrfItem {
+    new_seq_item("p", "proxies", tmpl::ITEM_PROXIES)
+}
+
+fn from_groups() -> PrfItem {
+    new_seq_item("g", "groups", tmpl::ITEM_GROUPS)
+}
+
+pub(crate) async fn read_profile_item_file(file: Option<&str>) -> Result<String> {
+    let file = file.ok_or_else(|| anyhow::anyhow!("could not find the file"))?;
+    let path = dirs::app_profiles_dir()?.join(file);
+    let content = fs::read_to_string(&path)
+        .await
+        .with_context(|| format!("failed to read the file \"{}\"", path.display()))?;
+    Ok(content.into())
 }
 
 fn allow_auto_update_enabled(option: Option<&PrfOption>) -> bool {
@@ -441,4 +310,64 @@ fn fix_dirty_url(input: &str) -> Result<Url> {
     }
 
     Ok(url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::{
+        io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader},
+        net::TcpListener,
+    };
+
+    #[tokio::test]
+    async fn fetch_remote_profile_maps_response_to_profile_model() -> Result<()> {
+        const BODY: &str = "# keep this comment\nproxies: []\n";
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}/subscription", listener.local_addr()?);
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await?;
+            let mut socket = BufReader::new(socket);
+            let mut line = std::string::String::new();
+            loop {
+                line.clear();
+                if socket.read_line(&mut line).await? == 0 || line == "\r\n" {
+                    break;
+                }
+            }
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\
+                Content-Disposition: attachment; filename=remote.yaml\r\n\
+                Profile-Update-Interval: 2\r\n\
+                Profile-Web-Page-Url: https://example.invalid/\r\n\
+                Subscription-Userinfo: upload=1; download=2; total=3; expire=4\r\n\r\n{BODY}",
+                BODY.len()
+            );
+            socket.get_mut().write_all(response.as_bytes()).await
+        });
+        let option = PrfOption {
+            update_interval: Some(0),
+            allow_auto_update: Some(false),
+            timeout_seconds: Some(5),
+            merge: Some("test-merge".into()),
+            script: Some("test-script".into()),
+            rules: Some("test-rules".into()),
+            proxies: Some("test-proxies".into()),
+            groups: Some("test-groups".into()),
+            ..Default::default()
+        };
+        let item: clash_verge_profile::PrfItem = fetch_remote_profile(&url, None, None, Some(&option)).await?;
+        server.await??;
+        assert_eq!(item.itype.as_deref(), Some("remote"));
+        assert_eq!(item.name.as_deref(), Some("remote.yaml"));
+        assert_eq!(item.home.as_deref(), Some("https://example.invalid/"));
+        assert_eq!(item.file_data.as_deref(), Some(BODY));
+        assert_eq!(item.current_merge().map(String::as_str), Some("test-merge"));
+        let usage = item.extra.context("expected decoded usage")?;
+        assert_eq!((usage.upload, usage.download, usage.total, usage.expire), (1, 2, 3, 4));
+        let fetched_option = item.option.context("expected profile options")?;
+        assert_eq!(fetched_option.update_interval, Some(0));
+        assert_eq!(fetched_option.allow_auto_update, Some(false));
+        Ok(())
+    }
 }
