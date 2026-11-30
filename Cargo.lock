@@ -1214,10 +1214,10 @@ dependencies = [
 name = "clash-verge-logging"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "flexi_logger",
  "log",
  "parking_lot 0.13.0",
+ "thiserror 2.0.20",
  "tracing-estuary",
 ]
 
