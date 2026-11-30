@@ -1,12 +1,16 @@
-use super::field::use_lowercase;
-use clash_verge_profile_script::{ScriptLogs, execute};
+use super::{ResultLog, ScriptOutcome, field::use_lowercase};
 use serde_yaml_ng::Mapping;
 use tristr::alias::String;
 
-type ScriptResult = (Mapping, Vec<String>, ScriptLogs);
+type ScriptResult = (Mapping, Vec<String>, ResultLog);
 
 /// Never fails: exceptions are logged and the input config is returned unchanged.
-pub(super) async fn use_script(script: String, config: Mapping, name: String) -> ScriptResult {
+pub(super) async fn use_script<Fut: Future<Output = ScriptOutcome> + Send>(
+    script: String,
+    config: Mapping,
+    name: String,
+    execute: impl FnOnce(String, serde_json::Value, String) -> Fut + Send,
+) -> ScriptResult {
     // The template is identity-plus-lowercasing; skip the Boa round-trip.
     if script == super::ITEM_SCRIPT {
         return (use_lowercase(config), vec![], vec![]);
@@ -48,5 +52,30 @@ pub(super) async fn use_script(script: String, config: Mapping, name: String) ->
             logs.push(("exception".into(), reason.into()));
             (config, vec![], logs)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::ready;
+
+    use super::{Mapping, use_script};
+
+    #[tokio::test]
+    async fn default_template_skips_the_executor() {
+        let mut called = false;
+        let mut config = Mapping::new();
+        config.insert("MiXeD".into(), true.into());
+        let (config, changed_keys, logs) =
+            use_script(crate::ITEM_SCRIPT.into(), config, "profile".into(), |_, _, _| {
+                called = true;
+                ready((Ok(Mapping::new()), vec![]))
+            })
+            .await;
+
+        assert!(!called);
+        assert_eq!(config["mixed"], serde_yaml_ng::Value::Bool(true));
+        assert!(changed_keys.is_empty());
+        assert!(logs.is_empty());
     }
 }
