@@ -1,6 +1,6 @@
 use super::{
     PrfItem, PrfOption, PrfSelected, patch_opt_field,
-    prfitem::{RemoteProfileRefresh, build_profile},
+    prfitem::{DownloadedSubscription, RemoteProfileRefresh, build_profile, prepare_remote_refresh},
     profile_storage,
 };
 use crate::core::notify::{Refresh, announce};
@@ -314,11 +314,23 @@ pub(crate) async fn profiles_save_file_safe() -> Result<()> {
     with_profiles_edit(|profiles| async move { save_profiles(&profiles).await.map(|_| profiles) }).await
 }
 
+fn check_refresh_source(profiles: &IProfiles, uid: &str, url: &str, file: Option<&String>) -> Result<()> {
+    let current = profiles.get_item(uid)?;
+    anyhow::ensure!(
+        current.itype.as_deref() == Some("remote")
+            && current.url.as_deref() == Some(url)
+            && current.file.as_ref() == file,
+        "profile source or filename changed during refresh"
+    );
+    Ok(())
+}
+
 pub(crate) async fn apply_remote_refresh_safe(
     uid: &str,
     url: &str,
     file: Option<String>,
-    refresh: RemoteProfileRefresh,
+    downloaded: DownloadedSubscription,
+    options: Option<PrfOption>,
 ) -> Result<()> {
     let uid = uid.to_owned();
     let url = url.to_owned();
@@ -327,6 +339,8 @@ pub(crate) async fn apply_remote_refresh_safe(
         let _profile_write = PROFILE_WRITE_LOCK.lock().await;
         anyhow::ensure!(!handle::Handle::global().is_exiting(), "application is exiting");
         let draft = Config::profiles().await;
+        check_refresh_source(&draft.data_arc(), &uid, &url, file.as_ref())?;
+        let refresh = prepare_remote_refresh(downloaded, options.as_ref()).await?;
         let mut storage_guard = None;
         let mut persisted = false;
         let result = {
@@ -335,13 +349,7 @@ pub(crate) async fn apply_remote_refresh_safe(
             draft
                 .with_data_modify(|mut candidate| async move {
                     *storage_guard = Some(profile_storage::write().await?);
-                    let current = candidate.get_item(&uid)?;
-                    anyhow::ensure!(
-                        current.itype.as_deref() == Some("remote")
-                            && current.url.as_deref() == Some(url.as_str())
-                            && current.file == file,
-                        "profile source or filename changed during refresh"
-                    );
+                    check_refresh_source(&candidate, &uid, &url, file.as_ref())?;
                     stage_remote_refresh(&mut candidate, &uid, &refresh)?;
                     let candidate = profile_storage::commit_refresh(uid, candidate, refresh.body).await?;
                     *persisted = true;
