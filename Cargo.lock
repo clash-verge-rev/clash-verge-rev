@@ -1092,6 +1092,7 @@ dependencies = [
  "boa_engine",
  "bytes",
  "chrono",
+ "clash-verge-backup-archive",
  "clash-verge-draft",
  "clash-verge-i18n",
  "clash-verge-limiter",
@@ -1165,6 +1166,14 @@ dependencies = [
  "windows-service",
  "windows-sys 0.61.2",
  "winreg 0.56.0",
+ "zip",
+]
+
+[[package]]
+name = "clash-verge-backup-archive"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.20",
  "zip",
 ]
 
