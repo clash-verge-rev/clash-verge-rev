@@ -37,6 +37,7 @@ pub enum CommitOutcome {
     Committed,
     CommittedCleanupPending(StoreError),
     Retryable(StoreError),
+    RetryCleanupFailed(StoreError),
     NeedsRecovery(StoreError),
 }
 
@@ -96,20 +97,32 @@ impl Session {
         self.root.join(RECOVERY_JOURNAL_NAME)
     }
 
-    pub fn read_index(&self) -> Result<IProfiles> {
-        let bytes = fs::read(self.root.join(INDEX))?;
-        Ok(serde_yaml_ng::from_slice(&bytes)?)
-    }
-
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
     pub fn snapshot(&self, uid: &str) -> Result<(IProfiles, Vec<u8>)> {
-        let profiles = self.read_index()?;
+        let profiles = serde_yaml_ng::from_slice(&fs::read(self.root.join(INDEX))?)?;
         let file = body_filename(&profiles, uid)?;
         let body = fs::read(self.root.join(PROFILES).join(file))?;
         Ok((profiles, body))
     }
 
     pub fn commit_refresh(self, uid: &str, candidate: &IProfiles, body: &[u8]) -> CommitOutcome {
-        self.commit_with_checkpoint(uid, candidate, body, &mut |_| Ok(()))
+        let outcome = self.commit_with_checkpoint(uid, candidate, body, &mut |_| Ok(()));
+        self.finish_commit(outcome)
+    }
+
+    fn finish_commit(&self, outcome: CommitOutcome) -> CommitOutcome {
+        match outcome {
+            CommitOutcome::Retryable(error) => match self.recover(&mut |_| Ok(())) {
+                Ok(()) => CommitOutcome::Retryable(error),
+                Err(cleanup) => CommitOutcome::RetryCleanupFailed(cleanup),
+            },
+            CommitOutcome::CommittedCleanupPending(error) => match self.recover(&mut |_| Ok(())) {
+                Ok(()) => CommitOutcome::Committed,
+                Err(_) => CommitOutcome::CommittedCleanupPending(error),
+            },
+            outcome => outcome,
+        }
     }
 
     #[cfg(feature = "test-support")]
@@ -125,7 +138,7 @@ impl Session {
     }
 
     fn commit_with_checkpoint(
-        self,
+        &self,
         uid: &str,
         candidate: &IProfiles,
         body: &[u8],

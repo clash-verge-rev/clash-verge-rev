@@ -1,5 +1,6 @@
 #![cfg(any(unix, windows))]
 
+use clash_verge_profile::IProfiles;
 use clash_verge_profile_store::{CommitOutcome, Session};
 use std::fs;
 
@@ -19,7 +20,8 @@ fn refresh_creates_missing_body_for_legacy_index() -> Result<(), clash_verge_pro
     let outcome = Session::open(root)?.commit_refresh("assigned", &candidate, body);
     assert!(matches!(outcome, CommitOutcome::Committed), "{outcome:?}");
 
-    let (index, stored_body) = Session::open(root)?.snapshot("assigned")?;
+    let index: IProfiles = serde_yaml_ng::from_slice(&fs::read(root.join("profiles.yaml"))?)?;
+    let stored_body = fs::read(root.join("profiles/Rnew.yaml"))?;
     assert_eq!(index.get_item("assigned")?.updated, Some(42));
     assert_eq!(index.get_item("assigned")?.file.as_deref(), Some("Rnew.yaml"));
     assert_eq!(stored_body, body);

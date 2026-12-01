@@ -343,21 +343,7 @@ pub(crate) async fn apply_remote_refresh_safe(
                         "profile source or filename changed during refresh"
                     );
                     stage_remote_refresh(&mut candidate, &uid, &refresh)?;
-                    #[cfg(any(unix, all(windows, feature = "profile-store-windows")))]
                     let candidate = profile_storage::commit_refresh(uid, candidate, refresh.body).await?;
-                    #[cfg(not(any(unix, all(windows, feature = "profile-store-windows"))))]
-                    {
-                        let file = candidate
-                            .get_item(&uid)?
-                            .file
-                            .as_deref()
-                            .context("missing profile filename")?;
-                        let path = dirs::app_profiles_dir()?.join(file);
-                        fs::write(&path, refresh.body.as_bytes())
-                            .await
-                            .with_context(|| format!("failed to write to file \"{file}\""))?;
-                        save_profiles_unlocked(&candidate).await?;
-                    }
                     *persisted = true;
                     Ok((candidate, ()))
                 })
