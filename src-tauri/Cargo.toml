@@ -110,6 +110,7 @@ specta-typescript = "=0.0.13"
 libc = "0.2.191"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+tauri = { workspace = true, features = ["linux-ksni"] }
 # Upstream has no session-end signal support on Linux; see crates/clash-verge-signal.
 clash-verge-signal = { workspace = true }
 
