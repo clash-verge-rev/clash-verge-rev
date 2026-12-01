@@ -38,6 +38,7 @@ clash-verge-i18n = { workspace = true }
 clash-verge-limiter = { workspace = true }
 clash-verge-subscription = { workspace = true }
 clash-verge-profile = { workspace = true }
+clash-verge-backup-archive = { workspace = true }
 tauri-plugin-clash-verge-sysinfo = { workspace = true }
 tauri-plugin-clipboard-manager = { workspace = true }
 tauri = { workspace = true, features = [
@@ -77,7 +78,7 @@ tauri-plugin-dialog = { version = "2.9.0", default-features = false, features = 
 tauri-plugin-fs = "2.8.0"
 tauri-plugin-deep-link = "2.6.3"
 tauri-plugin-window-state = "2.5.1"
-zip = "9.9.0"
+zip = { workspace = true }
 flate2 = "1.1.11"
 reqwest_dav = "0.4.0"
 aes-gcm = { version = "0.11.1" }

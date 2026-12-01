@@ -11,6 +11,7 @@ members = [
   "crates/clash-verge-limiter",
   "crates/clash-verge-subscription",
   "crates/clash-verge-profile",
+  "crates/clash-verge-backup-archive",
 ]
 resolver = "2"
 
@@ -64,6 +65,7 @@ clash-verge-i18n = { path = "crates/clash-verge-i18n" }
 clash-verge-limiter = { path = "crates/clash-verge-limiter" }
 clash-verge-subscription = { path = "crates/clash-verge-subscription" }
 clash-verge-profile = { path = "crates/clash-verge-profile" }
+clash-verge-backup-archive = { path = "crates/clash-verge-backup-archive" }
 tracing-estuary = { git = "https://github.com/Tunglies/tracing-estuary.git", branch = "main" }
 tauri-plugin-clash-verge-sysinfo = { path = "crates/tauri-plugin-clash-verge-sysinfo" }
 tracing = "0.1.44"
@@ -73,6 +75,7 @@ tauri-plugin-clipboard-manager = "2.5.0"
 parking_lot = "0.13.0"
 anyhow = "1.0.105"
 thiserror = "2.0.20"
+zip = "9.9.0"
 futures = "0.3.34"
 loom = "0.7.3"
 proptest = "1.12.0"
