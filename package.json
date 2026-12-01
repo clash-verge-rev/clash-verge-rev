@@ -73,7 +73,7 @@
     "react-hook-form": "^7.88.0",
     "react-i18next": "18.0.3",
     "react-markdown": "10.1.0",
-    "react-router": "^8.4.0",
+    "react-router": "^8.5.1",
     "rehype-raw": "^7.0.0",
     "rehype-sanitize": "^6.0.0",
     "swr": "^2.5.1",
