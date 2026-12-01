@@ -1,4 +1,8 @@
-import { DeleteForeverRounded, UndoRounded } from '@mui/icons-material'
+import {
+  DeleteForeverRounded,
+  LowPriorityRounded,
+  UndoRounded,
+} from '@mui/icons-material'
 import {
   Box,
   IconButton,
@@ -7,17 +11,25 @@ import {
   alpha,
   styled,
 } from '@mui/material'
+import { useTranslation } from 'react-i18next'
 
 import { useIconCache } from '@/hooks/use-icon-cache'
 interface Props {
   type: 'prepend' | 'original' | 'delete' | 'append'
   group: IProxyGroupConfig
   onDelete: () => void
+  onEditPriority?: () => void
 }
 
 export const GroupItem = (props: Props) => {
-  const { type, group, onDelete } = props
+  const { type, group, onDelete, onEditPriority } = props
+  const { t } = useTranslation()
   const isSortable = type === 'prepend' || type === 'append'
+  const priorityLabel = onEditPriority
+    ? t('profiles.modals.groupsEditor.fallbackPriority.title', {
+        name: group.name,
+      })
+    : undefined
 
   const iconCachePath = useIconCache({
     icon: group.icon,
@@ -99,6 +111,15 @@ export const GroupItem = (props: Props) => {
           },
         }}
       />
+      {onEditPriority && (
+        <IconButton
+          onClick={onEditPriority}
+          aria-label={priorityLabel}
+          title={priorityLabel}
+        >
+          <LowPriorityRounded />
+        </IconButton>
+      )}
       <IconButton onClick={onDelete}>
         {type === 'delete' ? <UndoRounded /> : <DeleteForeverRounded />}
       </IconButton>

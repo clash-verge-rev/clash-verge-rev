@@ -71,6 +71,7 @@ const CODED_ERROR_TRANSLATION_KEYS: Readonly<Record<string, TranslationKey>> = {
   PROFILE_CREATE_FAILED: 'profiles.page.feedback.errors.createFailed',
   PROFILE_DELETE_FAILED: 'profiles.page.feedback.errors.deleteFailed',
   PROFILE_ENHANCE_FAILED: 'profiles.page.feedback.errors.enhanceFailed',
+  PROFILE_GROUPS_CHANGED: 'profiles.modals.groupsEditor.errors.profileChanged',
   PROFILE_IMPORT_FAILED: 'profiles.page.feedback.errors.importFailed',
   PROFILE_OPEN_FAILED: 'profiles.page.feedback.errors.openFailed',
   PROFILE_READ_FAILED: 'profiles.page.feedback.errors.readFailed',

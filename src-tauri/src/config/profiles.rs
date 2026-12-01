@@ -1,11 +1,13 @@
 use super::{
     PrfOption, patch_opt_field,
     prfitem::{PrfItem, PrfSelected, normalize_profile_home_url},
+    snapshot::{capture_files, restore_files},
 };
 use crate::core::notify::{Refresh, announce};
 use crate::utils::retry::{RetryError, RetryPolicy, retry, retry_with_state};
 use crate::{
     core::{handle, tray::Tray},
+    enhance::seq::reconcile_groups_override,
     process::AsyncHandler,
     utils::{
         dirs::{self, PathBufExec as _},
@@ -21,8 +23,9 @@ use serde_yaml_ng::Mapping;
 use std::num::NonZeroUsize;
 use std::{
     collections::{HashMap, HashSet},
+    io::ErrorKind,
     panic::AssertUnwindSafe,
-    path::{Component, Path},
+    path::{Component, Path, PathBuf},
     sync::OnceLock,
     time::{Duration, Instant},
 };
@@ -273,39 +276,72 @@ impl IProfiles {
 
     /// Updates fields returned by a remote profile refresh.
     async fn update_item(&mut self, uid: &str, item: &mut PrfItem) -> Result<()> {
-        if self.items.is_none() {
-            self.items = Some(vec![]);
-        }
+        let profile = self
+            .items
+            .iter_mut()
+            .flatten()
+            .find(|profile| profile.uid.as_deref() == Some(uid))
+            .with_context(|| format!("failed to get the profile item \"uid:{uid}\""))?;
+        profile.extra = item.extra;
+        profile.updated = item.updated;
+        profile.home = item.home.to_owned();
+        profile.option = PrfOption::merge(profile.option.as_ref(), item.option.as_ref());
 
-        let _ = self.get_item(uid)?;
+        let Some(file_data) = item.file_data.take() else {
+            return self.save_file().await;
+        };
+        let file = profile
+            .file
+            .get_or_insert_with(|| item.file.take().unwrap_or_else(|| format!("{uid}.yaml").into()));
+        let path = dirs::app_profiles_dir()?.join(file.as_str());
+        let groups_uid = profile.current_groups().cloned();
+        let groups_update = self
+            .reconciled_groups_override(groups_uid.as_deref(), &file_data)
+            .await?;
 
-        if let Some(items) = self.items.as_mut() {
-            for each in items.iter_mut() {
-                if each.uid.as_deref() == Some(uid) {
-                    each.extra = item.extra;
-                    each.updated = item.updated;
-                    each.home = item.home.to_owned();
-                    each.option = PrfOption::merge(each.option.as_ref(), item.option.as_ref());
-                    if let Some(file_data) = item.file_data.take() {
-                        let file = each.file.take();
-                        let file =
-                            file.unwrap_or_else(|| item.file.take().unwrap_or_else(|| format!("{}.yaml", uid).into()));
-
-                        each.file = Some(file.clone());
-
-                        let path = dirs::app_profiles_dir()?.join(file.as_str());
-
-                        fs::write(&path, file_data.as_bytes())
-                            .await
-                            .with_context(|| format!("failed to write to file \"{file}\""))?;
-                    }
-
-                    break;
-                }
+        let snapshots = if let Some((groups_path, _)) = &groups_update {
+            capture_files(&[path.clone(), groups_path.clone()]).await?
+        } else {
+            Vec::new()
+        };
+        help::save_yaml_str(&path, &file_data, None).await?;
+        let result = async {
+            if let Some((groups_path, content)) = groups_update {
+                help::save_yaml_str(&groups_path, &content, None).await?;
             }
+            self.save_file().await
         }
+        .await;
+        match result {
+            Ok(()) => Ok(()),
+            Err(error) => match restore_files(&snapshots).await {
+                Ok(()) => Err(error),
+                Err(rollback) => Err(error.context(format!("failed to restore subscription files: {rollback:#}"))),
+            },
+        }
+    }
 
-        self.save_file().await
+    async fn reconciled_groups_override(
+        &self,
+        groups_uid: Option<&str>,
+        subscription: &str,
+    ) -> Result<Option<(PathBuf, std::string::String)>> {
+        let Some(file) = groups_uid
+            .and_then(|uid| self.get_item(uid).ok())
+            .filter(|item| item.itype.as_deref() == Some("groups"))
+            .and_then(|item| item.file.as_deref())
+        else {
+            return Ok(None);
+        };
+        let path = dirs::app_profiles_dir()?.join(file);
+        let overrides = match fs::read_to_string(&path).await {
+            Ok(content) => content,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error).with_context(|| format!("failed to read Groups override \"{file}\"")),
+        };
+        let updated = reconcile_groups_override(&overrides, subscription)
+            .with_context(|| format!("failed to reconcile Groups override \"{file}\""))?;
+        Ok(updated.map(|content| (path, content)))
     }
 
     /// Raise intervals below `min_minutes`. `None`/`0` mean "never auto-update", left alone.
@@ -454,6 +490,7 @@ pub(crate) async fn profiles_save_file_safe() -> Result<()> {
 }
 
 pub(crate) async fn profiles_update_item_safe(index: &str, item: &mut PrfItem) -> Result<()> {
+    let _profile_write = PROFILE_WRITE_LOCK.lock().await;
     with_profiles_edit(|mut profiles| async move { profiles.update_item(index, item).await.map(|_| profiles) }).await
 }
 

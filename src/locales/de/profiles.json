@@ -158,9 +158,15 @@
     },
     "groupsEditor": {
       "title": "Proxy-Gruppen bearbeiten",
+      "fallbackPriority": {
+        "title": "Edit fallback priority for {{name}}",
+        "description": "Proxies are tried from top to bottom. Drag a proxy to move it, or press Space on its handle, use the Up and Down arrows, then press Space again. Press Escape to cancel a move.",
+        "dragHandle": "Reorder {{name}}"
+      },
       "errors": {
         "nameRequired": "Der Proxy-Gruppenname darf nicht leer sein",
-        "nameExists": "Der Proxy-Gruppenname existiert bereits"
+        "nameExists": "Der Proxy-Gruppenname existiert bereits",
+        "profileChanged": "Die Proxygruppen wurden während der Bearbeitung geändert. Kopiere deinen Entwurf im erweiterten Modus und öffne den Editor erneut."
       },
       "fields": {
         "type": "Proxy-Gruppentyp",

@@ -158,9 +158,15 @@
     },
     "groupsEditor": {
       "title": "ویرایش گروه‌های پروکسی",
+      "fallbackPriority": {
+        "title": "Edit fallback priority for {{name}}",
+        "description": "Proxies are tried from top to bottom. Drag a proxy to move it, or press Space on its handle, use the Up and Down arrows, then press Space again. Press Escape to cancel a move.",
+        "dragHandle": "Reorder {{name}}"
+      },
       "errors": {
         "nameRequired": "نام گروه مورد نیاز است",
-        "nameExists": "نام گروه قبلا وجود دارد"
+        "nameExists": "نام گروه قبلا وجود دارد",
+        "profileChanged": "گروه‌های پراکسی هنگام ویرایش تغییر کردند. پیش‌نویس خود را در حالت پیشرفته کپی کنید و ویرایشگر را دوباره باز کنید."
       },
       "fields": {
         "type": "نوع گروه",

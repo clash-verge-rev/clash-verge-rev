@@ -158,9 +158,15 @@
     },
     "groupsEditor": {
       "title": "프록시 그룹 편집",
+      "fallbackPriority": {
+        "title": "Edit fallback priority for {{name}}",
+        "description": "Proxies are tried from top to bottom. Drag a proxy to move it, or press Space on its handle, use the Up and Down arrows, then press Space again. Press Escape to cancel a move.",
+        "dragHandle": "Reorder {{name}}"
+      },
       "errors": {
         "nameRequired": "그룹 이름 필수",
-        "nameExists": "그룹 이름이 이미 존재함"
+        "nameExists": "그룹 이름이 이미 존재함",
+        "profileChanged": "편집 중에 프록시 그룹이 변경되었습니다. 고급 모드에서 초안을 복사한 다음 편집기를 다시 여세요."
       },
       "fields": {
         "type": "그룹 유형",

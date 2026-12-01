@@ -158,9 +158,15 @@
     },
     "groupsEditor": {
       "title": "تعديل مجموعات الوكلاء",
+      "fallbackPriority": {
+        "title": "Edit fallback priority for {{name}}",
+        "description": "Proxies are tried from top to bottom. Drag a proxy to move it, or press Space on its handle, use the Up and Down arrows, then press Space again. Press Escape to cancel a move.",
+        "dragHandle": "Reorder {{name}}"
+      },
       "errors": {
         "nameRequired": "اسم المجموعة مطلوب",
-        "nameExists": "اسم المجموعة موجود بالفعل"
+        "nameExists": "اسم المجموعة موجود بالفعل",
+        "profileChanged": "تغيّرت مجموعات الوكيل أثناء التعديل. انسخ مسودتك في الوضع المتقدم، ثم أعد فتح المحرر."
       },
       "fields": {
         "type": "نوع المجموعة",

@@ -380,6 +380,12 @@ export interface TranslationResources {
           errors: {
             nameExists: string
             nameRequired: string
+            profileChanged: string
+          }
+          fallbackPriority: {
+            description: string
+            dragHandle: string
+            title: string
           }
           fields: {
             excludeFilter: string

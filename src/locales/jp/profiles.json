@@ -158,9 +158,15 @@
     },
     "groupsEditor": {
       "title": "プロキシグループを編集",
+      "fallbackPriority": {
+        "title": "Edit fallback priority for {{name}}",
+        "description": "Proxies are tried from top to bottom. Drag a proxy to move it, or press Space on its handle, use the Up and Down arrows, then press Space again. Press Escape to cancel a move.",
+        "dragHandle": "Reorder {{name}}"
+      },
       "errors": {
         "nameRequired": "プロキシグループ名は必須です",
-        "nameExists": "プロキシグループ名はすでに存在します"
+        "nameExists": "プロキシグループ名はすでに存在します",
+        "profileChanged": "編集中にプロキシグループが変更されました。詳細モードで下書きをコピーしてから、エディターを開き直してください。"
       },
       "fields": {
         "type": "プロキシグループタイプ",

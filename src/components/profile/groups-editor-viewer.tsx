@@ -18,20 +18,9 @@ import {
   TextField,
   styled,
 } from '@mui/material'
-import { useLockFn } from 'ahooks'
-import {
-  cancelIdleCallback,
-  requestIdleCallback,
-} from 'foxact/request-idle-callback'
+import { useLatest, useLockFn } from 'ahooks'
 import * as yaml from 'js-yaml'
-import {
-  startTransition,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
@@ -40,6 +29,7 @@ import { GroupItem } from '@/components/profile/group-item'
 import {
   getNetworkInterfaces,
   readProfileFile,
+  resolveGroupsEditor,
   saveProfileFile,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
@@ -50,6 +40,7 @@ import type { MonacoEditorInstance } from '@/types/monaco'
 import { MONACO_FONT_FAMILY } from '@/utils/font-family'
 import { parseYamlSafe } from '@/utils/yaml'
 
+import { FallbackPriorityDialog } from './fallback-priority-dialog'
 import {
   buildGroupedItems,
   type GroupedVirtualItem,
@@ -64,6 +55,32 @@ interface Props {
   open: boolean
   onClose: () => void
   onSave?: (prev?: string, curr?: string) => void
+}
+
+interface GroupsSeqConfig {
+  prepend: IProxyGroupConfig[]
+  append: IProxyGroupConfig[]
+  delete: string[]
+  'fallback-order'?: Record<string, string[]>
+}
+
+interface GroupsEditorProfile {
+  'proxy-groups'?: IProxyGroupConfig[]
+  'proxy-providers'?: string[]
+  proxies?: string[]
+}
+
+interface ProxyPolicyOverrides {
+  prepend?: (string | { name?: string })[]
+  append?: (string | { name?: string })[]
+  delete?: unknown
+}
+
+const getProviderNames = (yamlData: string) => {
+  const config = parseYamlSafe(yamlData) as {
+    'proxy-providers'?: Record<string, unknown>
+  } | null
+  return Object.keys(config?.['proxy-providers'] ?? {})
 }
 
 const builtinProxyPolicies = ['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS']
@@ -119,15 +136,25 @@ const buildGroupsYaml = (
   prepend: IProxyGroupConfig[],
   append: IProxyGroupConfig[],
   deleteList: string[],
+  fallbackOrder: Map<string, string[]>,
 ) => {
   return yaml.dump(
     {
       prepend,
       append,
       delete: deleteList,
+      ...(fallbackOrder.size > 0 && {
+        'fallback-order': Object.fromEntries(fallbackOrder),
+      }),
     },
     { forceQuotes: true },
   )
+}
+
+const orderFallbackMembers = (members: string[], order: string[]) => {
+  const ranks = new Map(order.map((member, index) => [member, index]))
+  const rank = (member: string) => ranks.get(member) ?? order.length
+  return members.slice().sort((a, b) => rank(a) - rank(b))
 }
 
 const findRealIndex = (
@@ -162,6 +189,8 @@ export const GroupsEditorViewer = (props: Props) => {
   const editorRef = useRef<MonacoEditorInstance | null>(null)
   const [prevData, setPrevData] = useState('')
   const [currData, setCurrData] = useState('')
+  const latestData = useLatest(currData)
+  const [hasLoaded, setHasLoaded] = useState(false)
   const [visualization, setVisualization] = useState(true)
   const [match, setMatch] = useState(() => (_: string) => true)
   const [interfaceNameList, setInterfaceNameList] = useState<string[]>([])
@@ -176,15 +205,20 @@ export const GroupsEditorViewer = (props: Props) => {
     },
   })
   const [groupList, setGroupList] = useState<IProxyGroupConfig[]>([])
-  const [originPolicy, setOriginPolicy] = useState<{
-    proxyNames: string[]
-    groupNames: string[]
-  }>({ proxyNames: [], groupNames: [] })
+  const [originProxyNames, setOriginProxyNames] = useState<string[]>([])
   const [proxyProviderList, setProxyProviderList] = useState<string[]>([])
   const [prependSeq, setPrependSeq] = useState<IProxyGroupConfig[]>([])
   const [appendSeq, setAppendSeq] = useState<IProxyGroupConfig[]>([])
   const [deleteSeq, setDeleteSeq] = useState<string[]>([])
-  const hasLoadedSeqConfigRef = useRef(false)
+  const [fallbackOrder, setFallbackOrder] = useState(
+    () => new Map<string, string[]>(),
+  )
+  const [priorityGroup, setPriorityGroup] =
+    useState<GroupedVirtualItem<IProxyGroupConfig> | null>(null)
+  const savedPriority =
+    priorityGroup?.category === 'original'
+      ? fallbackOrder.get(priorityGroup.item.name)
+      : undefined
 
   const filteredPrependSeq = useMemo(
     () => prependSeq.filter((group) => match(group.name)),
@@ -212,6 +246,14 @@ export const GroupsEditorViewer = (props: Props) => {
 
   const renderItem = (entry: GroupedVirtualItem<IProxyGroupConfig>) => {
     const { category, item } = entry
+    const canEditPriority =
+      hasLoaded &&
+      item.type === 'fallback' &&
+      (new Set(item.proxies).size > 1 ||
+        (category === 'original' && fallbackOrder.has(item.name)))
+    const onEditPriority = canEditPriority
+      ? () => setPriorityGroup(entry)
+      : undefined
 
     if (category === 'original') {
       const isDeleted = deleteSeq.includes(item.name)
@@ -219,6 +261,7 @@ export const GroupsEditorViewer = (props: Props) => {
         <GroupItem
           type={isDeleted ? 'delete' : 'original'}
           group={item}
+          onEditPriority={isDeleted ? undefined : onEditPriority}
           onDelete={() => {
             if (isDeleted) {
               setDeleteSeq((prev) => prev.filter((v) => v !== item.name))
@@ -230,24 +273,14 @@ export const GroupsEditorViewer = (props: Props) => {
       )
     }
 
-    if (category === 'prepend') {
-      return (
-        <GroupItem
-          type="prepend"
-          group={item}
-          onDelete={() => {
-            setPrependSeq((prev) => prev.filter((v) => v.name !== item.name))
-          }}
-        />
-      )
-    }
-
+    const setList = category === 'prepend' ? setPrependSeq : setAppendSeq
     return (
       <GroupItem
-        type="append"
+        type={category}
         group={item}
+        onEditPriority={onEditPriority}
         onDelete={() => {
-          setAppendSeq((prev) => prev.filter((v) => v.name !== item.name))
+          setList((prev) => prev.filter((v) => v.name !== item.name))
         }}
       />
     )
@@ -276,184 +309,140 @@ export const GroupsEditorViewer = (props: Props) => {
     })
   }
 
-  const fetchContent = useCallback(async () => {
-    hasLoadedSeqConfigRef.current = false
-    const data = await readProfileFile(property)
-    const obj = parseYamlSafe(data) as ISeqProfileConfig | null | undefined
-
-    setPrevData(data)
-    setCurrData(data)
-
-    if (obj === undefined) {
-      setVisualization(false)
-      return
-    }
-
-    setPrependSeq(obj?.prepend || [])
-    setAppendSeq(obj?.append || [])
-    setDeleteSeq((prev) => {
-      const normalized = normalizeDeleteSeq(obj?.delete)
-      if (
-        normalized.length === prev.length &&
-        normalized.every((item, index) => item === prev[index])
-      ) {
-        return prev
-      }
-      return normalized
-    })
-    hasLoadedSeqConfigRef.current = true
-  }, [property])
-
-  const handleVisualizationToggle = () => {
-    if (visualization) {
-      setVisualization(false)
-      return
-    }
-
-    const obj = parseYamlSafe(currData) as ISeqProfileConfig | null | undefined
-    if (obj === undefined) {
-      hasLoadedSeqConfigRef.current = false
-      return
-    }
-
-    hasLoadedSeqConfigRef.current = true
-    startTransition(() => {
-      setPrependSeq(obj?.prepend ?? [])
-      setAppendSeq(obj?.append ?? [])
-      setDeleteSeq((prev) => {
-        const normalized = normalizeDeleteSeq(obj?.delete)
-        if (
-          normalized.length === prev.length &&
-          normalized.every((item, index) => item === prev[index])
-        ) {
-          return prev
+  const applyPriority = (order?: string[]) => {
+    if (!priorityGroup) return
+    const { category, item } = priorityGroup
+    if (category === 'original') {
+      setFallbackOrder((prev) => {
+        const next = new Map(prev)
+        if (order) {
+          next.set(item.name, order)
+        } else {
+          next.delete(item.name)
         }
-        return normalized
+        return next
       })
-    })
-    setVisualization(true)
+    } else if (order) {
+      const setList = category === 'prepend' ? setPrependSeq : setAppendSeq
+      setList((prev) =>
+        prev.map((group) =>
+          group.name === item.name
+            ? {
+                ...group,
+                proxies: orderFallbackMembers(group.proxies ?? [], order),
+              }
+            : group,
+        ),
+      )
+    }
+    setPriorityGroup(null)
   }
 
-  // 优化：异步处理大数据yaml.dump，避免UI卡死
-  useEffect(() => {
-    if (hasLoadedSeqConfigRef.current && prependSeq && appendSeq && deleteSeq) {
-      const serialize = () => {
-        if (!hasLoadedSeqConfigRef.current) {
-          return
-        }
+  const loadVisualState = useCallback((config: GroupsSeqConfig) => {
+    setPrependSeq(config.prepend)
+    setAppendSeq(config.append)
+    setDeleteSeq(config.delete)
+    setFallbackOrder(new Map(Object.entries(config['fallback-order'] ?? {})))
+  }, [])
 
-        try {
-          setCurrData(buildGroupsYaml(prependSeq, appendSeq, deleteSeq))
-        } catch (e) {
-          console.warn('[GroupsEditorViewer] yaml.dump failed:', e)
-          // 防止异常导致UI卡死
-        }
+  const fetchContent = useCallback(async () => {
+    try {
+      const data = await readProfileFile(property)
+      const config = (await resolveGroupsEditor({ override: data }).catch(
+        (err) => {
+          showNotice.error(err)
+          return null
+        },
+      )) as GroupsSeqConfig | null
+      setPrevData(data)
+      setCurrData(data)
+      if (config) {
+        loadVisualState(config)
+      } else {
+        setVisualization(false)
       }
-
-      const handle = requestIdleCallback(serialize)
-      return () => {
-        cancelIdleCallback(handle)
-      }
+      setHasLoaded(true)
+    } catch (err) {
+      showNotice.error(err)
     }
-  }, [prependSeq, appendSeq, deleteSeq])
+  }, [loadVisualState, property])
 
-  // Origin policy names come from profile files that this dialog never
-  // rewrites while open, so they are read once per open; the live seq states
-  // are folded in by the derived proxyPolicyList below.
-  const fetchProxyPolicy = useCallback(async () => {
-    const data = await readProfileFile(profileUid)
-    const proxiesData = await readProfileFile(proxiesUid)
-    const originGroupsObj = parseYamlSafe(data) as {
-      'proxy-groups': IProxyGroupConfig[]
-    } | null
+  const serializeVisualState = () =>
+    buildGroupsYaml(prependSeq, appendSeq, deleteSeq, fallbackOrder)
 
-    const originProxiesObj = parseYamlSafe(data) as { proxies: [] } | null
-    const originProxies = originProxiesObj?.proxies || []
-    const moreProxiesObj = parseYamlSafe(
-      proxiesData,
-    ) as ISeqProfileConfig | null
-    const morePrependProxies = moreProxiesObj?.prepend || []
-    const moreAppendProxies = moreProxiesObj?.append || []
-    const moreDeleteProxies = normalizeDeleteSeq(moreProxiesObj?.delete)
+  const handleVisualizationToggle = useLockFn(async () => {
+    try {
+      if (visualization) {
+        setCurrData(serializeVisualState())
+        setVisualization(false)
+        return
+      }
+      const config = (await resolveGroupsEditor({
+        override: currData,
+      })) as GroupsSeqConfig | null
+      if (config && latestData.current === currData) {
+        loadVisualState(config)
+        setVisualization(true)
+      }
+    } catch (err) {
+      showNotice.error(err)
+    }
+  })
 
-    const proxies = morePrependProxies.concat(
-      originProxies.filter((proxy: any) => {
-        const proxyName =
-          typeof proxy === 'string'
-            ? proxy
-            : (proxy?.name as string | undefined)
-        return proxyName ? !moreDeleteProxies.includes(proxyName) : true
-      }),
-      moreAppendProxies,
-    )
-
-    const proxyNames = proxies
-      .map((proxy: any) =>
-        typeof proxy === 'string' ? proxy : (proxy?.name as string | undefined),
-      )
-      .filter(
-        (name): name is string => typeof name === 'string' && name.length > 0,
-      )
-
-    setOriginPolicy({
-      proxyNames,
-      groupNames: (originGroupsObj?.['proxy-groups'] || []).map(
-        (group) => group.name,
-      ),
-    })
-  }, [profileUid, proxiesUid])
   const fetchProfile = useCallback(async () => {
-    const data = await readProfileFile(profileUid)
-    const mergeData = await readProfileFile(mergeUid)
-    const globalMergeData = await readProfileFile('Merge')
+    try {
+      const [profile, proxiesData, mergeData, globalMergeData] =
+        await Promise.all([
+          resolveGroupsEditor({ subscription: profileUid }),
+          proxiesUid ? readProfileFile(proxiesUid) : '',
+          mergeUid ? readProfileFile(mergeUid) : '',
+          readProfileFile('Merge'),
+        ])
+      const origin = profile as GroupsEditorProfile | null
+      const moreProxies = parseYamlSafe(
+        proxiesData,
+      ) as ProxyPolicyOverrides | null
+      const deletedProxies = normalizeDeleteSeq(moreProxies?.delete)
+      const proxyNames = [
+        ...(moreProxies?.prepend ?? []),
+        ...(origin?.proxies ?? []).filter(
+          (name) => !deletedProxies.includes(name),
+        ),
+        ...(moreProxies?.append ?? []),
+      ]
+        .map((proxy) => (typeof proxy === 'string' ? proxy : proxy?.name))
+        .filter(
+          (name): name is string => typeof name === 'string' && name.length > 0,
+        )
 
-    const originGroupsObj = parseYamlSafe(data) as {
-      'proxy-groups': IProxyGroupConfig[]
-    } | null
+      const providers = new Set([
+        ...(origin?.['proxy-providers'] ?? []),
+        ...getProviderNames(mergeData),
+        ...getProviderNames(globalMergeData),
+      ])
 
-    const originProviderObj = parseYamlSafe(data) as {
-      'proxy-providers': Record<string, unknown>
-    } | null
-    const originProvider = originProviderObj?.['proxy-providers'] || {}
-
-    const moreProviderObj = parseYamlSafe(mergeData) as {
-      'proxy-providers': Record<string, unknown>
-    } | null
-    const moreProvider = moreProviderObj?.['proxy-providers'] || {}
-
-    const globalProviderObj = parseYamlSafe(globalMergeData) as {
-      'proxy-providers': Record<string, unknown>
-    } | null
-    const globalProvider = globalProviderObj?.['proxy-providers'] || {}
-
-    const provider = Object.assign(
-      {},
-      originProvider,
-      moreProvider,
-      globalProvider,
-    )
-
-    setProxyProviderList(Object.keys(provider))
-    setGroupList(originGroupsObj?.['proxy-groups'] || [])
-  }, [mergeUid, profileUid])
+      setOriginProxyNames(proxyNames)
+      setProxyProviderList([...providers])
+      setGroupList(origin?.['proxy-groups'] ?? [])
+    } catch (err) {
+      showNotice.error(err)
+    }
+  }, [mergeUid, profileUid, proxiesUid])
   const getInterfaceNameList = useCallback(async () => {
     const list = await getNetworkInterfaces()
     setInterfaceNameList(list)
   }, [])
-  useEffect(() => {
-    if (!open) return
-    fetchProxyPolicy()
-  }, [fetchProxyPolicy, open])
-
   const proxyPolicyList = useMemo(() => {
     const computedPolicyList = builtinProxyPolicies.concat(
       prependSeq.map((group) => group.name),
-      originPolicy.groupNames.filter((name) => !deleteSeq.includes(name)),
+      groupList
+        .map((group) => group.name)
+        .filter((name) => !deleteSeq.includes(name)),
       appendSeq.map((group) => group.name),
-      originPolicy.proxyNames,
+      originProxyNames,
     )
     return Array.from(new Set(computedPolicyList))
-  }, [appendSeq, deleteSeq, originPolicy, prependSeq])
+  }, [appendSeq, deleteSeq, groupList, originProxyNames, prependSeq])
 
   useEffect(() => {
     if (!open) return
@@ -478,18 +467,16 @@ export const GroupsEditorViewer = (props: Props) => {
 
   const handleSave = useLockFn(async () => {
     try {
-      const nextData = visualization
-        ? buildGroupsYaml(prependSeq, appendSeq, deleteSeq)
-        : currData
+      const nextData = visualization ? serializeVisualState() : currData
 
       if (visualization) {
         setCurrData(nextData)
       }
 
-      const result = await mutate(() => saveProfileFile(property, nextData), {
-        id: `save-profile-file:${property}`,
-        errorNotice: false,
-      })
+      const result = await mutate(
+        () => saveProfileFile(property, nextData, prevData),
+        { id: `save-profile-file:${property}`, errorNotice: false },
+      )
       if (!(result.ok && result.value === true)) {
         await fetchContent()
         onClose()
@@ -520,6 +507,7 @@ export const GroupsEditorViewer = (props: Props) => {
               <Button
                 variant="contained"
                 size="small"
+                disabled={!hasLoaded}
                 onClick={handleVisualizationToggle}
               >
                 {visualization
@@ -1133,12 +1121,29 @@ export const GroupsEditorViewer = (props: Props) => {
         )}
       </DialogContent>
 
+      {priorityGroup && (
+        <FallbackPriorityDialog
+          name={priorityGroup.item.name}
+          initialOrder={[
+            ...new Set(
+              orderFallbackMembers(
+                priorityGroup.item.proxies ?? [],
+                savedPriority ?? [],
+              ),
+            ),
+          ]}
+          canReset={savedPriority !== undefined}
+          onApply={applyPriority}
+          onClose={() => setPriorityGroup(null)}
+        />
+      )}
+
       <DialogActions>
         <Button onClick={onClose} variant="outlined">
           {t('shared.actions.cancel')}
         </Button>
 
-        <Button onClick={handleSave} variant="contained">
+        <Button onClick={handleSave} variant="contained" disabled={!hasLoaded}>
           {t('shared.actions.save')}
         </Button>
       </DialogActions>

@@ -158,9 +158,15 @@
     },
     "groupsEditor": {
       "title": "Прокси төркемнәрен үзгәртү",
+      "fallbackPriority": {
+        "title": "Edit fallback priority for {{name}}",
+        "description": "Proxies are tried from top to bottom. Drag a proxy to move it, or press Space on its handle, use the Up and Down arrows, then press Space again. Press Escape to cancel a move.",
+        "dragHandle": "Reorder {{name}}"
+      },
       "errors": {
         "nameRequired": "Төркем исеме кирәк",
-        "nameExists": "Әлеге төркем исеме бар инде"
+        "nameExists": "Әлеге төркем исеме бар инде",
+        "profileChanged": "Үзгәртү вакытында прокси төркемнәре үзгәрде. Караламаны алдынгы режимда күчереп алыгыз һәм мөхәррирне яңадан ачыгыз."
       },
       "fields": {
         "type": "Төркем төре",
