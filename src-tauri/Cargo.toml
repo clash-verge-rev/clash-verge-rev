@@ -27,7 +27,7 @@ perf-harness = ["dep:tauri-plugin-wdio-webdriver"]
 identifier = "io.github.clash-verge-rev.clash-verge-rev"
 
 [build-dependencies]
-tauri-build = { version = "2.7.6", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
 clash-verge-draft = { workspace = true }
@@ -72,10 +72,10 @@ sysproxy = { git = "https://github.com/clash-verge-rev/sysproxy-rs.git", rev = "
 network-interface = { version = "2.0.5", features = ["serde"] }
 tauri-plugin-shell = "2.6.0"
 tauri-plugin-opener = "2.7.3"
-tauri-plugin-dialog = "2.8.4"
-tauri-plugin-fs = "2.7.1"
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-fs = "2.8.0"
 tauri-plugin-deep-link = "2.6.3"
-tauri-plugin-window-state = "2.5.0"
+tauri-plugin-window-state = "2.5.1"
 zip = "9.9.0"
 flate2 = "1.1.11"
 reqwest_dav = "0.4.0"
@@ -87,7 +87,7 @@ futures = { workspace = true }
 gethostname = "1.1.0"
 tauri-plugin-notification = "2.8.1"
 backon = { version = "1.6.0", features = ["tokio-sleep"] }
-tauri-plugin-http = "2.9.0"
+tauri-plugin-http = "2.10.0"
 tracing = { workspace = true }
 tauri-plugin-devtools = { version = "2.2.3", optional = true }
 tauri-plugin-mihomo = { git = "https://github.com/clash-verge-rev/tauri-plugin-mihomo", rev = "7e4fa8642cf6c394ed88b5a969420d8eab60087f" }
