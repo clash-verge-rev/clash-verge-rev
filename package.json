@@ -100,10 +100,10 @@
     "cli-color": "^2.0.4",
     "commander": "^15.0.0",
     "cross-env": "^10.1.0",
-    "eslint": "^10.11.0",
+    "eslint": "^10.16.0",
     "eslint-import-resolver-typescript": "^4.4.5",
     "eslint-plugin-es-x": "^10.0.1",
-    "eslint-plugin-import-x": "^4.17.1",
+    "eslint-plugin-import-x": "^4.18.1",
     "eslint-plugin-react-compiler": "19.1.0-rc.2",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",
@@ -120,10 +120,10 @@
     "terser": "^5.51.2",
     "tsrs": "0.20.0-ts7.1.0-beta",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.70.0",
+    "typescript-eslint": "^8.74.0",
     "vite": "^8.3.0",
     "vite-plugin-svgr": "^5.2.0",
-    "vitest": "^5.0.1"
+    "vitest": "^5.0.3"
   },
   "lint-staged": {
     "*.{ts,tsx,js,mjs}": [
