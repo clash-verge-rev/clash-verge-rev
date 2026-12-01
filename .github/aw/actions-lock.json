@@ -5,10 +5,10 @@
       "version": "v9.0.0",
       "sha": "3a2844b7e9c422d3c10d287c895573f7108da1b3"
     },
-    "github/gh-aw-actions/setup@v1.4.4": {
+    "github/gh-aw-actions/setup@v1.4.5": {
       "repo": "github/gh-aw-actions/setup",
-      "version": "v1.4.4",
-      "sha": "6147e7c2fba711fb36ac73c79cba401d1e213c4e"
+      "version": "v1.4.5",
+      "sha": "a83eaf07e756a15e65f669eb32d00787cf5a2569"
     }
   },
   "containers": {
