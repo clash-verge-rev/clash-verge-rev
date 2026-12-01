@@ -17,7 +17,6 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useEffect } from 'foxact/use-abortable-effect'
 import { useIntersection } from 'foxact/use-intersection'
 import { useLocalStorage } from 'foxact/use-local-storage'
-import type { XOR } from 'foxts/ts-xor'
 import {
   forwardRef,
   memo,
@@ -72,15 +71,14 @@ const getCountryFlag = (countryCode: string | undefined) => {
   return String.fromCodePoint(...codePoints)
 }
 
-type CountDownState = XOR<
-  {
-    type: 'countdown'
-    remainingSeconds: number
-  },
-  {
-    type: 'revalidating'
-  }
->
+type CountDownState =
+  | {
+      type: 'countdown'
+      remainingSeconds: number
+    }
+  | {
+      type: 'revalidating'
+    }
 
 const IPInfoCardContainer = forwardRef<HTMLElement, React.PropsWithChildren>(
   ({ children }, ref) => {
