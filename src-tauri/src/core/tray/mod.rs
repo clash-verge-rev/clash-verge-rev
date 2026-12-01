@@ -297,11 +297,14 @@ impl Tray {
         let (_is_custom_icon, icon_bytes) = TrayState::get_tray_icon(verge).await;
 
         let icon = Some(tauri::image::Image::from_bytes(&icon_bytes)?);
-        let result = if cfg!(target_os = "macos") && verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome") {
+        #[cfg(target_os = "macos")]
+        let result = if verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome") {
             tray.set_icon_templated(icon)
         } else {
             tray.set_icon(icon)
         };
+        #[cfg(not(target_os = "macos"))]
+        let result = tray.set_icon(icon);
         logging_error!(Type::Tray, result);
 
         Ok(())
@@ -399,11 +402,14 @@ impl Tray {
         let icon = tauri::image::Image::from_bytes(&icon_bytes)?;
 
         let builder = TrayIconBuilder::with_id(TRAY_ID);
-        let builder = if cfg!(target_os = "macos") && verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome") {
+        #[cfg(target_os = "macos")]
+        let builder = if verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome") {
             builder.icon_templated(icon)
         } else {
             builder.icon(icon)
         };
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.icon(icon);
 
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         let show_menu_on_left_click = verge.tray_event.as_ref().is_some_and(|v| v == "tray_menu");
