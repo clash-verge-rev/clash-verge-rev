@@ -315,8 +315,13 @@ pub(crate) async fn profiles_save_file_safe() -> Result<()> {
     with_profiles_edit(|profiles| async move { save_profiles(&profiles).await.map(|_| profiles) }).await
 }
 
-pub(crate) async fn apply_remote_refresh_safe(index: &str, refresh: RemoteProfileRefresh) -> Result<()> {
+pub(crate) async fn apply_remote_refresh_safe(index: &str, url: &str, refresh: RemoteProfileRefresh) -> Result<()> {
     with_profiles_edit(|mut profiles| async move {
+        let current = profiles.get_item(index)?;
+        anyhow::ensure!(
+            current.itype.as_deref() == Some("remote") && current.url.as_deref() == Some(url),
+            "profile source changed during refresh"
+        );
         apply_remote_refresh(&mut profiles, index, refresh).await?;
         Ok(profiles)
     })

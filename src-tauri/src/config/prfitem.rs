@@ -117,7 +117,7 @@ async fn from_local(
     })
 }
 
-struct DownloadedSubscription {
+pub(crate) struct DownloadedSubscription {
     url: Url,
     suggested_name: Option<std::string::String>,
     extra: Option<PrfExtra>,
@@ -172,12 +172,7 @@ pub(crate) async fn build_remote_profile(
     })
 }
 
-pub(crate) async fn fetch_remote_refresh(url: &str, option: Option<&PrfOption>) -> Result<RemoteProfileRefresh> {
-    let downloaded = download_subscription(url, option).await?;
-    prepare_remote_refresh(downloaded, option).await
-}
-
-async fn download_subscription(url: &str, option: Option<&PrfOption>) -> Result<DownloadedSubscription> {
+pub(crate) async fn download_subscription(url: &str, option: Option<&PrfOption>) -> Result<DownloadedSubscription> {
     let with_proxy = option.is_some_and(|o| o.with_proxy.unwrap_or(false));
     let self_proxy = option.is_some_and(|o| o.self_proxy.unwrap_or(false));
     let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
@@ -233,7 +228,7 @@ async fn download_subscription(url: &str, option: Option<&PrfOption>) -> Result<
     })
 }
 
-async fn prepare_remote_refresh(
+pub(crate) async fn prepare_remote_refresh(
     downloaded: DownloadedSubscription,
     option: Option<&PrfOption>,
 ) -> Result<RemoteProfileRefresh> {
@@ -417,14 +412,12 @@ mod tests {
             ..Default::default()
         };
         let item: clash_verge_profile::PrfItem = build_remote_profile(&url, None, None, Some(&option)).await?;
-        let refresh = fetch_remote_refresh(
-            &url,
-            Some(&PrfOption {
-                update_interval: None,
-                ..option
-            }),
-        )
-        .await?;
+        let refresh_option = PrfOption {
+            update_interval: None,
+            ..option
+        };
+        let downloaded = download_subscription(&url, Some(&refresh_option)).await?;
+        let refresh = prepare_remote_refresh(downloaded, Some(&refresh_option)).await?;
         server.await??;
         assert_eq!(item.itype.as_deref(), Some("remote"));
         assert_eq!(item.name.as_deref(), Some("remote.yaml"));
