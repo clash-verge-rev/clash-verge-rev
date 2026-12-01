@@ -4,7 +4,7 @@
 
   "features": {
     "ghcr.io/devcontainers/features/node:2": {
-      "version": "26.13.1",
+      "version": "26.14.0",
       "pnpmVersion": "12.23.0"
     },
     "ghcr.io/devcontainers/features/rust:1": {
