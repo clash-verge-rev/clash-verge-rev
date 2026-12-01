@@ -1,6 +1,7 @@
 use super::{
     PrfItem, PrfOption, PrfSelected, patch_opt_field,
     prfitem::{RemoteProfileRefresh, build_profile},
+    profile_storage,
 };
 use crate::core::notify::{Refresh, announce};
 use crate::{
@@ -70,52 +71,53 @@ pub(crate) async fn cleanup_profile_files(files: Vec<String>) {
 }
 
 pub(crate) async fn load_profiles() -> IProfiles {
-    let path = match dirs::profiles_path() {
-        Ok(p) => p,
-        Err(err) => {
-            logging!(error, Type::Config, "failed to get profiles path: {err:#}");
-            return IProfiles::default();
-        }
-    };
-
-    match help::read_yaml::<IProfiles>(&path).await {
-        Ok(mut profiles) => {
-            let items = profiles.items.get_or_insert_with(Vec::new);
-            let mut home_changed = false;
-            for item in items.iter_mut() {
-                if item.uid.is_none() {
-                    item.uid = Some(help::get_uid("d").into());
-                }
-                if item.itype.as_deref() == Some("remote") {
-                    item.option
-                        .get_or_insert_with(PrfOption::default)
-                        .allow_auto_update
-                        .get_or_insert(true);
-                }
-
-                if item
-                    .home
-                    .as_deref()
-                    .is_some_and(|home| normalize_profile_home_url(home).is_none())
-                {
-                    item.home = None;
-                    home_changed = true;
-                }
-            }
-
-            if home_changed && let Err(err) = save_profiles(&profiles).await {
-                logging!(error, Type::Config, "无法保存已清理的 profiles.yaml: {err:#}");
-            }
-            profiles
-        }
-        Err(err) => {
-            logging!(error, Type::Config, "failed to read profiles.yaml: {err:#}");
+    match load_profiles_checked().await {
+        Ok(profiles) => profiles,
+        Err(error) => {
+            logging!(error, Type::Config, "failed to load profiles: {error:#}");
             IProfiles::default()
         }
     }
 }
 
+pub(crate) async fn load_profiles_checked() -> Result<IProfiles> {
+    profile_storage::check()?;
+    let mut profiles: IProfiles = help::read_yaml(&dirs::profiles_path()?).await?;
+    let items = profiles.items.get_or_insert_with(Vec::new);
+    let mut home_changed = false;
+    for item in items.iter_mut() {
+        if item.uid.is_none() {
+            item.uid = Some(help::get_uid("d").into());
+        }
+        if item.itype.as_deref() == Some("remote") {
+            item.option
+                .get_or_insert_with(PrfOption::default)
+                .allow_auto_update
+                .get_or_insert(true);
+        }
+
+        if item
+            .home
+            .as_deref()
+            .is_some_and(|home| normalize_profile_home_url(home).is_none())
+        {
+            item.home = None;
+            home_changed = true;
+        }
+    }
+
+    if home_changed && let Err(err) = save_profiles_unlocked(&profiles).await {
+        logging!(error, Type::Config, "无法保存已清理的 profiles.yaml: {err:#}");
+    }
+    Ok(profiles)
+}
+
 pub(crate) async fn save_profiles(profiles: &IProfiles) -> Result<()> {
+    let _guard = profile_storage::write().await?;
+    save_profiles_unlocked(profiles).await
+}
+
+pub(crate) async fn save_profiles_unlocked(profiles: &IProfiles) -> Result<()> {
     help::save_yaml(
         &dirs::profiles_path()?,
         profiles,
@@ -193,30 +195,22 @@ fn validate_profile_file(file: &str) -> Result<()> {
     Ok(())
 }
 
-/// Updates fields returned by a remote profile refresh.
-async fn apply_remote_refresh(profiles: &mut IProfiles, uid: &str, refresh: RemoteProfileRefresh) -> Result<()> {
+fn stage_remote_refresh(profiles: &mut IProfiles, uid: &str, refresh: &RemoteProfileRefresh) -> Result<()> {
     let _ = profiles.get_item(uid)?;
-
-    if let Some(each) = profiles
+    if let Some(item) = profiles
         .items
         .iter_mut()
         .flatten()
         .find(|item| item.uid.as_deref() == Some(uid))
     {
-        each.extra = refresh.extra;
-        each.updated = Some(refresh.updated);
-        each.home = refresh.home;
-        each.option = PrfOption::merge(each.option.as_ref(), Some(&refresh.option));
-        let file = each
-            .file
+        item.extra = refresh.extra;
+        item.updated = Some(refresh.updated);
+        item.home = refresh.home.clone();
+        item.option = PrfOption::merge(item.option.as_ref(), Some(&refresh.option));
+        item.file
             .get_or_insert_with(|| format!("{}.yaml", help::get_uid("R")).into());
-        let path = dirs::app_profiles_dir()?.join(file.as_str());
-        fs::write(&path, refresh.body.as_bytes())
-            .await
-            .with_context(|| format!("failed to write to file \"{file}\""))?;
     }
-
-    save_profiles(profiles).await
+    Ok(())
 }
 
 /// Raise intervals below `min_minutes`. `None`/`0` mean "never auto-update", left alone.
@@ -287,6 +281,7 @@ pub(crate) async fn profiles_append_item_safe(item: &mut PrfItem) -> Result<()> 
 pub(super) async fn profiles_append_item_to_safe(profiles: &Draft<IProfiles>, item: &mut PrfItem) -> Result<()> {
     profiles
         .with_data_modify(|mut profiles| async move {
+            let _guard = profile_storage::write().await?;
             append_item(&mut profiles, item).await?;
             Ok((profiles, ()))
         })
@@ -315,12 +310,68 @@ pub(crate) async fn profiles_save_file_safe() -> Result<()> {
     with_profiles_edit(|profiles| async move { save_profiles(&profiles).await.map(|_| profiles) }).await
 }
 
-pub(crate) async fn apply_remote_refresh_safe(index: &str, refresh: RemoteProfileRefresh) -> Result<()> {
-    with_profiles_edit(|mut profiles| async move {
-        apply_remote_refresh(&mut profiles, index, refresh).await?;
-        Ok(profiles)
+pub(crate) async fn apply_remote_refresh_safe(
+    uid: &str,
+    url: &str,
+    file: Option<String>,
+    refresh: RemoteProfileRefresh,
+) -> Result<()> {
+    let uid = uid.to_owned();
+    let url = url.to_owned();
+    // Dropping the caller must not separate an issued disk write from its Draft publication.
+    tokio::spawn(async move {
+        let _profile_write = PROFILE_WRITE_LOCK.lock().await;
+        anyhow::ensure!(!handle::Handle::global().is_exiting(), "application is exiting");
+        let draft = Config::profiles().await;
+        let mut storage_guard = None;
+        let mut persisted = false;
+        let result = {
+            let storage_guard = &mut storage_guard;
+            let persisted = &mut persisted;
+            draft
+                .with_data_modify(|mut candidate| async move {
+                    *storage_guard = Some(profile_storage::write().await?);
+                    let current = candidate.get_item(&uid)?;
+                    anyhow::ensure!(
+                        current.itype.as_deref() == Some("remote")
+                            && current.url.as_deref() == Some(url.as_str())
+                            && current.file == file,
+                        "profile source or filename changed during refresh"
+                    );
+                    stage_remote_refresh(&mut candidate, &uid, &refresh)?;
+                    #[cfg(any(unix, all(windows, feature = "profile-store-windows")))]
+                    let candidate = profile_storage::commit_refresh(uid, candidate, refresh.body).await?;
+                    #[cfg(not(any(unix, all(windows, feature = "profile-store-windows"))))]
+                    {
+                        let file = candidate
+                            .get_item(&uid)?
+                            .file
+                            .as_deref()
+                            .context("missing profile filename")?;
+                        let path = dirs::app_profiles_dir()?.join(file);
+                        fs::write(&path, refresh.body.as_bytes())
+                            .await
+                            .with_context(|| format!("failed to write to file \"{file}\""))?;
+                        save_profiles_unlocked(&candidate).await?;
+                    }
+                    *persisted = true;
+                    Ok((candidate, ()))
+                })
+                .await
+        };
+        if let Err(error) = &result
+            && persisted
+        {
+            profile_storage::block(error);
+            return Err(anyhow::anyhow!(
+                "Profile refresh is saved, but its Draft could not be published: {error:#}"
+            ));
+        }
+        drop(storage_guard);
+        result?;
+        profile_storage::check().context("Profile refresh was saved")
     })
-    .await
+    .await?
 }
 
 fn selected_group<'a>(snapshot: &'a Proxies, name: &str) -> Option<SelectedGroup<'a>> {

@@ -1,0 +1,151 @@
+use anyhow::{Result, anyhow};
+use clash_verge_profile_store::RECOVERY_JOURNAL_NAME;
+use std::sync::OnceLock;
+use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+static PROFILE_IO: RwLock<()> = RwLock::const_new(());
+static BLOCKED: OnceLock<String> = OnceLock::new();
+
+pub(crate) fn check() -> Result<()> {
+    match BLOCKED.get() {
+        Some(reason) => Err(anyhow!("Profile storage requires recovery before use: {reason}")),
+        None => Ok(()),
+    }
+}
+
+pub(crate) fn block(error: &anyhow::Error) {
+    let _ = BLOCKED.set(format!("{error:#}"));
+}
+
+pub(crate) async fn read() -> Result<RwLockReadGuard<'static, ()>> {
+    let guard = PROFILE_IO.read().await;
+    check()?;
+    Ok(guard)
+}
+
+pub(crate) async fn write() -> Result<RwLockWriteGuard<'static, ()>> {
+    let guard = PROFILE_IO.write().await;
+    check()?;
+    Ok(guard)
+}
+
+pub(crate) async fn recover_at_startup() -> Result<()> {
+    let _guard = write().await?;
+    let root = crate::utils::dirs::app_home_dir().inspect_err(block)?;
+    let result: Result<()> = async {
+        if !journal_exists(&root).await? {
+            return Ok(());
+        }
+        #[cfg(any(unix, all(windows, feature = "profile-store-windows")))]
+        return tokio::task::spawn_blocking(move || clash_verge_profile_store::recover_pending(&root))
+            .await?
+            .map_err(Into::into);
+        #[cfg(not(any(unix, all(windows, feature = "profile-store-windows"))))]
+        return Err(anyhow!(
+            "restore the pending profile transaction with redo support enabled"
+        ));
+    }
+    .await;
+    if let Err(error) = &result {
+        block(error);
+    }
+    result
+}
+
+async fn journal_exists(root: &std::path::Path) -> Result<bool> {
+    match tokio::fs::symlink_metadata(root.join(RECOVERY_JOURNAL_NAME)).await {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(any(unix, all(windows, feature = "profile-store-windows")))]
+pub(super) async fn commit_refresh(
+    uid: String,
+    candidate: super::IProfiles,
+    body: tristr::alias::String,
+) -> Result<super::IProfiles> {
+    use clash_verge_profile_store::{CommitOutcome, Session, recover_pending};
+
+    let root = crate::utils::dirs::app_home_dir()?;
+    #[cfg(windows)]
+    {
+        use anyhow::Context as _;
+
+        let probe_root = root.clone();
+        let supported =
+            tokio::task::spawn_blocking(move || clash_verge_profile_store::supports_redo(&probe_root)).await??;
+        if !supported {
+            if journal_exists(&root).await? {
+                let error = anyhow!("Profile refresh journal requires a supported NTFS volume");
+                block(&error);
+                return Err(error);
+            }
+            let file = candidate
+                .get_item(&uid)?
+                .file
+                .as_deref()
+                .context("missing profile filename")?;
+            let path = crate::utils::dirs::app_profiles_dir()?.join(file);
+            tokio::fs::write(path, body.as_bytes())
+                .await
+                .with_context(|| format!("failed to write to file \"{file}\""))?;
+            super::profiles::save_profiles_unlocked(&candidate).await?;
+            return Ok(candidate);
+        }
+    }
+    let result = tokio::task::spawn_blocking(move || {
+        let session = Session::open(&root).map_err(anyhow::Error::from).inspect_err(|error| {
+            match std::fs::symlink_metadata(root.join(RECOVERY_JOURNAL_NAME)) {
+                Err(status) if status.kind() == std::io::ErrorKind::NotFound => {}
+                _ => block(error),
+            }
+        })?;
+        let item = candidate.get_item(&uid)?;
+        if let Some(file) = item.file.as_deref()
+            && !file.contains(['/', '\\', ':', '\0'])
+            && !matches!(file, "" | "." | "..")
+        {
+            let path = root.join("profiles").join(file);
+            match std::fs::symlink_metadata(&path) {
+                Ok(metadata) if metadata.is_file() => {
+                    std::fs::OpenOptions::new().write(true).open(&path)?;
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        match session.commit_refresh(&uid, &candidate, body.as_bytes()) {
+            CommitOutcome::Committed => Ok(candidate),
+            CommitOutcome::CommittedCleanupPending(error) => {
+                if recover_pending(&root).is_err() {
+                    block(&error.into());
+                }
+                Ok(candidate)
+            }
+            CommitOutcome::Retryable(error) => {
+                if let Err(recovery) = recover_pending(&root).map_err(anyhow::Error::from) {
+                    block(&recovery);
+                    return Err(recovery.context("failed to discard the incomplete profile refresh"));
+                }
+                Err(anyhow::Error::from(error).context("profile refresh stopped before commit"))
+            }
+            CommitOutcome::NeedsRecovery(error) => {
+                let error = anyhow::Error::from(error);
+                block(&error);
+                Err(error.context("profile refresh requires recovery"))
+            }
+        }
+    })
+    .await;
+    match result {
+        Ok(result) => result,
+        Err(error) => {
+            let error = anyhow::Error::from(error).context("profile storage worker stopped unexpectedly");
+            block(&error);
+            Err(error)
+        }
+    }
+}

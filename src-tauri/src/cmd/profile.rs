@@ -39,6 +39,7 @@ fn profile_import_error(err: &anyhow::Error) -> std::string::String {
 #[specta::specta]
 pub async fn get_profiles() -> CmdResult<SharedDraft<IProfiles>> {
     let draft = Config::profiles().await;
+    let _guard = crate::config::profile_storage::read().await.stringify_err()?;
     let data = draft.data_arc();
     Ok(data)
 }
@@ -157,8 +158,11 @@ pub async fn update_profile(index: std::string::String, option: Option<PrfOption
 pub async fn delete_profile(index: std::string::String) -> CmdResult {
     let index: String = index.into();
     let profile_write_guard = PROFILE_WRITE_LOCK.lock().await;
+    crate::config::profile_storage::check().stringify_err()?;
 
     let profiles = Config::profiles().await;
+    let mut storage_guard = None;
+    let slot = &mut storage_guard;
     let result = profiles
         .with_data_modify::<_, _, _, anyhow::Error>(|mut candidate| async move {
             let original = candidate.clone();
@@ -177,11 +181,13 @@ pub async fn delete_profile(index: std::string::String) -> CmdResult {
                 None
             };
             let current = candidate.current.clone();
+            *slot = Some(crate::config::profile_storage::write().await?);
             cleanup_profile_files(plan.files).await;
             Ok((candidate, Ok((should_update, current, guard))))
         })
         .await
         .with_error_code("PROFILE_DELETE_FAILED")?;
+    drop(storage_guard);
     let (should_update, current, config_update_guard) = match result {
         Ok(result) => result,
         Err(outcome) => {
@@ -214,10 +220,9 @@ pub async fn delete_profile(index: std::string::String) -> CmdResult {
 
 async fn restore_previous_profile(prev_profile: &String) -> CmdResult<()> {
     logging!(info, Type::Cmd, "尝试恢复到之前的配置: {}", prev_profile);
-    Config::profiles()
+    commit_current_profile(&Config::profiles().await, Some(prev_profile.clone()))
         .await
-        .edit_draft(|d| d.patch_current(Some(prev_profile)));
-    Config::profiles().await.apply();
+        .stringify_err()?;
     crate::process::AsyncHandler::spawn(|| async move {
         if let Err(e) = profiles_save_file_safe().await {
             logging!(warn, Type::Cmd, "异步保存恢复配置文件失败: {e:#}");
@@ -391,6 +396,7 @@ pub async fn patch_profiles_config(profiles: ProfileSelection) -> CmdResult<Vali
         CURRENT_SWITCHING_PROFILE.store(false, Ordering::Release);
     });
     let _profile_write_guard = PROFILE_WRITE_LOCK.lock().await;
+    crate::config::profile_storage::check().stringify_err()?;
 
     let target_profile = profiles.current.as_ref();
 
@@ -458,6 +464,7 @@ pub async fn patch_profile(index: std::string::String, profile: ProfilePatch) ->
 #[tauri::command]
 #[specta::specta]
 pub async fn view_profile(index: std::string::String) -> CmdResult {
+    let _guard = crate::config::profile_storage::read().await.stringify_err()?;
     let profiles = Config::profiles().await;
     let profiles_ref = profiles.latest_arc();
     let file = profiles_ref
@@ -483,6 +490,7 @@ pub async fn view_profile(index: std::string::String) -> CmdResult {
 #[tauri::command]
 #[specta::specta]
 pub async fn read_profile_file(index: std::string::String) -> CmdResult<std::string::String> {
+    let _guard = crate::config::profile_storage::read().await.stringify_err()?;
     let file = {
         let profiles = Config::profiles().await;
         let profiles_ref = profiles.latest_arc();

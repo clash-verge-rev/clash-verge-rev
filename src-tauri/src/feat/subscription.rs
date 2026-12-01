@@ -1,5 +1,5 @@
 use crate::{
-    config::{Config, PrfOption, fetch_remote_refresh, profiles::apply_remote_refresh_safe},
+    config::{Config, PrfOption, fetch_remote_refresh, profile_storage, profiles::apply_remote_refresh_safe},
     core::{
         CoreManager, handle,
         notify::{NoticeStatus, Refresh, announce},
@@ -11,8 +11,15 @@ use anyhow::{Result, bail};
 use clash_verge_logging::{Type, logging};
 use tristr::alias::String;
 
-async fn should_update_profile(uid: &str, ignore_auto_update: bool) -> Result<Option<(String, Option<PrfOption>)>> {
+struct RefreshSource {
+    url: String,
+    file: Option<String>,
+    option: Option<PrfOption>,
+}
+
+async fn should_update_profile(uid: &str, ignore_auto_update: bool) -> Result<Option<RefreshSource>> {
     let profiles = Config::profiles().await;
+    let _guard = profile_storage::read().await?;
     let profiles = profiles.latest_arc();
     let item = profiles.get_item(uid)?;
     let is_remote = item.itype.as_ref().is_some_and(|s| s == "remote");
@@ -37,22 +44,23 @@ async fn should_update_profile(uid: &str, ignore_auto_update: bool) -> Result<Op
                     .ok_or_else(|| anyhow::anyhow!("Profile URL is None"))?
             )
         );
-        Ok(Some((
-            item.url.clone().ok_or_else(|| anyhow::anyhow!("Profile URL is None"))?,
-            item.option.clone(),
-        )))
+        Ok(Some(RefreshSource {
+            url: item.url.clone().ok_or_else(|| anyhow::anyhow!("Profile URL is None"))?,
+            file: item.file.clone(),
+            option: item.option.clone(),
+        }))
     }
 }
 
 #[tracing::instrument(skip_all, level = "info", fields(uid = %uid, strategy = tracing::field::Empty, configured_elapsed = tracing::field::Empty, clash_elapsed = tracing::field::Empty, system_elapsed = tracing::field::Empty))]
 async fn perform_profile_update(
     uid: &str,
-    url: &str,
-    opt: Option<&PrfOption>,
+    source: &RefreshSource,
     option: Option<&PrfOption>,
     is_manual_trigger: bool,
 ) -> Result<()> {
-    let merged_opt = PrfOption::merge(opt, option);
+    let url = source.url.as_str();
+    let merged_opt = PrfOption::merge(source.option.as_ref(), option);
     let profiles = Config::profiles().await;
     let profiles_arc = profiles.latest_arc();
     let profile_name = profiles_arc
@@ -125,7 +133,7 @@ async fn perform_profile_update(
     let last_err = match result {
         Ok((strategy, refresh)) => {
             // A persistence error must not replay a successful download with another transport.
-            apply_remote_refresh_safe(uid, refresh).await?;
+            apply_remote_refresh_safe(uid, url, source.file.clone(), refresh).await?;
             if !matches!(strategy, Strategy::Configured) {
                 handle::Handle::notice(NoticeStatus::UpdateWithClashProxy, profile_name.as_str());
             }
@@ -149,8 +157,8 @@ pub async fn update_profile(uid: &str, option: Option<&PrfOption>, is_manual_tri
     let url_opt = should_update_profile(uid, is_manual_trigger).await?;
 
     let profile_persisted = match url_opt {
-        Some((url, opt)) => {
-            perform_profile_update(uid, &url, opt.as_ref(), option, is_manual_trigger).await?;
+        Some(source) => {
+            perform_profile_update(uid, &source, option, is_manual_trigger).await?;
             true
         }
         None => false,

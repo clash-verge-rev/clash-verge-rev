@@ -7,6 +7,7 @@ pub(crate) mod mihomo_yaml;
 mod mixed_port;
 mod port;
 mod prfitem;
+pub(crate) mod profile_storage;
 pub mod profiles;
 pub mod runtime;
 pub(crate) mod snapshot;

@@ -1,5 +1,5 @@
 use crate::{
-    config::{Config, IClashTemp, IVerge, profiles::load_profiles},
+    config::{Config, IClashTemp, IVerge, profiles::load_profiles_checked},
     core::{CoreManager, auto_backup, backup, proxy_control, proxy_control::SystemProxyStateUnknown},
     process::AsyncHandler,
     utils::{
@@ -9,10 +9,12 @@ use crate::{
 };
 use anyhow::{Result, anyhow};
 use chrono::Utc;
+use clash_verge_backup_archive::ValidatedBackup;
 use clash_verge_logging::{Type, logging};
+use clash_verge_profile_store::RECOVERY_ENTRY_NAMES;
 use reqwest_dav::list_cmd::ListFile;
 use serde::Serialize;
-use std::path::PathBuf;
+use std::{fs::File, path::PathBuf};
 use tokio::fs;
 use tristr::alias::String;
 
@@ -29,16 +31,30 @@ async fn finalize_restored_verge_config(
     webdav_url: Option<String>,
     webdav_username: Option<String>,
     webdav_password: Option<String>,
+    archive: ValidatedBackup<File>,
 ) -> Result<()> {
     let config_write = Config::lock_config_write().await;
-
-    // A broken restored `verge.yaml` is a restore failure, not a reason to load defaults.
-    let mut restored = help::read_yaml::<IVerge>(&verge_path()?).await?;
-    restored.webdav_url = webdav_url;
-    restored.webdav_username = webdav_username;
-    restored.webdav_password = webdav_password;
-    restored.save_file().await?;
-
+    let profiles_draft = Config::profiles().await;
+    let mut profile_guard = None;
+    let restored = {
+        let guard = &mut profile_guard;
+        let draft = &profiles_draft;
+        profiles_draft
+            .with_data_modify(|_| async move {
+                *guard = Some(crate::config::profile_storage::write().await?);
+                let (profiles, mut restored) = restore_files(archive).await?;
+                restored.webdav_url = webdav_url;
+                restored.webdav_username = webdav_username;
+                restored.webdav_password = webdav_password;
+                if let Err(error) = restored.save_file().await {
+                    crate::config::profile_storage::block(&error);
+                    return Err(error);
+                }
+                draft.discard();
+                Ok((profiles, restored))
+            })
+            .await?
+    };
     let restored_clash = IClashTemp::new().await;
     let clash_draft = Config::clash().await;
     clash_draft.edit_draft(|d| {
@@ -46,18 +62,12 @@ async fn finalize_restored_verge_config(
     });
     clash_draft.apply();
 
-    let restored_profiles = load_profiles().await;
-    let profiles_draft = Config::profiles().await;
-    profiles_draft.edit_draft(|d| {
-        *d = restored_profiles;
-    });
-    profiles_draft.apply();
-
     let verge_draft = Config::verge().await;
     verge_draft.edit_draft(|d| {
         *d = restored.clone();
     });
     verge_draft.apply();
+    drop(profile_guard);
     auto_backup::publish_settings(&verge_draft.data_arc());
 
     // Turn it off here; a failing core side effect below would otherwise skip this step.
@@ -132,8 +142,37 @@ pub async fn delete_webdav_backup(filename: String) -> Result<()> {
     })
 }
 
+async fn restore_files(archive: ValidatedBackup<File>) -> Result<(crate::config::IProfiles, IVerge)> {
+    let home_dir = app_home_dir()?;
+    AsyncHandler::spawn_blocking(move || -> Result<()> {
+        let extracted = archive.extract_to(&home_dir).map_err(anyhow::Error::from);
+        if let Err(error) = &extracted {
+            crate::config::profile_storage::block(error);
+        }
+        extracted
+    })
+    .await
+    .map_err(|join| anyhow!("backup extraction task failed: {join}"))??;
+    let loaded = async {
+        let verge = help::read_yaml::<IVerge>(&verge_path()?).await?;
+        let profiles = load_profiles_checked().await?;
+        Ok((profiles, verge))
+    }
+    .await;
+    if let Err(error) = &loaded {
+        crate::config::profile_storage::block(error);
+    }
+    loaded
+}
+
 /// Backup creation strips the WebDAV credentials, so the live ones are kept.
 async fn restore_backup_archive(path: PathBuf) -> Result<()> {
+    crate::config::profile_storage::check()?;
+    let archive = AsyncHandler::spawn_blocking(move || -> Result<_> {
+        Ok(ValidatedBackup::open(File::open(path)?, RECOVERY_ENTRY_NAMES)?)
+    })
+    .await
+    .map_err(|join| anyhow!("backup preflight task failed: {join}"))??;
     let (webdav_url, webdav_username, webdav_password) = {
         let verge = Config::verge().await;
         let verge = verge.latest_arc();
@@ -144,41 +183,35 @@ async fn restore_backup_archive(path: PathBuf) -> Result<()> {
         )
     };
 
-    let home_dir = app_home_dir()?;
-    AsyncHandler::spawn_blocking(move || -> Result<()> {
-        let file = std::fs::File::open(&path)?;
-        let mut zip = zip::ZipArchive::new(file)?;
-        zip.extract(&home_dir)?;
-        Ok(())
+    tokio::spawn(async move {
+        let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
+        finalize_restored_verge_config(webdav_url, webdav_username, webdav_password, archive).await
     })
-    .await
-    .map_err(|join| anyhow!("backup extraction task failed: {join}"))??;
-
-    let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
-    finalize_restored_verge_config(webdav_url, webdav_username, webdav_password).await
+    .await?
 }
 
 #[tracing::instrument(skip_all, level = "info", fields(filename = %filename))]
 pub async fn restore_webdav_backup(filename: String) -> Result<()> {
-    let backup_storage_path = app_home_dir()
-        .map_err(|e| anyhow::anyhow!("Failed to get app home dir: {e}"))?
-        .join(filename.as_str());
-    let name = filename.clone();
-    backup::WebDavClient::global()
-        .download(filename, backup_storage_path.clone())
-        .await
-        .map_err(|err| {
-            logging!(
-                error,
-                Type::Backup,
-                "Failed to download WebDAV backup file {name}: {err:#}"
-            );
-            err
-        })?;
-
-    let res = restore_backup_archive(backup_storage_path.clone()).await;
-    let _ = backup_storage_path.remove_if_exists().await;
-    res
+    tokio::spawn(async move {
+        let archive_dir = tempfile::tempdir()?;
+        let archive = archive_dir.path().join("backup.zip");
+        let name = filename.clone();
+        backup::WebDavClient::global()
+            .download(filename, archive.clone())
+            .await
+            .map_err(|err| {
+                logging!(
+                    error,
+                    Type::Backup,
+                    "Failed to download WebDAV backup file {name}: {err:#}"
+                );
+                err
+            })?;
+        let result = restore_backup_archive(archive).await;
+        drop(archive_dir);
+        result
+    })
+    .await?
 }
 
 pub async fn create_local_backup() -> Result<()> {

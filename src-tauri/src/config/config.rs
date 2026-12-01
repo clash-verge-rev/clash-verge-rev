@@ -3,7 +3,8 @@ use crate::core::notify::NoticeStatus;
 use crate::{
     config::{
         prfitem::{build_merge_profile, build_script_profile},
-        profiles::{load_profiles, profiles_append_item_to_safe, save_profiles},
+        profile_storage,
+        profiles::{load_profiles, profiles_append_item_to_safe, save_profiles_unlocked},
         runtime::IRuntime,
     },
     constants::{files, timing},
@@ -84,6 +85,7 @@ impl Config {
     }
 
     pub async fn init_config_before_window() -> Result<()> {
+        profile_storage::check()?;
         Self::ensure_default_profile_items().await?;
 
         let verge = Self::verge().await.latest_arc();
@@ -245,12 +247,24 @@ impl Config {
     }
 
     pub async fn generate() -> Result<()> {
-        let profiles = Self::profiles().await.latest_arc();
-        Self::generate_with_profiles(&profiles).await
+        let profiles = Self::profiles().await;
+        let inputs = {
+            let _guard = profile_storage::read().await?;
+            enhance::collect_render_inputs(&profiles.latest_arc()).await?
+        };
+        Self::generate_from_inputs(inputs).await
     }
 
     pub(crate) async fn generate_with_profiles(profiles: &IProfiles) -> Result<()> {
-        let (mut config, exists_keys, logs, dns_override) = enhance::enhance(profiles).await?;
+        let inputs = {
+            let _guard = profile_storage::read().await?;
+            enhance::collect_render_inputs(profiles).await?
+        };
+        Self::generate_from_inputs(inputs).await
+    }
+
+    async fn generate_from_inputs(inputs: enhance::ProfileRenderInputs) -> Result<()> {
+        let (mut config, exists_keys, logs, dns_override) = enhance::enhance(inputs).await;
 
         resolve_provider_path_conflicts(&mut config, &dirs::app_home_dir()?)?;
         sanitize_tunnels_proxy(&mut config);
@@ -313,8 +327,20 @@ impl Config {
         let save_profiles_task = AsyncHandler::spawn(|| async {
             let _profile_write = super::profiles::PROFILE_WRITE_LOCK.lock().await;
             let profiles = Self::profiles().await;
-            profiles.apply();
-            logging_error!(Type::Config, save_profiles(&profiles.data_arc()).await);
+            let mut storage_guard = None;
+            let slot = &mut storage_guard;
+            let draft = &profiles;
+            let result = profiles
+                .with_data_modify(|_| async move {
+                    *slot = Some(profile_storage::write().await?);
+                    let candidate = (**draft.latest_arc()).clone();
+                    let saved = save_profiles_unlocked(&candidate).await;
+                    draft.discard();
+                    Ok((candidate, saved))
+                })
+                .await;
+            drop(storage_guard);
+            logging_error!(Type::Config, result.and_then(std::convert::identity));
         });
 
         let _ = tokio::join!(save_clash_task, save_verge_task, save_profiles_task);

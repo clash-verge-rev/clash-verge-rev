@@ -246,10 +246,14 @@ async fn read_dns_settings(enabled: bool) -> Option<Mapping> {
     serde_yaml_ng::from_str(&yaml).ok()
 }
 
-/// Returns the enhanced profile, its original keys, script logs, and DNS override decision.
-pub async fn enhance(
-    profiles: &IProfiles,
-) -> Result<(Mapping, HashSet<String>, HashMap<String, ResultLog>, DnsOverrideState)> {
+pub(crate) struct ProfileRenderInputs {
+    profile: RenderProfile,
+    settings: RenderSettings,
+    dns_config: Option<Mapping>,
+    dns_override: DnsOverrideState,
+}
+
+pub(crate) async fn collect_render_inputs(profiles: &IProfiles) -> Result<ProfileRenderInputs> {
     let profile_uid = profiles.current.as_deref().unwrap_or_default();
     let settings = get_config_values(profile_uid).await;
     let profile = collect_profile_items(profiles).await?;
@@ -260,19 +264,30 @@ pub async fn enhance(
         settings.dns_override_confirmation,
     );
     let dns_config = read_dns_settings(dns_override.enabled).await;
+    Ok(ProfileRenderInputs {
+        profile,
+        settings: settings.render,
+        dns_config,
+        dns_override,
+    })
+}
+
+/// Returns the enhanced profile, its original keys, script logs, and DNS override decision.
+pub(crate) async fn enhance(
+    inputs: ProfileRenderInputs,
+) -> (Mapping, HashSet<String>, HashMap<String, ResultLog>, DnsOverrideState) {
     let RenderedConfig {
         config,
         exists_keys,
         logs,
         discarded_keys,
     } = render(
-        profile,
-        settings.render,
-        dns_config,
+        inputs.profile,
+        inputs.settings,
+        inputs.dns_config,
         clash_verge_profile_script::execute,
     )
     .await;
     notify_discarded_keys(discarded_keys);
-
-    Ok((config, exists_keys, logs, dns_override))
+    (config, exists_keys, logs, inputs.dns_override)
 }

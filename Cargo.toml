@@ -15,6 +15,7 @@ members = [
   "crates/clash-verge-profile-script",
   "crates/clash-verge-proxy-view",
   "crates/clash-verge-profile",
+  "crates/clash-verge-profile-store",
   "crates/clash-verge-backup-archive",
 ]
 resolver = "2"
@@ -72,6 +73,7 @@ clash-verge-subscription = { path = "crates/clash-verge-subscription" }
 clash-verge-runtime-bundle = { path = "crates/clash-verge-runtime-bundle" }
 clash-verge-proxy-view = { path = "crates/clash-verge-proxy-view" }
 clash-verge-profile = { path = "crates/clash-verge-profile" }
+clash-verge-profile-store = { path = "crates/clash-verge-profile-store" }
 clash-verge-backup-archive = { path = "crates/clash-verge-backup-archive" }
 clash_verge_service_ipc = { git = "https://github.com/clash-verge-rev/clash-verge-service-ipc.git", branch = "main", version = "2.8.2", default-features = false }
 tracing-estuary = { git = "https://github.com/Tunglies/tracing-estuary.git", branch = "main" }
@@ -110,6 +112,7 @@ tristr = { git = "https://github.com/Tunglies/tristr", rev = "d849e5cff47a570849
 serde_json = { version = "1.0.154" }
 serde_yaml_ng = { version = "0.10.0" }
 sha2 = "0.11.2"
+tempfile = "3.27.0"
 specta = "=2.0.0-rc.26"
 socket2 = "0.6.5"
 

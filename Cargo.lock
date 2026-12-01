@@ -1100,6 +1100,7 @@ dependencies = [
  "clash-verge-media-unlock",
  "clash-verge-profile",
  "clash-verge-profile-script",
+ "clash-verge-profile-store",
  "clash-verge-proxy-view",
  "clash-verge-runtime-bundle",
  "clash-verge-signal",
@@ -1158,6 +1159,7 @@ dependencies = [
  "tauri-plugin-wdio-webdriver",
  "tauri-plugin-window-state",
  "tauri-specta",
+ "tempfile",
  "tokio",
  "tokio-rustls",
  "tokio-util",
@@ -1265,6 +1267,20 @@ dependencies = [
  "serde_yaml_ng",
  "tokio",
  "tristr",
+]
+
+[[package]]
+name = "clash-verge-profile-store"
+version = "0.1.0"
+dependencies = [
+ "clash-verge-profile",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2 0.11.2",
+ "tempfile",
+ "thiserror 2.0.20",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
