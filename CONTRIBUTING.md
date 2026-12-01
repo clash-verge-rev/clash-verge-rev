@@ -74,6 +74,12 @@ Ubuntu-only system packages:
 sudo apt-get install -y libxslt1.1 libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 ```
 
+openSUSE system packages:
+
+```bash
+sudo zypper install -y libxslt1 'pkgconfig(webkit2gtk-4.1)' libayatana-appindicator3-devel librsvg-devel patchelf
+```
+
 ### Download the Mihomo Core Binary (Automatic)
 
 ```bash
