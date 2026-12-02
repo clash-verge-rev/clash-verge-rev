@@ -68,6 +68,8 @@ tauri-plugin-clipboard-manager = "2.5.0"
 parking_lot = "0.13.0"
 anyhow = "1.0.105"
 futures = "0.3.34"
+loom = "0.7"
+proptest = "1.12.0"
 chrono = "0.4.45"
 criterion = { version = "0.8.2", features = ["async_tokio"] }
 tokio = { version = "1.54.1", features = [
@@ -107,6 +109,9 @@ windows-sys = { version = "0.61.2", features = [
   "Win32_System_JobObjects",
 ] }
 # *********************************
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
 
 [workspace.lints.clippy]
 # fallible_impl_from = "deny" // 过于激进，暂时不开启

@@ -1,5 +1,12 @@
+#[cfg(loom)]
+use loom::sync::Arc;
+#[cfg(loom)]
+use loom::sync::atomic::AtomicU64;
+#[cfg(not(loom))]
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(not(loom))]
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub type SystemLimiter = Limiter<SystemClock>;
@@ -38,6 +45,7 @@ pub struct Limiter<C: Clock = SystemClock> {
 }
 
 impl<C: Clock> Limiter<C> {
+    #[cfg(not(loom))]
     pub const fn new(period: Duration, clock: C) -> Self {
         Self {
             last_run_ms: AtomicU64::new(0),
@@ -46,11 +54,21 @@ impl<C: Clock> Limiter<C> {
         }
     }
 
-    pub fn check(&self) -> bool {
-        let now = self.clock.now_ms();
-        let last = self.last_run_ms.load(Ordering::Relaxed);
+    #[cfg(loom)]
+    pub fn new(period: Duration, clock: C) -> Self {
+        Self {
+            last_run_ms: AtomicU64::new(0),
+            period_ms: period.as_millis() as u64,
+            clock,
+        }
+    }
 
-        if now < last + self.period_ms && now >= last {
+    pub fn check(&self) -> bool {
+        // Load before sampling so a stale sample cannot move a newer admission backward.
+        let last = self.last_run_ms.load(Ordering::Relaxed);
+        let now = self.clock.now_ms();
+
+        if now >= last && now - last < self.period_ms {
             return false;
         }
 
@@ -72,6 +90,22 @@ mod tests {
         fn now_ms(&self) -> u64 {
             self.0.load(Ordering::SeqCst)
         }
+    }
+
+    #[test]
+    fn system_clock_reports_unix_epoch_milliseconds() {
+        const MAX_DRIFT_MS: u64 = 5 * 60 * 1_000;
+
+        let wall_clock_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        let clock_ms = SystemClock.now_ms();
+
+        assert!(
+            clock_ms.abs_diff(wall_clock_ms) <= MAX_DRIFT_MS,
+            "SystemClock::now_ms() should return Unix epoch milliseconds, got {clock_ms} while wall clock is {wall_clock_ms}"
+        );
     }
 
     #[test]
@@ -100,7 +134,10 @@ mod tests {
         }
         let admitted = handles
             .into_iter()
-            .map(|handle| handle.join().unwrap_or(false))
+            .map(|handle| match handle.join() {
+                Ok(admitted) => admitted,
+                Err(panic) => std::panic::resume_unwind(panic),
+            })
             .filter(|passed| *passed)
             .count();
 
