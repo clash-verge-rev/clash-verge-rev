@@ -68,7 +68,7 @@ tauri-plugin-clipboard-manager = "2.5.0"
 parking_lot = "0.13.0"
 anyhow = "1.0.105"
 futures = "0.3.34"
-loom = "0.7"
+loom = "0.7.3"
 proptest = "1.12.0"
 chrono = "0.4.45"
 criterion = { version = "0.8.2", features = ["async_tokio"] }
@@ -97,7 +97,7 @@ socket2 = "0.6.5"
 
 # *** For Windows platform only ***
 deelevate = "0.2.0"
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { version = "0.101.0", features = [
   "Win32_Foundation",
   "Win32_NetworkManagement_IpHelper",
   "Win32_Networking_WinSock",
