@@ -100,6 +100,7 @@ Use the task routes above first. This inventory is not required startup context.
 - `.github/aw/charts.md`
 - `.github/aw/cli-commands.md`
 - `.github/aw/compat.md`
+- `.github/aw/connectors-authoring.md`
 - `.github/aw/connectors.md`
 - `.github/aw/context.md`
 - `.github/aw/create-agentic-workflow-design.md`
@@ -148,6 +149,7 @@ Use the task routes above first. This inventory is not required startup context.
 - `.github/aw/maintainer.md`
 - `.github/aw/mcp-clis.md`
 - `.github/aw/memory-stateful-patterns.md`
+- `.github/aw/memory-wiki-comment.md`
 - `.github/aw/memory.md`
 - `.github/aw/messages.md`
 - `.github/aw/multi-agent-research.md`
