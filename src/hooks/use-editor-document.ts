@@ -1,6 +1,5 @@
 /* eslint-disable @eslint-react/set-state-in-effect */
-import { useEffect } from 'foxact/use-abortable-effect'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import { showNotice } from '@/services/notice-service'
 
@@ -42,26 +41,28 @@ export const useEditorDocument = ({ open, load }: UseEditorDocumentOptions) => {
     }
   }, [applyLoadedValue, load])
 
-  useEffect(
-    (signal) => {
-      resetDocumentState()
+  useEffect(() => {
+    let cancelled = false
+    resetDocumentState()
 
-      if (!open) return
+    if (!open) return
 
-      load()
-        .then((nextValue) => {
-          if (signal.aborted) return
-          applyLoadedValue(nextValue)
-        })
-        .catch((error) => {
-          if (!signal.aborted) showNotice.error(error)
-        })
-        .finally(() => {
-          if (!signal.aborted) setLoading(false)
-        })
-    },
-    [applyLoadedValue, load, open, resetDocumentState],
-  )
+    load()
+      .then((nextValue) => {
+        if (cancelled) return
+        applyLoadedValue(nextValue)
+      })
+      .catch((error) => {
+        if (!cancelled) showNotice.error(error)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [applyLoadedValue, load, open, resetDocumentState])
 
   const markSaved = useCallback((nextValue: string) => {
     setSavedValue(nextValue)
