@@ -7,9 +7,8 @@ use crate::{
     config::{
         Config, IProfiles, PrfItem, PrfOption, build_remote_profile,
         profiles::{
-            PROFILE_WRITE_LOCK, cleanup_profile_files, profiles_append_item_safe,
-            profiles_append_item_with_filedata_safe, profiles_patch_item_safe, profiles_reorder_safe,
-            profiles_save_file_safe, save_profiles,
+            PROFILE_WRITE_LOCK, append_profile, cleanup_profile_files, patch_profile_item, reorder_profiles,
+            save_committed_profiles, save_profiles,
         },
         read_profile_item_file,
     },
@@ -80,12 +79,12 @@ pub async fn import_profile(url: std::string::String, option: Option<PrfOption>)
         }
     };
 
-    if let Err(e) = profiles_append_item_safe(item).await {
+    if let Err(e) = append_profile(item).await {
         logging!(error, Type::Cmd, "[导入订阅] 保存配置失败: {e:#}");
         return Err(coded_error("PROFILE_IMPORT_FAILED", e));
     }
 
-    if let Err(e) = profiles_save_file_safe().await {
+    if let Err(e) = save_committed_profiles().await {
         logging!(error, Type::Cmd, "[导入订阅] 保存配置文件失败: {e:#}");
         return Err(coded_error("PROFILE_IMPORT_FAILED", e));
     }
@@ -104,7 +103,7 @@ pub async fn import_profile(url: std::string::String, option: Option<PrfOption>)
 pub async fn reorder_profile(active_id: std::string::String, over_id: std::string::String) -> CmdResult {
     let active_id: String = active_id.into();
     let over_id: String = over_id.into();
-    match profiles_reorder_safe(&active_id, &over_id).await {
+    match reorder_profiles(&active_id, &over_id).await {
         Ok(_) => {
             logging!(info, Type::Cmd, "重新排序配置文件: {} -> {}", active_id, over_id);
             Ok(())
@@ -127,9 +126,9 @@ pub async fn reorder_profile(active_id: std::string::String, over_id: std::strin
 pub async fn create_profile(item: ProfileCreate, file_data: Option<std::string::String>) -> CmdResult {
     let item: PrfItem = item.into();
     let file_data = file_data.map(String::from);
-    match profiles_append_item_with_filedata_safe(&item, file_data).await {
+    match profiles::create_profile(&item, file_data).await {
         Ok(_) => {
-            profiles_save_file_safe()
+            save_committed_profiles()
                 .await
                 .with_error_code("PROFILE_CREATE_FAILED")?;
             logging_error!(Type::Timer, Timer::global().refresh().await);
@@ -219,7 +218,7 @@ async fn restore_previous_profile(prev_profile: &String) -> CmdResult<()> {
         .edit_draft(|d| d.patch_current(Some(prev_profile)));
     Config::profiles().await.apply();
     crate::process::AsyncHandler::spawn(|| async move {
-        if let Err(e) = profiles_save_file_safe().await {
+        if let Err(e) = save_committed_profiles().await {
             logging!(warn, Type::Cmd, "异步保存恢复配置文件失败: {e:#}");
         }
     });
@@ -247,7 +246,7 @@ async fn handle_success(current_value: Option<&String>) -> CmdResult<ValidationO
     // Runtime refresh and tray rebuilding happen after saved node selections are restored.
     profiles::activate_selected_nodes();
 
-    if let Err(e) = profiles_save_file_safe().await {
+    if let Err(e) = save_committed_profiles().await {
         logging!(warn, Type::Cmd, "异步保存配置文件失败: {e:#}");
     }
 
@@ -433,7 +432,7 @@ pub async fn patch_profile(index: std::string::String, profile: ProfilePatch) ->
     // Prevent an in-flight restore from overwriting a newer UI or chain selection.
     let records_a_selection = profile.selected.is_some();
 
-    profiles_patch_item_safe(&index, &profile)
+    patch_profile_item(&index, &profile)
         .await
         .with_error_code("PROFILE_UPDATE_FAILED")?;
 

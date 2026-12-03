@@ -45,7 +45,7 @@ pub(super) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> 
 }
 
 async fn append_companion_item(item: &mut PrfItem) -> Result<String> {
-    profiles::profiles_append_item_safe(item).await?;
+    profiles::append_profile(item).await?;
     item.uid
         .clone()
         .ok_or_else(|| anyhow::anyhow!("appended companion item has no uid"))
