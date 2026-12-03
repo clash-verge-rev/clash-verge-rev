@@ -122,12 +122,11 @@ pub(crate) async fn save_profiles(profiles: &IProfiles) -> Result<()> {
 }
 
 pub(crate) async fn save_profiles_unlocked(profiles: &IProfiles) -> Result<()> {
-    help::save_yaml(
-        &dirs::profiles_path()?,
-        profiles,
-        Some("# Profiles Config for Clash Verge"),
-    )
-    .await
+    save_profile_index(&dirs::profiles_path()?, profiles).await
+}
+
+pub(super) async fn save_profile_index(path: &Path, profiles: &IProfiles) -> Result<()> {
+    help::save_yaml(path, profiles, Some("# Profiles Config for Clash Verge")).await
 }
 
 async fn append_item(profiles: &mut IProfiles, item: &mut PrfItem) -> Result<()> {
