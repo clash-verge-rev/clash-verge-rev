@@ -24,26 +24,42 @@ const LANGUAGE_STORAGE_KEY = 'verge-language'
 const normalizeLanguage = (language?: string) =>
   language?.toLowerCase().replace(/_/g, '-')
 
-export const resolveLanguage = (language?: string) => {
+// Aliases whose catalog differs from the base tag, as in clash-verge-i18n.
+const languageAliases = new Map([
+  ['ja', 'jp'],
+  ['zh-tw', 'zhtw'],
+  ['zh-hk', 'zhtw'],
+  ['zh-hant', 'zhtw'],
+  ['zh-mo', 'zhtw'],
+  ['zh-cht', 'zhtw'],
+])
+const maxLanguageTagLength = Math.max(
+  ...[...supportedLanguages, ...languageAliases.keys()].map(
+    (tag) => tag.length,
+  ),
+)
+
+export const resolveSupportedLanguage = (language?: string) => {
   const normalized = normalizeLanguage(language)
-  if (!normalized) {
-    return FALLBACK_LANGUAGE
+  if (!normalized) return undefined
+
+  // Longer prefixes cannot match a catalog or alias.
+  let end =
+    normalized.length <= maxLanguageTagLength
+      ? normalized.length
+      : normalized.lastIndexOf('-', maxLanguageTagLength)
+  while (end > 0) {
+    const prefix = normalized.slice(0, end)
+    const alias = languageAliases.get(prefix)
+    if (alias) return alias
+    if (supportedLanguages.includes(prefix)) return prefix
+    end = normalized.lastIndexOf('-', end - 1)
   }
-
-  if (normalized === 'zh-tw') return 'zhtw'
-  if (normalized === 'zh-cn') return 'zh'
-
-  if (supportedLanguages.includes(normalized)) {
-    return normalized
-  }
-
-  const baseLanguage = normalized.split('-')[0]
-  if (supportedLanguages.includes(baseLanguage)) {
-    return baseLanguage
-  }
-
-  return FALLBACK_LANGUAGE
+  return undefined
 }
+
+export const resolveLanguage = (language?: string) =>
+  resolveSupportedLanguage(language) ?? FALLBACK_LANGUAGE
 
 const getLanguageStorage = () => {
   if (typeof window === 'undefined') return null
@@ -54,7 +70,7 @@ const getLanguageStorage = () => {
   }
 }
 
-export const cacheLanguage = (language: string) => {
+const cacheLanguage = (language: string) => {
   const storage = getLanguageStorage()
   if (!storage) return
 

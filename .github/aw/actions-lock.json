@@ -5,10 +5,10 @@
       "version": "v9.0.0",
       "sha": "3a2844b7e9c422d3c10d287c895573f7108da1b3"
     },
-    "github/gh-aw-actions/setup@v1.4.2": {
+    "github/gh-aw-actions/setup@v1.4.5": {
       "repo": "github/gh-aw-actions/setup",
-      "version": "v1.4.2",
-      "sha": "d7852d91d5d1d13e7848771edab8bd1792a08651"
+      "version": "v1.4.5",
+      "sha": "a83eaf07e756a15e65f669eb32d00787cf5a2569"
     }
   },
   "containers": {
@@ -199,13 +199,13 @@
     },
     "ghcr.io/github/gh-aw-node": {
       "image": "ghcr.io/github/gh-aw-node",
-      "digest": "sha256:8735428c2d4e602f90781ba0c571c400e8ff93c7ee1508a75d71f87e34e415cc",
-      "pinned_image": "ghcr.io/github/gh-aw-node@sha256:8735428c2d4e602f90781ba0c571c400e8ff93c7ee1508a75d71f87e34e415cc"
+      "digest": "sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f",
+      "pinned_image": "ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f"
     },
-    "ghcr.io/github/github-mcp-server:v2.2.0": {
-      "image": "ghcr.io/github/github-mcp-server:v2.2.0",
-      "digest": "sha256:040c4e99810076035eb1d9beb4b4a96fcf589c43cefed6ff51a46a553eb4e174",
-      "pinned_image": "ghcr.io/github/github-mcp-server:v2.2.0@sha256:040c4e99810076035eb1d9beb4b4a96fcf589c43cefed6ff51a46a553eb4e174"
+    "ghcr.io/github/github-mcp-server:v2.3.0": {
+      "image": "ghcr.io/github/github-mcp-server:v2.3.0",
+      "digest": "sha256:f8ee4dedc7d5c8cb32854ab91cc92a31c55a8a5510708cf8742e9f9427588ca6",
+      "pinned_image": "ghcr.io/github/github-mcp-server:v2.3.0@sha256:f8ee4dedc7d5c8cb32854ab91cc92a31c55a8a5510708cf8742e9f9427588ca6"
     }
   }
 }

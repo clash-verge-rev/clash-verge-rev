@@ -1,7 +1,14 @@
-use std::sync::Arc;
+use std::{
+    pin::pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    task::{Context, Poll, Wake, Waker},
+};
 
 use clash_verge_draft::{Draft, DraftTransaction};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Config {
@@ -79,6 +86,47 @@ async fn async_update_rejects_a_changed_committed_value() -> anyhow::Result<()> 
 }
 
 #[test]
+fn parked_async_update_is_woken_after_optimistic_conflict() {
+    #[derive(Default)]
+    struct WakeFlag(AtomicBool);
+
+    impl Wake for WakeFlag {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+
+    let draft = Draft::new(1);
+    let (finish, finished) = oneshot::channel();
+    let mut owner = pin!(draft.with_data_modify(|value| async move {
+        finished.await?;
+        Ok((value + 10, ()))
+    }));
+    let mut owner_context = Context::from_waker(Waker::noop());
+    assert!(owner.as_mut().poll(&mut owner_context).is_pending());
+
+    let wake_flag = Arc::new(WakeFlag::default());
+    let waker = Waker::from(Arc::clone(&wake_flag));
+    let mut waiter_context = Context::from_waker(&waker);
+    let mut waiter = pin!(draft.with_data_modify(|value| async move { Ok((value + 1, value)) }));
+
+    // The fast retry wakes once before the waiter parks on Notify.
+    assert!(waiter.as_mut().poll(&mut waiter_context).is_pending());
+    assert!(wake_flag.0.swap(false, Ordering::Relaxed), "fast retry did not wake");
+    assert!(waiter.as_mut().poll(&mut waiter_context).is_pending());
+    assert!(!wake_flag.0.load(Ordering::Relaxed), "waiter did not park");
+
+    draft.edit_draft(|value| *value = 7);
+    draft.apply();
+    assert!(finish.send(()).is_ok());
+    assert!(matches!(owner.as_mut().poll(&mut owner_context), Poll::Ready(Err(_))));
+    assert_eq!(**draft.data_arc(), 7);
+    assert!(wake_flag.0.load(Ordering::Relaxed), "parked waiter was not notified");
+    assert!(matches!(waiter.as_mut().poll(&mut waiter_context), Poll::Ready(Ok(7))));
+    assert_eq!(**draft.data_arc(), 8);
+}
+
+#[test]
 fn transaction_commits_every_layer() -> anyhow::Result<()> {
     let first = Draft::new(1_u8);
     let second = Draft::new(String::from("a"));
@@ -112,10 +160,15 @@ fn dropped_transaction_rolls_every_layer_back() -> anyhow::Result<()> {
 #[test]
 fn transaction_claims_are_exclusive_and_release_partial_claims() -> anyhow::Result<()> {
     let first = Draft::new(1_u8);
-    let second = Draft::new(2_u8);
+    let second = Draft::new(2_u16);
     let held = DraftTransaction::begin(vec![&second])?;
 
-    assert!(DraftTransaction::begin(vec![&first, &second]).is_err());
+    let busy = DraftTransaction::begin(vec![&first, &second])
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("transaction claimed an already-held layer"))?;
+    let layer = std::any::type_name::<u16>();
+    assert_eq!(busy.layer, layer);
+    assert!(busy.to_string().contains(layer));
     let available = DraftTransaction::begin(vec![&first])?;
 
     drop(available);
