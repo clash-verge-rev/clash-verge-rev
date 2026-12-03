@@ -22,7 +22,7 @@ impl<W: Write + Seek> BackupWriter<W> {
     }
 
     pub fn start_profile<'a>(&'a mut self, filename: &str) -> Result<impl Write + use<'a, W>, ArchiveError> {
-        self.start_file(&format!("profiles/{filename}"))
+        self.start_file(&["profiles/", filename].concat())
     }
 
     pub fn start_file<'a>(&'a mut self, name: &str) -> Result<impl Write + use<'a, W>, ArchiveError> {
