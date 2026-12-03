@@ -114,6 +114,9 @@ libc = "0.2.191"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
+# terminate_web_process / load_uri / reload for the lightweight-mode web
+# process lifecycle (see src/utils/web_process.rs).
+webkit2gtk = { version = "3.0.0", features = ["v2_34"] }
 tauri = { workspace = true, features = ["linux-ksni"] }
 # Upstream has no session-end signal support on Linux; see crates/clash-verge-signal.
 clash-verge-signal = { workspace = true }

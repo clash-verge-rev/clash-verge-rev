@@ -93,6 +93,10 @@ impl WindowManager {
 
         match current_state {
             WindowState::NotExist => {
+                // A fresh window supersedes any terminated-process marker left
+                // by the previous one (magpie: "a new page supersedes any
+                // reload marker").
+                crate::utils::web_process::forget_terminated();
                 logging!(debug, Type::Window, "窗口不存在，创建新窗口");
                 if Self::create_window(true).await {
                     logging!(debug, Type::Window, "窗口创建成功");
@@ -192,6 +196,13 @@ impl WindowManager {
                 Err(e) => logging!(warn, Type::Window, "重载页面失败，退回直接显示: {}", e),
             }
         }
+        // Linux: lightweight mode terminated the web process; the page is
+        // reloaded into a fresh process before the window is shown again.
+        #[cfg(target_os = "linux")]
+        if crate::utils::web_process::web_process_awaiting_reload() {
+            logging!(info, Type::Window, "轻量模式已终止 web 进程，激活窗口前重载页面");
+            crate::utils::web_process::reload_terminated_window();
+        }
 
         let mut operations_successful = true;
 
@@ -273,6 +284,12 @@ impl WindowManager {
 
     pub fn destroy_main_window() -> WindowOperationResult {
         if let Some(window) = Self::get_main_window() {
+            // Linux: terminating the web process releases the ~300 MB renderer
+            // while the window object stays alive, so lightweight mode no
+            // longer leaves a WebKitWebProcess orphan behind (port of magpie's
+            // lightweight "let go the webview" lifecycle; see web_process.rs).
+            #[cfg(target_os = "linux")]
+            crate::utils::web_process::terminate_main_web_process();
             let _ = window.destroy();
             logging!(info, Type::Window, "窗口已摧毁");
             #[cfg(target_os = "macos")]
