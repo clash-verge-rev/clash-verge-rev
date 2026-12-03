@@ -22,10 +22,12 @@ pub async fn save_webdav_config(
         webdav_password: Some(password),
         ..IVerge::default()
     };
-    Config::verge().await.edit_draft(|e| e.patch_config(&patch));
-    Config::verge().await.apply();
+    let _config_write = Config::lock_config_write().await;
+    let verge = Config::verge().await;
+    verge.edit_draft(|e| e.patch_config(&patch));
+    verge.apply();
 
-    let verge_data = Config::verge().await.data_arc();
+    let verge_data = verge.data_arc();
     verge_data.save_file().await.stringify_err()?;
     core::backup::WebDavClient::global().reset();
     Ok(())

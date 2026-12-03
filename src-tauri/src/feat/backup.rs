@@ -35,14 +35,11 @@ pub struct LocalBackupFile {
     pub content_length: u64,
 }
 
-/// Reloads restored configs into memory while preserving WebDAV credentials.
-async fn finalize_restored_verge_config(
-    webdav_url: Option<String>,
-    webdav_username: Option<String>,
-    webdav_password: Option<String>,
-    archive: BackupArchive<File>,
-) -> Result<()> {
+async fn apply_backup(archive: BackupArchive<File>) -> Result<()> {
+    let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
     let config_write = Config::lock_config_write().await;
+    let verge_draft = Config::verge().await;
+    let live = verge_draft.latest_arc();
     let profiles_draft = Config::profiles().await;
     let mut profile_guard = None;
     let restored = {
@@ -53,9 +50,9 @@ async fn finalize_restored_verge_config(
                 let (io_guard, retry) = profile_storage::write_for_restore().await?;
                 *guard = Some(io_guard);
                 let (profiles, mut restored) = restore_files(archive, retry).await?;
-                restored.webdav_url = webdav_url;
-                restored.webdav_username = webdav_username;
-                restored.webdav_password = webdav_password;
+                restored.webdav_url.clone_from(&live.webdav_url);
+                restored.webdav_username.clone_from(&live.webdav_username);
+                restored.webdav_password.clone_from(&live.webdav_password);
                 if let Err(error) = restored.save_file().await {
                     profile_storage::block_restore(&error);
                     return Err(error);
@@ -77,16 +74,16 @@ async fn finalize_restored_verge_config(
     });
     clash_draft.apply();
 
-    let verge_draft = Config::verge().await;
     verge_draft.edit_draft(|d| {
-        *d = restored.clone();
+        *d = restored;
     });
     verge_draft.apply();
     if let Some(guard) = &profile_guard {
         profile_storage::finish_restore(guard);
     }
     drop(profile_guard);
-    auto_backup::publish_settings(&verge_draft.data_arc());
+    let restored = verge_draft.data_arc();
+    auto_backup::publish_settings(&restored);
 
     // Turn it off here; a failing core side effect below would otherwise skip this step.
     if !restored.enable_system_proxy.unwrap_or_default() {
@@ -104,16 +101,16 @@ async fn finalize_restored_verge_config(
         }
     }
 
-    // `patch_verge` re-acquires the configuration write lock.
+    let applied = super::config::apply_verge_patch_locked(&config_write, &restored, true).await;
     drop(config_write);
-
-    // Run configuration side effects without rewriting the already-restored file.
-    if let Err(err) = super::patch_verge(&restored, true).await {
+    if let Err(err) = applied {
         logging!(error, Type::Backup, "Failed to apply restored verge config: {err:#}");
         // Propagate unknown proxy state; ordinary side-effect failures stay logged.
         if SystemProxyStateUnknown::is_in(&err) {
             return Err(err);
         }
+    } else if restored.enable_tun_mode.is_some() {
+        super::reconcile_tun_availability().await;
     }
     Ok(())
 }
@@ -258,25 +255,10 @@ async fn restore_files(archive: BackupArchive<File>, retry: bool) -> Result<(IPr
 
 /// Backup creation strips the WebDAV credentials, so the live ones are kept.
 async fn restore_backup_archive(file: File) -> Result<()> {
-    let archive =
-        AsyncHandler::spawn_blocking(move || -> Result<_> { Ok(BackupArchive::open(file, RECOVERY_ENTRY_NAMES)?) })
-            .await
-            .map_err(|join| anyhow!("backup preflight task failed: {join}"))??;
-    let (webdav_url, webdav_username, webdav_password) = {
-        let verge = Config::verge().await;
-        let verge = verge.latest_arc();
-        (
-            verge.webdav_url.clone(),
-            verge.webdav_username.clone(),
-            verge.webdav_password.clone(),
-        )
-    };
-
-    tokio::spawn(async move {
-        let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
-        finalize_restored_verge_config(webdav_url, webdav_username, webdav_password, archive).await
-    })
-    .await?
+    let archive = AsyncHandler::spawn_blocking(move || BackupArchive::open(file, RECOVERY_ENTRY_NAMES))
+        .await
+        .map_err(|join| anyhow!("backup preflight task failed: {join}"))??;
+    tokio::spawn(apply_backup(archive)).await?
 }
 
 #[tracing::instrument(skip_all, level = "info", fields(filename = %filename))]
