@@ -7,6 +7,7 @@ use tristr::alias::String;
 
 const MAX_OUTPUTS: usize = 1000;
 const MAX_OUTPUT_SIZE: usize = 1024 * 1024; // 1MB
+const MAX_PROFILE_NAME_BYTES: usize = 1024;
 const MAX_JSON_SIZE: usize = 10 * 1024 * 1024; // 10MB
 const MAX_LOOP_ITERATIONS: u64 = 10_000_000;
 const SCRIPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -131,10 +132,9 @@ fn eval_script(script: &str, config_json: &serde_json::Value, name: &String) -> 
         return bail(format!("failed to bind config for script: {err}"));
     }
 
-    let escaped_profile_name = escape_js_string_for_single_quote(name);
-    if escaped_profile_name.len() > 1024 {
+    let Some(escaped_profile_name) = escape_profile_name(name) else {
         return bail("Name parameter too long".to_owned());
-    }
+    };
 
     let code = format!(
         r"try{{
@@ -227,21 +227,28 @@ fn json_approx_size(value: &serde_json::Value) -> usize {
     }
 }
 
-fn escape_js_string_for_single_quote(s: &str) -> String {
-    if s.len() > 10240 {
-        return s[..10240].replace('\\', "\\\\").replace('\'', "\\'").into();
+fn escape_profile_name(name: &str) -> Option<String> {
+    if name.len() > MAX_PROFILE_NAME_BYTES {
+        return None;
     }
-
-    s.replace('\\', "\\\\")
+    let escaped = name
+        .replace('\\', "\\\\")
         .replace('\'', "\\'")
         .replace('\n', "\\n")
-        .replace('\r', "\\r")
-        .into()
+        .replace('\r', "\\r");
+    (escaped.len() <= MAX_PROFILE_NAME_BYTES).then(|| escaped.into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::{MainDeclaration, eval_script, validate};
+
+    #[test]
+    fn profile_name_limit_counts_escaped_bytes() {
+        assert!(super::escape_profile_name(&"订阅".repeat(171)).is_none());
+        assert!(super::escape_profile_name(&"'".repeat(512)).is_some());
+        assert!(super::escape_profile_name(&"'".repeat(513)).is_none());
+    }
 
     #[test]
     fn numeric_size_matches_the_rendered_number() {
