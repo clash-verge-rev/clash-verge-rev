@@ -247,7 +247,7 @@ async fn read_dns_settings(enabled: bool) -> Option<Mapping> {
 }
 
 /// Returns the enhanced profile, its original keys, script logs, and DNS override decision.
-pub async fn enhance(
+pub async fn render_runtime_config(
     profiles: &IProfiles,
 ) -> Result<(Mapping, HashSet<String>, HashMap<String, ResultLog>, DnsOverrideState)> {
     let profile_uid = profiles.current.as_deref().unwrap_or_default();
