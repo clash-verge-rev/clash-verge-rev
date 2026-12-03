@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef } from 'react'
+import React, { useCallback, useMemo, useRef, useState } from 'react'
 import {
   getBaseConfig,
   getRuleProviders,
@@ -53,6 +53,11 @@ export const AppDataProvider = ({
   const { verge } = useVerge()
   const { data: runtimeConfig } = useRuntimeConfig()
   const { clashInfo } = useClashInfo()
+  const [proxyViewConsumers, setProxyViewConsumers] = useState(0)
+  const registerProxyViewConsumer = useCallback(() => {
+    setProxyViewConsumers((count) => count + 1)
+    return () => setProxyViewConsumers((count) => count - 1)
+  }, [])
 
   const {
     data: proxyView,
@@ -62,7 +67,7 @@ export const AppDataProvider = ({
   } = useQuery({
     queryKey: ['getProxyView'],
     queryFn: getProxyView,
-    refetchInterval: 15000,
+    refetchInterval: proxyViewConsumers > 0 ? 15000 : false,
     refetchIntervalInBackground: false,
     ...TQ_MIHOMO,
   })
@@ -128,8 +133,9 @@ export const AppDataProvider = ({
       proxyView,
       isProxyViewPending,
       isProxyViewError: Boolean(proxyViewError),
+      registerConsumer: registerProxyViewConsumer,
     }),
-    [proxyView, isProxyViewPending, proxyViewError],
+    [proxyView, isProxyViewPending, proxyViewError, registerProxyViewConsumer],
   )
 
   const rulesValue = useMemo(
