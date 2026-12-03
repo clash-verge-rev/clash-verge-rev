@@ -43,8 +43,6 @@ pub struct GroupScope {
     pub exclude_types: Vec<String>,
 }
 
-pub struct ProxyViewBuilder;
-
 #[derive(Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxyViewV1 {
@@ -265,14 +263,14 @@ impl<'a> MemberResolver<'a> {
     }
 }
 
-impl ProxyViewBuilder {
-    pub fn build(input: ProxyViewInput) -> ProxyViewV1 {
-        let ProxyViewInput {
+impl ProxyViewInput {
+    pub fn into_view(self) -> ProxyViewV1 {
+        let Self {
             runtime_group_order,
             group_scopes,
             proxies,
             providers,
-        } = input;
+        } = self;
         let provider_state = if providers.is_some() {
             ProxyViewProviderState::Ready
         } else {

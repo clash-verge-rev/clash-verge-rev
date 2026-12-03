@@ -2,7 +2,7 @@ mod groups;
 
 use clash_verge_proxy_view::{
     DelayHistory, ProviderSnapshot, ProxyCapabilities, ProxyProviderVehicleType, ProxySnapshot, ProxySubscriptionInfo,
-    ProxyViewBuilder, ProxyViewInput, ProxyViewV1,
+    ProxyViewInput, ProxyViewV1,
 };
 use serde_yaml_ng::Mapping;
 use std::future::Future;
@@ -20,7 +20,7 @@ pub(crate) async fn load_proxy_view(
     let (proxies, providers) = tokio::join!(proxies, providers);
     let proxies = proxies?;
 
-    Ok(ProxyViewBuilder::build(ProxyViewInput {
+    Ok(ProxyViewInput {
         runtime_group_order,
         group_scopes,
         proxies: proxies
@@ -35,7 +35,8 @@ pub(crate) async fn load_proxy_view(
                 .filter_map(|(name, provider)| provider_snapshot(provider).map(|snapshot| (name.into(), snapshot)))
                 .collect()
         }),
-    }))
+    }
+    .into_view())
 }
 
 fn proxy_snapshot(proxy: Proxy) -> ProxySnapshot {
