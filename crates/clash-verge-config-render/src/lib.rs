@@ -4,11 +4,10 @@ mod script;
 mod seq;
 mod tun;
 
-pub use field::use_keys;
 pub use seq::SeqMap;
 
 use self::{
-    field::{use_lowercase, use_sort},
+    field::{lowercase_config_keys, use_lowercase, use_sort},
     merge::use_merge,
     script::use_script,
     seq::use_seq,
@@ -90,7 +89,7 @@ async fn process_override_items<Fut: Future<Output = ScriptOutcome> + Send>(
     execute_script: &(impl Fn(String, serde_json::Value, String) -> Fut + Sync),
 ) -> (Mapping, Vec<String>, HashMap<String, ResultLog>) {
     if let ChainType::Merge(merge) = &merge_item.data {
-        exists_keys.extend(use_keys(merge));
+        exists_keys.extend(lowercase_config_keys(merge));
         let before = authoritative.current(&config);
         config = use_merge(merge.clone(), config);
         let notes: ResultLog = authoritative
@@ -666,7 +665,7 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
     let result_map = HashMap::new();
 
     let config = process_seq_items(config, rules_item, proxies_item, groups_item);
-    let exists_keys = use_keys(&config).collect::<Vec<_>>();
+    let exists_keys = lowercase_config_keys(&config).collect::<Vec<_>>();
     let gui_tun_keys = gui_tun_keys(&clash_config);
 
     let config = merge_default_config(
@@ -1186,7 +1185,7 @@ mod authoritative_field_tests {
 mod tests {
     use super::{
         AuthoritativeFields, ChainItem, ChainType, Mapping, ScriptOutcome, String, cleanup_proxy_groups,
-        ensure_lan_bind_address, process_override_items, use_keys,
+        ensure_lan_bind_address, lowercase_config_keys, process_override_items,
     };
     use std::collections::HashMap;
     use std::future::{Ready, ready};
@@ -1299,7 +1298,7 @@ hosts: {script.example: "192.0.2.4"}"#;
             r"{global-merge-wins: other, global-script-wins: other, profile-merge-wins: other,
                profile-script-wins: other, nested: {winner: other}, dns: {enable: true}, tun: {enable: true}}",
         );
-        let exists_keys = use_keys(&config).collect();
+        let exists_keys = lowercase_config_keys(&config).collect();
         config.insert("application-only".into(), true.into());
 
         let global_merge = Arc::new(ChainItem {
