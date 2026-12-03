@@ -22,7 +22,7 @@ pub enum MainDeclaration {
     Missing,
 }
 
-/// Preserves the editor's evaluation and main-declaration check.
+/// Evaluates the source and checks that the entry point is callable.
 pub fn validate(source: &str) -> Result<MainDeclaration, std::string::String> {
     let mut context = Context::default();
     let _ = context.eval(Source::from_bytes(
@@ -31,7 +31,10 @@ pub fn validate(source: &str) -> Result<MainDeclaration, std::string::String> {
     context
         .eval(Source::from_bytes(source))
         .map_err(|err| err.to_string())?;
-    let has_main = source.contains("function main") || source.contains("const main") || source.contains("let main");
+    let has_main = context
+        .eval(Source::from_bytes("typeof main === 'function'"))
+        .map_err(|err| err.to_string())?
+        .to_boolean();
     Ok(if has_main {
         MainDeclaration::Present
     } else {
@@ -241,6 +244,16 @@ mod tests {
         );
         assert!(result.is_err());
         assert_eq!(logs, [("log".into(), "1".into()), ("warn".into(), "2".into())]);
+    }
+
+    #[test]
+    fn validation_checks_the_evaluated_main_binding() {
+        assert_eq!(
+            validate("const  main = config => config;"),
+            Ok(MainDeclaration::Present)
+        );
+        assert_eq!(validate("// function main goes here"), Ok(MainDeclaration::Missing));
+        assert_eq!(validate("const main = 42;"), Ok(MainDeclaration::Missing));
     }
 
     #[test]
