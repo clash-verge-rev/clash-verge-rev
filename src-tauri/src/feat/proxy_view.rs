@@ -106,11 +106,14 @@ mod tests {
             "proxy-providers: {z: {}, a: {}}\n\
              proxy-groups:\n\
              - {name: GLOBAL}\n\
+             - {name: Select, use: [a]}\n\
+             - {name: Another}\n\
              - {name: Select, use: [a], include-all-providers: true, exclude-type: Direct}",
         )?;
         let proxies = r#"{"proxies":{
             "GLOBAL":{"type":"Selector","all":["Select"]},
-            "Select":{"type":"Selector","all":["shared"]}
+            "Select":{"type":"Selector","all":["shared"]},
+            "Another":{"type":"Selector","all":[]}
         }}"#;
         let providers = serde_json::from_str(
             r#"{"providers":{
@@ -137,7 +140,8 @@ mod tests {
                 view.global.as_ref().map(|global| global.members.as_slice()),
                 Some([ProxyMemberRef::Group { name: "Select".into() }].as_slice())
             );
-            assert_eq!(view.groups.len(), 1);
+            assert_eq!(view.groups.len(), 2);
+            assert_eq!(view.groups[1].name.as_str(), "Another");
             assert_eq!(view.groups[0].name.as_str(), "Select");
         }
 
