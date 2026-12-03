@@ -18,7 +18,7 @@ use crate::config::dns::{DnsOverrideState, dns_override_source};
 use crate::core::handle::Handle;
 use crate::utils::dirs;
 use crate::{
-    config::{Config, IProfiles, IVerge, PrfItem},
+    config::{Config, IProfiles, IVerge, PrfItem, profiles::current_mapping},
     constants,
     utils::tmpl,
 };
@@ -174,8 +174,7 @@ async fn collect_profile_items(profiles: &IProfiles) -> Result<ProfileItems> {
         None => return Ok(ProfileItems::default()),
     };
 
-    let current = profiles
-        .current_mapping()
+    let current = current_mapping(profiles)
         .await
         .with_context(|| format!("failed to read current profile \"{current_profile_uid}\""))?;
 

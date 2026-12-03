@@ -1,0 +1,17 @@
+[package]
+name = "clash-verge-profile"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+specta = { workspace = true, features = ["derive"] }
+thiserror = { workspace = true }
+tristr = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+serde_yaml_ng = { workspace = true }
+
+[lints]
+workspace = true

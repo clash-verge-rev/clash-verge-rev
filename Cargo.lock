@@ -1109,12 +1109,15 @@ dependencies = [
  "boa_engine",
  "bytes",
  "chrono",
+ "clash-verge-backup-archive",
  "clash-verge-draft",
  "clash-verge-i18n",
  "clash-verge-limiter",
  "clash-verge-logging",
  "clash-verge-media-unlock",
+ "clash-verge-profile",
  "clash-verge-signal",
+ "clash-verge-subscription",
  "clash-verge-task",
  "clash_verge_service_ipc",
  "dark-light",
@@ -1185,12 +1188,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "clash-verge-backup-archive"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.20",
+ "zip",
+]
+
+[[package]]
 name = "clash-verge-draft"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "criterion",
  "parking_lot 0.13.0",
+ "thiserror 2.0.20",
  "tokio",
 ]
 
@@ -1214,10 +1225,10 @@ dependencies = [
 name = "clash-verge-logging"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "flexi_logger",
  "log",
  "parking_lot 0.13.0",
+ "thiserror 2.0.20",
  "tracing-estuary",
 ]
 
@@ -1237,12 +1248,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "clash-verge-profile"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "specta",
+ "thiserror 2.0.20",
+ "tristr",
+]
+
+[[package]]
 name = "clash-verge-signal"
 version = "0.1.0"
 dependencies = [
  "clash-verge-logging",
  "log",
  "tokio",
+]
+
+[[package]]
+name = "clash-verge-subscription"
+version = "0.1.0"
+dependencies = [
+ "http",
+ "percent-encoding",
+ "serde_yaml_ng",
+ "thiserror 2.0.20",
+ "url",
 ]
 
 [[package]]

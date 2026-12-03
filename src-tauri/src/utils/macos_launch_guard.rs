@@ -109,7 +109,7 @@ fn current_user_home() -> anyhow::Result<PathBuf> {
     }
     .max(1024);
 
-    use crate::utils::retry::{RetryError, RetryPolicy, retry_sync};
+    use clash_verge_task::retry::{RetryError, RetryPolicy, retry_sync};
     retry_sync(
         RetryPolicy::fixed(
             std::num::NonZeroUsize::MIN.saturating_add(11),

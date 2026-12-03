@@ -9,6 +9,9 @@ members = [
   "crates/tauri-plugin-clash-verge-sysinfo",
   "crates/clash-verge-i18n",
   "crates/clash-verge-limiter",
+  "crates/clash-verge-subscription",
+  "crates/clash-verge-profile",
+  "crates/clash-verge-backup-archive",
 ]
 resolver = "2"
 
@@ -60,6 +63,9 @@ clash-verge-logging = { path = "crates/clash-verge-logging" }
 clash-verge-signal = { path = "crates/clash-verge-signal" }
 clash-verge-i18n = { path = "crates/clash-verge-i18n" }
 clash-verge-limiter = { path = "crates/clash-verge-limiter" }
+clash-verge-subscription = { path = "crates/clash-verge-subscription" }
+clash-verge-profile = { path = "crates/clash-verge-profile" }
+clash-verge-backup-archive = { path = "crates/clash-verge-backup-archive" }
 tracing-estuary = { git = "https://github.com/Tunglies/tracing-estuary.git", branch = "main" }
 tauri-plugin-clash-verge-sysinfo = { path = "crates/tauri-plugin-clash-verge-sysinfo" }
 tracing = "0.1.44"
@@ -68,6 +74,8 @@ tauri = { version = "2.13.0" }
 tauri-plugin-clipboard-manager = "2.5.0"
 parking_lot = "0.13.0"
 anyhow = "1.0.105"
+thiserror = "2.0.20"
+zip = "9.9.0"
 futures = "0.3.34"
 loom = "0.7.3"
 proptest = "1.12.0"
@@ -94,6 +102,7 @@ serde = { version = "1.0.229" }
 tristr = { git = "https://github.com/Tunglies/tristr", rev = "d849e5cff47a570849c2e1bada0a2b6481cf3378", default-features = false, features = ["serde", "specta"] }
 serde_json = { version = "1.0.154" }
 serde_yaml_ng = { version = "0.10.0" }
+specta = "=2.0.0-rc.26"
 socket2 = "0.6.5"
 
 # *** For Windows platform only ***
@@ -130,7 +139,6 @@ copy_iterator = "deny"
 correctness = { level = "deny", priority = -1 }
 dbg_macro = "warn"
 equatable_if_let = "deny"
-expect_used = "warn"
 expl_impl_clone_on_copy = "deny"
 future_not_send = "deny"
 iter_on_empty_collections = "deny"
@@ -169,7 +177,6 @@ unnecessary_self_imports = "deny"
 unnecessary_wraps = "deny"
 unused_async = "deny"
 unused_trait_names = "deny"
-unwrap_used = "warn"
 use_self = "deny"
 useless_let_if_seq = "deny"
 wildcard_imports = "deny"

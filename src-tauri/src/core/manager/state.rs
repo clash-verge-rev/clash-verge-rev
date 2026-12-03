@@ -1,7 +1,6 @@
 #[cfg(test)]
 use super::claim_core_readiness_generation;
 use super::{CoreManager, PROFILE_SELECTIONS_PENDING_COMMIT, RunningMode};
-use crate::utils::retry::{RetryError, RetryPolicy, retry};
 use crate::{
     AsyncHandler,
     config::Config,
@@ -11,6 +10,7 @@ use crate::{
 };
 use anyhow::{Context as _, Result};
 use clash_verge_logging::Type;
+use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
 use futures::{
     FutureExt as _,
     future::{Map, Shared},

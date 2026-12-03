@@ -1,0 +1,5 @@
+# Clippy loads a single configuration file, so repeat the workspace defaults.
+avoid-breaking-exported-api = true
+allow-unwrap-in-tests = true
+cognitive-complexity-threshold = 25
+excessive-nesting-threshold = 5

@@ -235,7 +235,7 @@ impl CoreManager {
             anyhow::bail!("core startup blocked after mixed proxy port fallback failure: {reason}");
         }
 
-        use crate::utils::retry::{RetryError, RetryPolicy, retry};
+        use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
         retry(
             RetryPolicy::fixed(
                 std::num::NonZeroUsize::MIN.saturating_add(MAX_PORT_FALLBACK_RETRIES),

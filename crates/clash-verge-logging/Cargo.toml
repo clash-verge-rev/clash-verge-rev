@@ -6,7 +6,7 @@ edition = "2024"
 [dependencies]
 log = { workspace = true }
 parking_lot = { workspace = true }
-anyhow = { workspace = true }
+thiserror = { workspace = true }
 flexi_logger = { workspace = true }
 tracing-estuary = { workspace = true }
 
