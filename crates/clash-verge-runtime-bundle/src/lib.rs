@@ -299,13 +299,15 @@ fn plan_provider(
             };
             let destination = destination_below_root(config_root, &source)?;
             let reserved = TriStr::from(destination.as_str());
-            if destinations.insert(reserved.clone())
-                && let Some(assets) = assets
-            {
-                assets.push(RuntimeAsset {
-                    source: source.to_string_lossy().into_owned(),
-                    destination: reserved,
-                });
+            if destinations.insert(reserved.clone()) {
+                if let Some(assets) = assets {
+                    assets.push(RuntimeAsset {
+                        source: source.to_string_lossy().into_owned(),
+                        destination: reserved,
+                    });
+                }
+            } else if remote_providers.iter().any(|provider| provider.destination == reserved) {
+                return Err(RuntimeBundleError::DuplicateDestination(destination));
             }
             destination
         }
@@ -443,7 +445,7 @@ fn destination_below_root(config_root: &Path, path: &Path) -> Result<String> {
 }
 
 fn normalized_destination(relative: &Path) -> Result<String> {
-    let mut destination = PathBuf::new();
+    let mut destination = PathBuf::with_capacity(relative.as_os_str().len());
     for component in relative.components() {
         match component {
             Component::Normal(component) => destination.push(component),
@@ -454,12 +456,40 @@ fn normalized_destination(relative: &Path) -> Result<String> {
     if destination.as_os_str().is_empty() {
         return Err(RuntimeBundleError::EmptyDestination);
     }
-    Ok(destination.to_string_lossy().replace('\\', "/"))
+    let destination = destination
+        .into_os_string()
+        .into_string()
+        .unwrap_or_else(|path| path.to_string_lossy().into_owned());
+    if destination.contains('\\') {
+        Ok(destination.replace('\\', "/"))
+    } else {
+        Ok(destination)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{collect_runtime_bundle, remote_providers_of, resolve_provider_path_conflicts};
+
+    #[test]
+    fn local_and_remote_providers_cannot_claim_the_same_file() -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!("clash-verge-mixed-providers-{}", std::process::id()));
+        std::fs::create_dir_all(&root)?;
+        std::fs::write(root.join("shared.yaml"), "payload: []")?;
+        let local = "type: file, path: ./shared.yaml";
+        let remote = "type: http, url: 'https://example.com/provider', path: shared.yaml";
+        for (proxy, rule) in [(local, remote), (remote, local)] {
+            let config = serde_yaml_ng::from_str(&format!(
+                "proxy-providers: {{a: {{{proxy}}}}}\nrule-providers: {{b: {{{rule}}}}}"
+            ))?;
+            assert!(matches!(
+                remote_providers_of(&config, &root),
+                Err(super::RuntimeBundleError::DuplicateDestination(path)) if path == "shared.yaml"
+            ));
+        }
+        std::fs::remove_dir_all(root)?;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn conflicting_sources_get_separate_paths_in_config_bundle_and_readback()

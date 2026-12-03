@@ -43,9 +43,12 @@ pub fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
         Vec::new()
     };
 
-    let mut updated_items = prepend;
-    if let Some(Value::Sequence(existing_items)) = config.remove(field) {
-        updated_items.extend(existing_items.into_iter().filter(|item| {
+    let mut updated_items = match config.remove(field) {
+        Some(Value::Sequence(items)) => items,
+        _ => Sequence::new(),
+    };
+    if !delete.is_empty() {
+        updated_items.retain(|item| {
             let name = match item {
                 Value::String(name) => Some(name),
                 Value::Mapping(mapping) => match mapping.get("name") {
@@ -55,8 +58,9 @@ pub fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
                 _ => None,
             };
             name.is_none_or(|name| !delete.contains(name))
-        }));
+        });
     }
+    updated_items.splice(..0, prepend);
     updated_items.extend(append);
     config.insert(Value::String(field.into()), Value::Sequence(updated_items));
 
@@ -68,31 +72,23 @@ pub fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
         return config;
     };
 
-    let Value::Sequence(proxy_groups) = proxy_groups_value else {
+    let Value::Sequence(mut proxy_groups) = proxy_groups_value else {
         config.insert(Value::String("proxy-groups".into()), proxy_groups_value);
         return config;
     };
 
-    let mut updated_groups = Sequence::new();
     let mut appended_to_selector = false;
-    for group in proxy_groups {
-        let Value::Mapping(mut group_map) = group else {
-            updated_groups.push(group);
+    for group in &mut proxy_groups {
+        let Value::Mapping(group_map) = group else {
             continue;
         };
         let mut group_proxies = match group_map.remove("proxies") {
-            Some(Value::Sequence(proxies)) => Some(
-                proxies
-                    .into_iter()
-                    .filter(|p| {
-                        if let Value::String(name) = p {
-                            !delete.contains(name)
-                        } else {
-                            true
-                        }
-                    })
-                    .collect::<Sequence>(),
-            ),
+            Some(Value::Sequence(mut proxies)) => {
+                if !delete.is_empty() {
+                    proxies.retain(|member| !matches!(member, Value::String(name) if delete.contains(name)));
+                }
+                Some(proxies)
+            }
             Some(value) => {
                 group_map.insert(Value::String("proxies".into()), value);
                 None
@@ -100,7 +96,7 @@ pub fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
             None => None,
         };
 
-        if !appended_to_selector && !added_proxy_names.is_empty() && is_selector_group(&group_map) {
+        if !appended_to_selector && !added_proxy_names.is_empty() && is_selector_group(group_map) {
             let base_group_proxies = group_proxies.unwrap_or_else(Sequence::new);
             let mut merged_proxies = Sequence::new();
             let mut seen_proxy_names = HashSet::new();
@@ -125,9 +121,8 @@ pub fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
         if let Some(group_proxies) = group_proxies {
             group_map.insert(Value::String("proxies".into()), Value::Sequence(group_proxies));
         }
-        updated_groups.push(Value::Mapping(group_map));
     }
-    config.insert(Value::String("proxy-groups".into()), Value::Sequence(updated_groups));
+    config.insert(Value::String("proxy-groups".into()), Value::Sequence(proxy_groups));
 
     config
 }

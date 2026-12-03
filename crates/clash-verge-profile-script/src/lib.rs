@@ -7,6 +7,7 @@ use tristr::alias::String;
 
 const MAX_OUTPUTS: usize = 1000;
 const MAX_OUTPUT_SIZE: usize = 1024 * 1024; // 1MB
+const MAX_PROFILE_NAME_BYTES: usize = 1024;
 const MAX_JSON_SIZE: usize = 10 * 1024 * 1024; // 10MB
 const MAX_LOOP_ITERATIONS: u64 = 10_000_000;
 const SCRIPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -22,16 +23,19 @@ pub enum MainDeclaration {
     Missing,
 }
 
-/// Preserves the editor's evaluation and main-declaration check.
+/// Evaluates the source and checks that the entry point is callable.
 pub fn validate(source: &str) -> Result<MainDeclaration, std::string::String> {
     let mut context = Context::default();
     let _ = context.eval(Source::from_bytes(
-        "var console = Object.freeze({log(...data){},info(...data){},error(...data){},debug(...data){}});",
+        "var console = Object.freeze({log(...data){},info(...data){},error(...data){},debug(...data){},warn(...data){},table(...data){}});",
     ));
     context
         .eval(Source::from_bytes(source))
         .map_err(|err| err.to_string())?;
-    let has_main = source.contains("function main") || source.contains("const main") || source.contains("let main");
+    let has_main = context
+        .eval(Source::from_bytes("typeof main === 'function'"))
+        .map_err(|err| err.to_string())?
+        .to_boolean();
     Ok(if has_main {
         MainDeclaration::Present
     } else {
@@ -128,10 +132,9 @@ fn eval_script(script: &str, config_json: &serde_json::Value, name: &String) -> 
         return bail(format!("failed to bind config for script: {err}"));
     }
 
-    let escaped_profile_name = escape_js_string_for_single_quote(name);
-    if escaped_profile_name.len() > 1024 {
+    let Some(escaped_profile_name) = escape_profile_name(name) else {
         return bail("Name parameter too long".to_owned());
-    }
+    };
 
     let code = format!(
         r"try{{
@@ -211,26 +214,55 @@ fn json_approx_size(value: &serde_json::Value) -> usize {
             .map(|(key, value)| key.len() + 4 + json_approx_size(value))
             .sum(),
         serde_json::Value::Array(items) => items.iter().map(json_approx_size).sum(),
-        serde_json::Value::Number(n) => n.to_string().len(),
+        serde_json::Value::Number(n) => {
+            if let Some(n) = n.as_u64() {
+                n.checked_ilog10().unwrap_or(0) as usize + 1
+            } else if let Some(n) = n.as_i64() {
+                n.unsigned_abs().checked_ilog10().unwrap_or(0) as usize + 2
+            } else {
+                n.to_string().len()
+            }
+        }
         serde_json::Value::Bool(_) | serde_json::Value::Null => 4,
     }
 }
 
-fn escape_js_string_for_single_quote(s: &str) -> String {
-    if s.len() > 10240 {
-        return s[..10240].replace('\\', "\\\\").replace('\'', "\\'").into();
+fn escape_profile_name(name: &str) -> Option<String> {
+    if name.len() > MAX_PROFILE_NAME_BYTES {
+        return None;
     }
-
-    s.replace('\\', "\\\\")
+    let escaped = name
+        .replace('\\', "\\\\")
         .replace('\'', "\\'")
         .replace('\n', "\\n")
-        .replace('\r', "\\r")
-        .into()
+        .replace('\r', "\\r");
+    (escaped.len() <= MAX_PROFILE_NAME_BYTES).then(|| escaped.into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::{MainDeclaration, eval_script, validate};
+
+    #[test]
+    fn profile_name_limit_counts_escaped_bytes() {
+        assert!(super::escape_profile_name(&"订阅".repeat(171)).is_none());
+        assert!(super::escape_profile_name(&"'".repeat(512)).is_some());
+        assert!(super::escape_profile_name(&"'".repeat(513)).is_none());
+    }
+
+    #[test]
+    fn numeric_size_matches_the_rendered_number() {
+        for number in [
+            0.into(),
+            10.into(),
+            (-10).into(),
+            i64::MIN.into(),
+            u64::MAX.into(),
+            serde_json::json!(1.25),
+        ] {
+            assert_eq!(super::json_approx_size(&number), number.to_string().len());
+        }
+    }
 
     #[test]
     fn console_entries_survive_a_script_error() {
@@ -241,6 +273,24 @@ mod tests {
         );
         assert!(result.is_err());
         assert_eq!(logs, [("log".into(), "1".into()), ("warn".into(), "2".into())]);
+    }
+
+    #[test]
+    fn validation_checks_the_evaluated_main_binding() {
+        assert_eq!(
+            validate("const  main = config => config;"),
+            Ok(MainDeclaration::Present)
+        );
+        assert_eq!(validate("// function main goes here"), Ok(MainDeclaration::Missing));
+        assert_eq!(validate("const main = 42;"), Ok(MainDeclaration::Missing));
+    }
+
+    #[test]
+    fn validation_supports_console_methods_at_top_level() {
+        assert_eq!(
+            validate("console.warn('setup'); console.table([1]); function main(config) { return config; }"),
+            Ok(MainDeclaration::Present)
+        );
     }
 
     #[test]

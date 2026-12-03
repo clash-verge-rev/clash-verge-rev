@@ -209,8 +209,8 @@ struct MemberResolver<'a> {
 
 impl<'a> MemberResolver<'a> {
     /// Same-name records in the order Mihomo lists them in `group`: `use` order, after `exclude-type`.
-    fn scoped_candidates(&self, group: &str, name: &str) -> Vec<&'a String> {
-        let (Some(scope), Some(candidates)) = (self.group_scopes.get(group), self.provider_candidates.get(name)) else {
+    fn scoped_candidates(&self, group: &str, candidates: &'a [(String, String)]) -> Vec<&'a String> {
+        let Some(scope) = self.group_scopes.get(group) else {
             return Vec::new();
         };
         scope
@@ -230,7 +230,12 @@ impl<'a> MemberResolver<'a> {
             .collect()
     }
 
-    fn resolve(&self, name: String, scoped: Option<&String>) -> ProxyMemberRef {
+    fn resolve(
+        &self,
+        group: &str,
+        name: String,
+        seen: &mut BTreeMap<String, (usize, Vec<&'a String>)>,
+    ) -> ProxyMemberRef {
         if self.group_names.contains(&name) {
             ProxyMemberRef::Group { name }
         } else if let Some(record_id) = self.core_node_ids.get(&name) {
@@ -245,16 +250,30 @@ impl<'a> MemberResolver<'a> {
             }
         } else {
             let candidates = self.provider_candidates.get(&name).map_or(&[][..], Vec::as_slice);
-            match (scoped, candidates) {
-                (Some(record_id), _) | (None, [(_, record_id)]) => ProxyMemberRef::Node {
+            let record_id = match candidates {
+                [(_, record_id)] => Some(record_id),
+                [] => {
+                    return ProxyMemberRef::Unresolved {
+                        name,
+                        reason: ProxyMemberUnresolvedReason::Missing,
+                    };
+                }
+                _ => {
+                    // The n-th occurrence in Mihomo's member list selects the n-th scoped candidate.
+                    let (occurrence, scoped) = seen
+                        .entry(name.clone())
+                        .or_insert_with(|| (0, self.scoped_candidates(group, candidates)));
+                    let record_id = scoped.get(*occurrence).or_else(|| scoped.first()).copied();
+                    *occurrence += 1;
+                    record_id
+                }
+            };
+            match record_id {
+                Some(record_id) => ProxyMemberRef::Node {
                     name,
                     record_id: record_id.clone(),
                 },
-                (None, []) => ProxyMemberRef::Unresolved {
-                    name,
-                    reason: ProxyMemberUnresolvedReason::Missing,
-                },
-                (None, _) => ProxyMemberRef::Unresolved {
+                None => ProxyMemberRef::Unresolved {
                     name,
                     reason: ProxyMemberUnresolvedReason::Ambiguous,
                 },
@@ -414,19 +433,11 @@ fn build_group(name: String, proxy: ProxySnapshot, resolver: &MemberResolver<'_>
         proxy_type,
         ..
     } = proxy;
-    // The n-th occurrence of a name in `all` is the n-th scoped candidate.
-    let mut seen = BTreeMap::<String, (usize, Vec<&String>)>::new();
+    let mut seen = BTreeMap::new();
     let members = all
         .unwrap_or_default()
         .into_iter()
-        .map(|member| {
-            let (occurrence, scoped) = seen
-                .entry(member.clone())
-                .or_insert_with(|| (0, resolver.scoped_candidates(&name, &member)));
-            let picked = scoped.get(*occurrence).or_else(|| scoped.first()).copied();
-            *occurrence += 1;
-            resolver.resolve(member, picked)
-        })
+        .map(|member| resolver.resolve(&name, member, &mut seen))
         .collect();
 
     ProxyGroupView {

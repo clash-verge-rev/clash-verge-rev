@@ -41,7 +41,7 @@ pub fn use_sort(mut config: Mapping) -> Mapping {
     let mut sorted = Mapping::new();
     HANDLE_FIELDS.into_iter().for_each(|key| {
         let key = Value::from(key);
-        if let Some(value) = config.remove(&key) {
+        if let Some(value) = config.shift_remove(&key) {
             sorted.insert(key, value);
         }
     });
