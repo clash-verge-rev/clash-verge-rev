@@ -160,10 +160,12 @@ pub async fn delete_webdav_backup(filename: String) -> Result<()> {
     })
 }
 
-async fn restore_input_path(staged: &Path, home: &Path, name: &str, retry: bool) -> Result<PathBuf> {
+async fn restore_input_path(staged: &Path, name: &str, fallback: Option<&Path>) -> Result<PathBuf> {
     let path = staged.join(name);
-    if !retry && !fs::try_exists(&path).await? {
-        return Ok(home.join(name));
+    if let Some(dir) = fallback
+        && !fs::try_exists(&path).await?
+    {
+        return Ok(dir.join(name));
     }
     Ok(path)
 }
@@ -182,10 +184,21 @@ async fn validate_restore(
     .await
     .map_err(|join| anyhow!("backup staging task failed: {join}"))??;
     let validated: Result<()> = async {
-        let verge = restore_input_path(staged.path(), home_dir, VERGE_CONFIG, retry).await?;
-        let profiles_path = restore_input_path(staged.path(), home_dir, PROFILE_YAML, retry).await?;
+        let fallback = (!retry).then_some(home_dir);
+        let verge = restore_input_path(staged.path(), VERGE_CONFIG, fallback).await?;
+        let profiles_path = restore_input_path(staged.path(), PROFILE_YAML, fallback).await?;
         help::read_yaml::<IVerge>(&verge).await?;
         let profiles: IProfiles = help::read_yaml(&profiles_path).await?;
+        // A previous partial restore may have left an omitted runtime setting unreadable.
+        let existing_settings = retry.then_some(home_dir);
+        let clash = restore_input_path(staged.path(), crate::utils::dirs::CLASH_CONFIG, existing_settings).await?;
+        if fs::try_exists(&clash).await? {
+            help::read_mapping(&clash).await?;
+        }
+        let dns = restore_input_path(staged.path(), crate::constants::files::DNS_CONFIG, existing_settings).await?;
+        if fs::try_exists(&dns).await? {
+            help::read_yaml::<serde_yaml_ng::Mapping>(&dns).await?;
+        }
         let staged_bodies = staged.path().join(PROFILES_DIR);
         let live_bodies = home_dir.join(PROFILES_DIR);
         for file in profiles.items.iter().flatten().filter_map(|item| item.file.as_deref()) {
@@ -195,7 +208,7 @@ async fn validate_restore(
                 file
             };
             validate_profile_file(file)?;
-            let body = restore_input_path(&staged_bodies, &live_bodies, file, retry).await?;
+            let body = restore_input_path(&staged_bodies, file, (!retry).then_some(live_bodies.as_path())).await?;
             if body.parent() == Some(&live_bodies) {
                 anyhow::ensure!(
                     fs::symlink_metadata(&live_bodies).await?.is_dir(),
@@ -245,11 +258,10 @@ async fn restore_files(archive: BackupArchive<File>, retry: bool) -> Result<(IPr
 
 /// Backup creation strips the WebDAV credentials, so the live ones are kept.
 async fn restore_backup_archive(file: File) -> Result<()> {
-    let archive = AsyncHandler::spawn_blocking(move || -> Result<_> {
-        Ok(BackupArchive::open(file, RECOVERY_ENTRY_NAMES)?)
-    })
-    .await
-    .map_err(|join| anyhow!("backup preflight task failed: {join}"))??;
+    let archive =
+        AsyncHandler::spawn_blocking(move || -> Result<_> { Ok(BackupArchive::open(file, RECOVERY_ENTRY_NAMES)?) })
+            .await
+            .map_err(|join| anyhow!("backup preflight task failed: {join}"))??;
     let (webdav_url, webdav_username, webdav_password) = {
         let verge = Config::verge().await;
         let verge = verge.latest_arc();
@@ -502,6 +514,30 @@ mod tests {
         let staging = tempfile::tempdir()?;
         BackupArchive::open(snapshot, RECOVERY_ENTRY_NAMES)?.extract_to(staging.path())?;
         assert_eq!(std::fs::read(staging.path().join(PROFILE_YAML))?, b"items: []");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn rejects_malformed_runtime_settings_in_staging() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        fs::write(home.path().join(PROFILE_YAML), b"items: []").await?;
+        fs::write(home.path().join(VERGE_CONFIG), b"{}").await?;
+        for name in [crate::utils::dirs::CLASH_CONFIG, crate::constants::files::DNS_CONFIG] {
+            fs::write(home.path().join(name), b"key: original").await?;
+            let mut writer = BackupWriter::new(tempfile::tempfile()?)?;
+            writer.start_file(name)?.write_all(b"[invalid")?;
+            let archive = BackupArchive::open(writer.finish()?, RECOVERY_ENTRY_NAMES)?;
+            assert!(validate_restore(archive, home.path(), false).await.is_err(), "{name}");
+            assert_eq!(fs::read(home.path().join(name)).await?, b"key: original");
+
+            fs::write(home.path().join(name), b"[invalid").await?;
+            let mut writer = BackupWriter::new(tempfile::tempfile()?)?;
+            writer.start_file(VERGE_CONFIG)?.write_all(b"{}")?;
+            writer.start_file(PROFILE_YAML)?.write_all(b"items: []")?;
+            let archive = BackupArchive::open(writer.finish()?, RECOVERY_ENTRY_NAMES)?;
+            assert!(validate_restore(archive, home.path(), true).await.is_err(), "{name}");
+            fs::remove_file(home.path().join(name)).await?;
+        }
         Ok(())
     }
 
