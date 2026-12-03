@@ -433,7 +433,11 @@ fn read_decision(path: &Path) -> Result<Decision> {
 }
 
 fn validate_filename(file: &str) -> Result<()> {
-    if file.is_empty() || matches!(file, "." | "..") || file.contains(['/', '\\', ':', '\0']) {
+    if file.is_empty()
+        || matches!(file, "." | "..")
+        || file.contains(['/', '\\', '\0'])
+        || (cfg!(windows) && file.contains(':'))
+    {
         return Err(StoreError::InvalidFilename);
     }
     #[cfg(windows)]

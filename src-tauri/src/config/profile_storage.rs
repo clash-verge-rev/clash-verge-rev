@@ -159,7 +159,8 @@ async fn commit_recoverable_refresh(
         })?;
         let item = candidate.get_item(&uid)?;
         if let Some(file) = item.file.as_deref()
-            && !file.contains(['/', '\\', ':', '\0'])
+            && !file.contains(['/', '\\', '\0'])
+            && (!cfg!(windows) || !file.contains(':'))
             && !matches!(file, "" | "." | "..")
         {
             let path = root.join("profiles").join(file);
