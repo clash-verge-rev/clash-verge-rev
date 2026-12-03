@@ -296,19 +296,16 @@ impl Tray {
 
         let (_is_custom_icon, icon_bytes) = TrayState::get_tray_icon(verge).await;
 
-        let template = {
-            #[cfg(target_os = "macos")]
-            {
-                verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome")
-            }
-            #[cfg(not(target_os = "macos"))]
-            {
-                false
-            }
-        };
         let icon = Some(tauri::image::Image::from_bytes(&icon_bytes)?);
-
-        logging_error!(Type::Tray, tray.set_icon_with_as_template(icon, template));
+        #[cfg(target_os = "macos")]
+        let result = if verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome") {
+            tray.set_icon_templated(icon)
+        } else {
+            tray.set_icon(icon)
+        };
+        #[cfg(not(target_os = "macos"))]
+        let result = tray.set_icon(icon);
+        logging_error!(Type::Tray, result);
 
         Ok(())
     }
@@ -404,26 +401,21 @@ impl Tray {
         let icon_bytes = TrayState::get_tray_icon(&verge).await.1;
         let icon = tauri::image::Image::from_bytes(&icon_bytes)?;
 
-        #[cfg(target_os = "linux")]
-        let builder = TrayIconBuilder::with_id(TRAY_ID).icon(icon).icon_as_template(false);
+        let builder = TrayIconBuilder::with_id(TRAY_ID);
+        #[cfg(target_os = "macos")]
+        let builder = if verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome") {
+            builder.icon_templated(icon)
+        } else {
+            builder.icon(icon)
+        };
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.icon(icon);
 
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         let show_menu_on_left_click = verge.tray_event.as_ref().is_some_and(|v| v == "tray_menu");
 
-        #[cfg(not(target_os = "linux"))]
-        let mut builder = TrayIconBuilder::with_id(TRAY_ID).icon(icon).icon_as_template(false);
-        #[cfg(target_os = "macos")]
-        {
-            let is_monochrome = verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome");
-            builder = builder.icon_as_template(is_monochrome);
-        }
-
         #[cfg(any(target_os = "macos", target_os = "windows"))]
-        {
-            if !show_menu_on_left_click {
-                builder = builder.show_menu_on_left_click(false);
-            }
-        }
+        let builder = builder.show_menu_on_left_click(show_menu_on_left_click);
 
         let tray = builder.build(app_handle)?;
         tray.on_tray_icon_event(on_tray_icon_event);
@@ -870,9 +862,14 @@ fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
         return;
     }
 
+    const CLICK_STATE: MouseButtonState = if cfg!(target_os = "linux") {
+        MouseButtonState::Up
+    } else {
+        MouseButtonState::Down
+    };
     if let TrayIconEvent::Click {
         button: MouseButton::Left,
-        button_state: MouseButtonState::Down,
+        button_state: CLICK_STATE,
         ..
     } = tray_event
     {
@@ -882,9 +879,13 @@ fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
         }
 
         AsyncHandler::spawn(|| async move {
-            let verge = Config::verge().await.data_arc();
-            let verge_tray_event = verge.tray_event.clone().unwrap_or_else(|| "main_window".into());
-            let verge_tray_action = TrayAction::from(verge_tray_event.as_str());
+            let configured_event = if cfg!(target_os = "linux") {
+                None
+            } else {
+                Config::verge().await.data_arc().tray_event.clone()
+            };
+            let verge_tray_event = configured_event.as_deref().unwrap_or("main_window");
+            let verge_tray_action = TrayAction::from(verge_tray_event);
             logging!(debug, Type::Tray, "tray event: {verge_tray_action:?}");
             match verge_tray_action {
                 TrayAction::SystemProxy => {

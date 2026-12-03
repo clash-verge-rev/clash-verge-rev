@@ -4,7 +4,7 @@ use crate::feat;
 use crate::utils::dirs;
 use crate::{
     cmd::StringifyErr as _,
-    config::{ClashInfo, Config, mihomo_yaml, profiles::profiles_save_file_safe},
+    config::{ClashInfo, Config, mihomo_yaml, profiles::save_committed_profiles},
     constants,
     core::{
         CoreManager, handle,
@@ -59,7 +59,7 @@ pub async fn change_clash_core(clash_core: std::string::String) -> CmdResult<Opt
 
     match CoreManager::global().change_core(&clash_core).await {
         Ok(_) => {
-            logging_error!(Type::Core, profiles_save_file_safe().await);
+            logging_error!(Type::Core, save_committed_profiles().await);
 
             match CoreManager::global().restart_core().await {
                 Ok(_) => {
@@ -88,7 +88,7 @@ pub async fn change_clash_core(clash_core: std::string::String) -> CmdResult<Opt
 #[tauri::command]
 #[specta::specta]
 pub async fn restart_core() -> CmdResult {
-    logging_error!(Type::Core, profiles_save_file_safe().await);
+    logging_error!(Type::Core, save_committed_profiles().await);
     let result = CoreManager::global()
         .restart_core()
         .await

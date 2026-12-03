@@ -45,35 +45,38 @@ pub(super) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> 
 }
 
 async fn append_companion_item(item: &mut PrfItem) -> Result<String> {
-    profiles::profiles_append_item_safe(item).await?;
+    profiles::append_profile(item).await?;
     item.uid
         .clone()
         .ok_or_else(|| anyhow::anyhow!("appended companion item has no uid"))
 }
 
-async fn ensure_companion_items(
-    merge: &mut Option<String>,
-    script: &mut Option<String>,
-    rules: &mut Option<String>,
-    proxies: &mut Option<String>,
-    groups: &mut Option<String>,
-) -> Result<()> {
-    if merge.is_none() {
-        *merge = Some(append_companion_item(&mut build_merge_profile(None)).await?);
+async fn prepare_profile_options(source: Option<&PrfOption>) -> Result<PrfOption> {
+    let mut options = PrfOption {
+        update_interval: source.and_then(|options| options.update_interval),
+        merge: source.and_then(|options| options.merge.clone()),
+        script: source.and_then(|options| options.script.clone()),
+        rules: source.and_then(|options| options.rules.clone()),
+        proxies: source.and_then(|options| options.proxies.clone()),
+        groups: source.and_then(|options| options.groups.clone()),
+        ..PrfOption::default()
+    };
+    if options.merge.is_none() {
+        options.merge = Some(append_companion_item(&mut build_merge_profile(None)).await?);
     }
-    if script.is_none() {
-        *script = Some(append_companion_item(&mut build_script_profile(None)).await?);
+    if options.script.is_none() {
+        options.script = Some(append_companion_item(&mut build_script_profile(None)).await?);
     }
-    if rules.is_none() {
-        *rules = Some(append_companion_item(&mut from_rules()).await?);
+    if options.rules.is_none() {
+        options.rules = Some(append_companion_item(&mut from_rules()).await?);
     }
-    if proxies.is_none() {
-        *proxies = Some(append_companion_item(&mut from_proxies()).await?);
+    if options.proxies.is_none() {
+        options.proxies = Some(append_companion_item(&mut from_proxies()).await?);
     }
-    if groups.is_none() {
-        *groups = Some(append_companion_item(&mut from_groups()).await?);
+    if options.groups.is_none() {
+        options.groups = Some(append_companion_item(&mut from_groups()).await?);
     }
-    Ok(())
+    Ok(options)
 }
 
 async fn from_local(
@@ -84,15 +87,7 @@ async fn from_local(
 ) -> Result<PrfItem> {
     let uid = help::get_uid("L").into();
     let file = format!("{uid}.yaml").into();
-    let opt_ref = option.as_ref();
-    let update_interval = opt_ref.and_then(|o| o.update_interval);
-    let mut merge = opt_ref.and_then(|o| o.merge.clone());
-    let mut script = opt_ref.and_then(|o| o.script.clone());
-    let mut rules = opt_ref.and_then(|o| o.rules.clone());
-    let mut proxies = opt_ref.and_then(|o| o.proxies.clone());
-    let mut groups = opt_ref.and_then(|o| o.groups.clone());
-
-    ensure_companion_items(&mut merge, &mut script, &mut rules, &mut proxies, &mut groups).await?;
+    let options = prepare_profile_options(option).await?;
     Ok(PrfItem {
         uid: Some(uid),
         itype: Some("local".into()),
@@ -102,15 +97,7 @@ async fn from_local(
         url: None,
         selected: None,
         extra: None,
-        option: Some(PrfOption {
-            update_interval,
-            merge,
-            script,
-            rules,
-            proxies,
-            groups,
-            ..PrfOption::default()
-        }),
+        option: Some(options),
         home: None,
         updated: Some(chrono::Local::now().timestamp() as usize),
         file_data: Some(file_data.unwrap_or_else(|| tmpl::ITEM_LOCAL.into())),
@@ -140,7 +127,7 @@ pub(crate) async fn build_remote_profile(
     desc: Option<&String>,
     option: Option<&PrfOption>,
 ) -> Result<PrfItem> {
-    let mut downloaded = download_subscription(url, option).await?;
+    let mut downloaded = download_subscription(url, option, subscription_proxy(option)).await?;
     let uid: String = help::get_uid("R").into();
     let file = format!("{uid}.yaml").into();
     let name = name
@@ -172,31 +159,28 @@ pub(crate) async fn build_remote_profile(
     })
 }
 
-pub(crate) async fn download_subscription(url: &str, option: Option<&PrfOption>) -> Result<DownloadedSubscription> {
-    let with_proxy = option.is_some_and(|o| o.with_proxy.unwrap_or(false));
-    let self_proxy = option.is_some_and(|o| o.self_proxy.unwrap_or(false));
-    let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
-    let user_agent = option.and_then(|o| o.user_agent.clone());
-    let timeout = option.and_then(|o| o.timeout_seconds).unwrap_or(20);
-
-    let proxy_type = if self_proxy {
+pub(crate) fn subscription_proxy(options: Option<&PrfOption>) -> ProxyType {
+    if options.and_then(|options| options.self_proxy) == Some(true) {
         ProxyType::Localhost
-    } else if with_proxy {
+    } else if options.and_then(|options| options.with_proxy) == Some(true) {
         ProxyType::System
     } else {
         ProxyType::None
-    };
+    }
+}
 
+pub(crate) async fn download_subscription(
+    url: &str,
+    option: Option<&PrfOption>,
+    proxy: ProxyType,
+) -> Result<DownloadedSubscription> {
+    let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
+    let user_agent = option.and_then(|o| o.user_agent.clone());
+    let timeout = option.and_then(|o| o.timeout_seconds).unwrap_or(20);
     let url = fix_dirty_url(url)?;
 
     let resp = match NetworkManager::new()
-        .get(
-            url.as_str(),
-            proxy_type,
-            Some(timeout),
-            user_agent,
-            accept_invalid_certs,
-        )
+        .get(url.as_str(), proxy, Some(timeout), user_agent, accept_invalid_certs)
         .await
     {
         Ok(r) => r,
@@ -232,31 +216,14 @@ pub(crate) async fn prepare_remote_refresh(
     downloaded: DownloadedSubscription,
     option: Option<&PrfOption>,
 ) -> Result<RemoteProfileRefresh> {
-    let mut resolved = PrfOption {
-        update_interval: option
-            .and_then(|o| o.update_interval)
-            .or(downloaded.update_interval_minutes),
-        merge: option.and_then(|o| o.merge.clone()),
-        script: option.and_then(|o| o.script.clone()),
-        rules: option.and_then(|o| o.rules.clone()),
-        proxies: option.and_then(|o| o.proxies.clone()),
-        groups: option.and_then(|o| o.groups.clone()),
-        allow_auto_update: Some(allow_auto_update_enabled(option)),
-        ..PrfOption::default()
-    };
-    ensure_companion_items(
-        &mut resolved.merge,
-        &mut resolved.script,
-        &mut resolved.rules,
-        &mut resolved.proxies,
-        &mut resolved.groups,
-    )
-    .await?;
+    let mut options = prepare_profile_options(option).await?;
+    options.update_interval = options.update_interval.or(downloaded.update_interval_minutes);
+    options.allow_auto_update = Some(option.and_then(|options| options.allow_auto_update).unwrap_or(true));
     Ok(RemoteProfileRefresh {
         extra: downloaded.extra,
         home: downloaded.home,
         updated: chrono::Local::now().timestamp() as usize,
-        option: resolved,
+        option: options,
         body: downloaded.body,
     })
 }
@@ -329,10 +296,6 @@ pub(crate) async fn read_profile_item_file(file: Option<&str>) -> Result<String>
         .await
         .with_context(|| format!("failed to read the file \"{}\"", path.display()))?;
     Ok(content.into())
-}
-
-fn allow_auto_update_enabled(option: Option<&PrfOption>) -> bool {
-    option.and_then(|o| o.allow_auto_update).unwrap_or(true)
 }
 
 /// Fix URLs where query parameters are incorrectly appended to the path segment
@@ -416,7 +379,7 @@ mod tests {
             update_interval: None,
             ..option
         };
-        let downloaded = download_subscription(&url, Some(&refresh_option)).await?;
+        let downloaded = download_subscription(&url, Some(&refresh_option), ProxyType::None).await?;
         let refresh = prepare_remote_refresh(downloaded, Some(&refresh_option)).await?;
         server.await??;
         assert_eq!(item.itype.as_deref(), Some("remote"));

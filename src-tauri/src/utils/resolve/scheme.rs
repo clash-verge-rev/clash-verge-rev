@@ -51,14 +51,14 @@ async fn import_subscription(url: &str, name: Option<&String>) {
     };
 
     let uid = item.uid.clone().unwrap_or_default();
-    if let Err(e) = profiles::profiles_append_item_safe(&mut item).await {
+    if let Err(e) = profiles::append_profile(&mut item).await {
         logging!(error, Type::Config, "failed to import subscription url: {:?}", e);
         Config::profiles().await.discard();
         handle::Handle::notice(NoticeStatus::ImportSubUrlError, e.to_string());
         return;
     }
 
-    if let Err(e) = profiles::profiles_save_file_safe().await {
+    if let Err(e) = profiles::save_committed_profiles().await {
         logging!(error, Type::Config, "failed to save imported subscription: {e:#}");
         handle::Handle::notice(NoticeStatus::ImportSubUrlError, e.to_string());
         return;

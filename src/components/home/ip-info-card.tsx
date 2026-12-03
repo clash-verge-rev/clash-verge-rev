@@ -14,20 +14,18 @@ import {
   Typography,
 } from '@mui/material'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { useEffect } from 'foxact/use-abortable-effect'
-import { useIntersection } from 'foxact/use-intersection'
-import { useLocalStorage } from 'foxact/use-local-storage'
-import type { XOR } from 'foxts/ts-xor'
 import {
   forwardRef,
   memo,
   useCallback,
+  useEffect,
   useEffectEvent,
   useMemo,
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { useLocalStorage } from '@/hooks/use-local-storage'
 import { getIpInfo } from '@/services/api'
 import { useQuery } from '@/services/query-client'
 import getSystem from '@/utils/get-system'
@@ -72,15 +70,14 @@ const getCountryFlag = (countryCode: string | undefined) => {
   return String.fromCodePoint(...codePoints)
 }
 
-type CountDownState = XOR<
-  {
-    type: 'countdown'
-    remainingSeconds: number
-  },
-  {
-    type: 'revalidating'
-  }
->
+type CountDownState =
+  | {
+      type: 'countdown'
+      remainingSeconds: number
+    }
+  | {
+      type: 'revalidating'
+    }
 
 const IPInfoCardContainer = forwardRef<HTMLElement, React.PropsWithChildren>(
   ({ children }, ref) => {
@@ -114,10 +111,19 @@ export const IpInfoCard = () => {
   )
   const appWindow = useMemo(() => getCurrentWebviewWindow(), [])
 
+  const [hasIntersected, setHasIntersected] = useState(false)
   // Once intersected, the card stays eligible for refresh until unmount.
-  const [containerRef, hasIntersected, _resetIntersected] = useIntersection({
-    rootMargin: '0px',
-  })
+  const containerRef = useCallback((element: HTMLElement | null) => {
+    if (!element) return
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting || e.intersectionRatio > 0)) {
+        setHasIntersected(true)
+        observer.disconnect()
+      }
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
 
   const [countdown, setCountdown] = useState<CountDownState>({
     type: 'countdown',
