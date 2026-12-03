@@ -214,7 +214,15 @@ fn json_approx_size(value: &serde_json::Value) -> usize {
             .map(|(key, value)| key.len() + 4 + json_approx_size(value))
             .sum(),
         serde_json::Value::Array(items) => items.iter().map(json_approx_size).sum(),
-        serde_json::Value::Number(n) => n.to_string().len(),
+        serde_json::Value::Number(n) => {
+            if let Some(n) = n.as_u64() {
+                n.checked_ilog10().unwrap_or(0) as usize + 1
+            } else if let Some(n) = n.as_i64() {
+                n.unsigned_abs().checked_ilog10().unwrap_or(0) as usize + 2
+            } else {
+                n.to_string().len()
+            }
+        }
         serde_json::Value::Bool(_) | serde_json::Value::Null => 4,
     }
 }
@@ -234,6 +242,20 @@ fn escape_js_string_for_single_quote(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{MainDeclaration, eval_script, validate};
+
+    #[test]
+    fn numeric_size_matches_the_rendered_number() {
+        for number in [
+            0.into(),
+            10.into(),
+            (-10).into(),
+            i64::MIN.into(),
+            u64::MAX.into(),
+            serde_json::json!(1.25),
+        ] {
+            assert_eq!(super::json_approx_size(&number), number.to_string().len());
+        }
+    }
 
     #[test]
     fn console_entries_survive_a_script_error() {
