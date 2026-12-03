@@ -2,11 +2,8 @@ mod error;
 
 pub use error::ArchiveError;
 
-use std::{
-    io::{self, Read, Seek, Write},
-    path::{Component, Path},
-};
-use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
+use std::io::{Seek, Write};
+use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 pub struct BackupWriter<W: Write + Seek> {
     zip: ZipWriter<W>,
@@ -35,55 +32,20 @@ impl<W: Write + Seek> BackupWriter<W> {
     }
 }
 
-pub struct ValidatedBackup<R: Read + Seek> {
-    zip: ZipArchive<R>,
-}
-
-impl<R: Read + Seek> ValidatedBackup<R> {
-    pub fn open(source: R, reserved_names: &[&str]) -> Result<Self, ArchiveError> {
-        let mut zip = ZipArchive::new(source)?;
-        for index in 0..zip.len() {
-            let mut entry = zip.by_index(index)?;
-            if entry.is_symlink() {
-                return Err(ArchiveError::Symlink);
-            }
-            let path = entry.enclosed_name().ok_or(ArchiveError::InvalidPath)?;
-            for component in path.components() {
-                let Component::Normal(name) = component else {
-                    continue;
-                };
-                let name = name.to_string_lossy();
-                if reserved_names
-                    .iter()
-                    .any(|reserved| name.eq_ignore_ascii_case(reserved))
-                {
-                    return Err(ArchiveError::ReservedEntry);
-                }
-            }
-            io::copy(&mut entry, &mut io::sink())?;
-        }
-        Ok(Self { zip })
-    }
-
-    pub fn extract_to(mut self, destination: &Path) -> Result<(), ArchiveError> {
-        self.zip.extract(destination)?;
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Cursor;
+    use std::io::{Cursor, Read as _};
+    use zip::ZipArchive;
 
     #[test]
-    fn writes_and_validates_the_backup_layout() -> Result<(), ArchiveError> {
+    fn writes_the_backup_layout() -> Result<(), ArchiveError> {
         let mut writer = BackupWriter::new(Cursor::new(Vec::new()))?;
         writer.start_profile("example.yaml")?.write_all(b"proxies: []\n")?;
         writer.start_file("profiles.yaml")?.write_all(b"items: []\n")?;
         let source = writer.finish()?;
 
-        let mut zip = ZipArchive::new(source.clone())?;
+        let mut zip = ZipArchive::new(source)?;
         assert_eq!(zip.len(), 3);
         assert_eq!(zip.by_index(0)?.name()?, "profiles/");
         let profile_time = {
@@ -98,7 +60,6 @@ mod tests {
         let index = zip.by_index(2)?;
         assert_eq!(index.name()?, "profiles.yaml");
         assert_eq!(index.last_modified(), profile_time);
-        ValidatedBackup::open(source, &[".profile-refresh", ".profile-refresh.lock"])?;
         Ok(())
     }
 }
