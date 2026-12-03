@@ -1,6 +1,6 @@
 use super::{
     PrfItem, PrfOption, PrfSelected, patch_opt_field,
-    prfitem::{DownloadedSubscription, RemoteProfileRefresh, build_profile, prepare_remote_refresh},
+    prfitem::{DownloadedSubscription, build_profile, prepare_remote_refresh},
     profile_storage,
 };
 use crate::core::notify::{Refresh, announce};
@@ -199,24 +199,6 @@ pub(crate) fn validate_profile_file(file: &str) -> Result<()> {
     Ok(())
 }
 
-fn stage_remote_refresh(profiles: &mut IProfiles, uid: &str, refresh: &RemoteProfileRefresh) -> Result<()> {
-    let _ = profiles.get_item(uid)?;
-    if let Some(item) = profiles
-        .items
-        .iter_mut()
-        .flatten()
-        .find(|item| item.uid.as_deref() == Some(uid))
-    {
-        item.extra = refresh.extra;
-        item.updated = Some(refresh.updated);
-        item.home = refresh.home.clone();
-        item.option = PrfOption::merge(item.option.as_ref(), Some(&refresh.option));
-        item.file
-            .get_or_insert_with(|| format!("{}.yaml", help::get_uid("R")).into());
-    }
-    Ok(())
-}
-
 /// Raise intervals below `min_minutes`. `None`/`0` mean "never auto-update", left alone.
 /// Returns how many changed so the caller can skip a pointless write.
 pub(crate) fn raise_short_update_intervals(profiles: &mut IProfiles, min_minutes: u64) -> usize {
@@ -257,9 +239,9 @@ pub(crate) async fn current_mapping(profiles: &IProfiles) -> Result<Mapping> {
 // These helpers serialize asynchronous operations against committed profile data.
 use crate::config::Config;
 
-pub(crate) async fn profiles_append_item_with_filedata_safe(item: &PrfItem, file_data: Option<String>) -> Result<()> {
+pub(crate) async fn create_profile(item: &PrfItem, file_data: Option<String>) -> Result<()> {
     let item = &mut build_profile(item, file_data).await?;
-    profiles_append_item_safe(item).await
+    append_profile(item).await
 }
 
 /// Applies `edit` to the committed profiles; commits only when the edit succeeds.
@@ -277,12 +259,12 @@ where
         .await
 }
 
-pub(crate) async fn profiles_append_item_safe(item: &mut PrfItem) -> Result<()> {
+pub(crate) async fn append_profile(item: &mut PrfItem) -> Result<()> {
     let profiles = Config::profiles().await;
-    profiles_append_item_to_safe(&profiles, item).await
+    append_to_profile_index(&profiles, item).await
 }
 
-pub(super) async fn profiles_append_item_to_safe(profiles: &Draft<IProfiles>, item: &mut PrfItem) -> Result<()> {
+pub(super) async fn append_to_profile_index(profiles: &Draft<IProfiles>, item: &mut PrfItem) -> Result<()> {
     profiles
         .with_data_modify(|mut profiles| async move {
             let _guard = profile_storage::write().await?;
@@ -292,7 +274,7 @@ pub(super) async fn profiles_append_item_to_safe(profiles: &Draft<IProfiles>, it
         .await
 }
 
-pub(crate) async fn profiles_patch_item_safe(index: &str, item: &PrfItem) -> Result<()> {
+pub(crate) async fn patch_profile_item(index: &str, item: &PrfItem) -> Result<()> {
     with_profiles_edit(|mut profiles| async move {
         patch_item(&mut profiles, index, item).await?;
         Ok(profiles)
@@ -300,7 +282,7 @@ pub(crate) async fn profiles_patch_item_safe(index: &str, item: &PrfItem) -> Res
     .await
 }
 
-pub(crate) async fn profiles_reorder_safe(active_id: &str, over_id: &str) -> Result<()> {
+pub(crate) async fn reorder_profiles(active_id: &str, over_id: &str) -> Result<()> {
     with_profiles_edit(|mut profiles| async move {
         if profiles.reorder(active_id, over_id) {
             save_profiles(&profiles).await?;
@@ -310,12 +292,11 @@ pub(crate) async fn profiles_reorder_safe(active_id: &str, over_id: &str) -> Res
     .await
 }
 
-pub(crate) async fn profiles_save_file_safe() -> Result<()> {
+pub(crate) async fn save_committed_profiles() -> Result<()> {
     with_profiles_edit(|profiles| async move { save_profiles(&profiles).await.map(|_| profiles) }).await
 }
 
-fn check_refresh_source(profiles: &IProfiles, uid: &str, url: &str, file: Option<&String>) -> Result<()> {
-    let current = profiles.get_item(uid)?;
+fn check_refresh_source(current: &PrfItem, url: &str, file: Option<&String>) -> Result<()> {
     anyhow::ensure!(
         current.itype.as_deref() == Some("remote")
             && current.url.as_deref() == Some(url)
@@ -325,7 +306,7 @@ fn check_refresh_source(profiles: &IProfiles, uid: &str, url: &str, file: Option
     Ok(())
 }
 
-pub(crate) async fn apply_remote_refresh_safe(
+pub(crate) async fn save_remote_refresh(
     uid: &str,
     url: &str,
     file: Option<String>,
@@ -339,7 +320,7 @@ pub(crate) async fn apply_remote_refresh_safe(
         let _profile_write = PROFILE_WRITE_LOCK.lock().await;
         anyhow::ensure!(!handle::Handle::global().is_exiting(), "application is exiting");
         let draft = Config::profiles().await;
-        check_refresh_source(&draft.data_arc(), &uid, &url, file.as_ref())?;
+        check_refresh_source(draft.data_arc().get_item(&uid)?, &url, file.as_ref())?;
         let refresh = prepare_remote_refresh(downloaded, options.as_ref()).await?;
         let mut storage_guard = None;
         let mut persisted = false;
@@ -349,8 +330,15 @@ pub(crate) async fn apply_remote_refresh_safe(
             draft
                 .with_data_modify(|mut candidate| async move {
                     *storage_guard = Some(profile_storage::write().await?);
-                    check_refresh_source(&candidate, &uid, &url, file.as_ref())?;
-                    stage_remote_refresh(&mut candidate, &uid, &refresh)?;
+                    let profile = candidate.get_item_mut(&uid)?;
+                    check_refresh_source(profile, &url, file.as_ref())?;
+                    profile.extra = refresh.extra;
+                    profile.updated = Some(refresh.updated);
+                    profile.home = refresh.home;
+                    profile.option = PrfOption::merge(profile.option.as_ref(), Some(&refresh.option));
+                    profile
+                        .file
+                        .get_or_insert_with(|| format!("{}.yaml", help::get_uid("R")).into());
                     let candidate = profile_storage::commit_refresh(uid, candidate, refresh.body).await?;
                     *persisted = true;
                     Ok((candidate, ()))

@@ -273,7 +273,7 @@ pub(crate) async fn collect_render_inputs(profiles: &IProfiles) -> Result<Profil
 }
 
 /// Returns the enhanced profile, its original keys, script logs, and DNS override decision.
-pub(crate) async fn enhance(
+pub(crate) async fn render_runtime_config(
     inputs: ProfileRenderInputs,
 ) -> (Mapping, HashSet<String>, HashMap<String, ResultLog>, DnsOverrideState) {
     let RenderedConfig {

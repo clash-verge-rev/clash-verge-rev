@@ -2,7 +2,7 @@ use crate::core::notify::{Refresh, announce};
 use crate::{
     cmd,
     config::Config,
-    core::{CoreManager, handle, tray, validate::ValidationOutcome},
+    core::{handle, tray},
     process::AsyncHandler,
 };
 use anyhow::Result;
@@ -197,11 +197,6 @@ async fn finish_proxy_switch(stale_proxies: Vec<std::string::String>) {
             "Failed to refresh tray after switching proxy: {err:#}"
         );
     }
-}
-
-/// 增强配置
-pub async fn enhance_profiles() -> Result<ValidationOutcome> {
-    CoreManager::global().update_config_forced().await
 }
 
 #[cfg(test)]

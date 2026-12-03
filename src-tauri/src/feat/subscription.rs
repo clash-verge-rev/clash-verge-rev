@@ -1,11 +1,16 @@
 use crate::{
-    config::{Config, PrfOption, download_subscription, profile_storage, profiles::apply_remote_refresh_safe},
+    config::{
+        Config, PrfOption, download_subscription, profile_storage, profiles::save_remote_refresh, subscription_proxy,
+    },
     core::{
         CoreManager, handle,
         notify::{NoticeStatus, Refresh, announce},
         validate::ValidationOutcome,
     },
-    utils::help::{mask_err, mask_url},
+    utils::{
+        help::{mask_err, mask_url},
+        network::ProxyType,
+    },
 };
 use anyhow::{Result, bail};
 use clash_verge_logging::{Type, logging};
@@ -56,11 +61,13 @@ async fn should_update_profile(uid: &str, ignore_auto_update: bool) -> Result<Op
 async fn perform_profile_update(
     uid: &str,
     source: &RefreshSource,
-    option: Option<&PrfOption>,
+    overrides: Option<&PrfOption>,
     is_manual_trigger: bool,
 ) -> Result<()> {
     let url = source.url.as_str();
-    let merged_opt = PrfOption::merge(source.option.as_ref(), option);
+    let options = PrfOption::merge(source.option.as_ref(), overrides);
+    let download_options = options.as_ref();
+    let configured_proxy = subscription_proxy(download_options);
     let profiles = Config::profiles().await;
     let profiles_arc = profiles.latest_arc();
     let profile_name = profiles_arc
@@ -79,61 +86,51 @@ async fn perform_profile_update(
     let result = clash_verge_task::retry::try_strategies(
         Strategy::Configured,
         [Strategy::Clash, Strategy::System],
-        |strategy| {
-            let mut options = merged_opt.clone();
-            async move {
-                let (name, success, failure) = match strategy {
-                    Strategy::Configured => (
-                        "configured",
-                        "[订阅更新] 更新订阅配置成功",
-                        "[订阅更新] 直接更新失败: {}，尝试使用Clash代理更新",
-                    ),
-                    Strategy::Clash => (
-                        "clash",
-                        "[订阅更新] 使用 Clash代理 更新订阅配置成功",
-                        "[订阅更新] Clash代理更新失败: {}，尝试使用系统代理更新",
-                    ),
-                    Strategy::System => (
-                        "system",
-                        "[订阅更新] 使用 系统代理 更新订阅配置成功",
-                        "[订阅更新] 系统代理更新失败: {}，所有重试均已失败",
-                    ),
-                };
-                match strategy {
-                    Strategy::Configured => {}
-                    Strategy::Clash | Strategy::System => {
-                        let option = options.get_or_insert_with(PrfOption::default);
-                        option.self_proxy = Some(matches!(strategy, Strategy::Clash));
-                        option.with_proxy = Some(matches!(strategy, Strategy::System));
-                    }
-                }
-                tracing::Span::current().record("strategy", name);
-                let started = std::time::Instant::now();
-                let result = download_subscription(url, options.as_ref()).await;
-                let elapsed_field = match strategy {
-                    Strategy::Configured => "configured_elapsed",
-                    Strategy::Clash => "clash_elapsed",
-                    Strategy::System => "system_elapsed",
-                };
-                tracing::Span::current().record(elapsed_field, tracing::field::debug(started.elapsed()));
-                match &result {
-                    Ok(_) => logging!(info, Type::Config, "{success}"),
-                    Err(error) => logging!(
-                        warn,
-                        Type::Config,
-                        "{}",
-                        failure.replace("{}", &mask_err(&format!("{error:#}")))
-                    ),
-                }
-                result
+        |strategy| async move {
+            let (name, proxy, elapsed_field, success, failure) = match strategy {
+                Strategy::Configured => (
+                    "configured",
+                    configured_proxy,
+                    "configured_elapsed",
+                    "[订阅更新] 更新订阅配置成功",
+                    "[订阅更新] 直接更新失败: {}，尝试使用Clash代理更新",
+                ),
+                Strategy::Clash => (
+                    "clash",
+                    ProxyType::Localhost,
+                    "clash_elapsed",
+                    "[订阅更新] 使用 Clash代理 更新订阅配置成功",
+                    "[订阅更新] Clash代理更新失败: {}，尝试使用系统代理更新",
+                ),
+                Strategy::System => (
+                    "system",
+                    ProxyType::System,
+                    "system_elapsed",
+                    "[订阅更新] 使用 系统代理 更新订阅配置成功",
+                    "[订阅更新] 系统代理更新失败: {}，所有重试均已失败",
+                ),
+            };
+            tracing::Span::current().record("strategy", name);
+            let started = std::time::Instant::now();
+            let result = download_subscription(url, download_options, proxy).await;
+            tracing::Span::current().record(elapsed_field, tracing::field::debug(started.elapsed()));
+            match &result {
+                Ok(_) => logging!(info, Type::Config, "{success}"),
+                Err(error) => logging!(
+                    warn,
+                    Type::Config,
+                    "{}",
+                    failure.replace("{}", &mask_err(&format!("{error:#}")))
+                ),
             }
+            result
         },
     )
     .await;
     let last_err = match result {
         Ok((strategy, downloaded)) => {
             // A persistence error must not replay a successful download with another transport.
-            apply_remote_refresh_safe(uid, url, source.file.clone(), downloaded, merged_opt).await?;
+            save_remote_refresh(uid, url, source.file.clone(), downloaded, options).await?;
             if !matches!(strategy, Strategy::Configured) {
                 handle::Handle::notice(NoticeStatus::UpdateWithClashProxy, profile_name.as_str());
             }
@@ -154,9 +151,9 @@ async fn perform_profile_update(
 
 #[tracing::instrument(skip_all, level = "info", fields(uid = %uid, manual = is_manual_trigger))]
 pub async fn update_profile(uid: &str, option: Option<&PrfOption>, is_manual_trigger: bool) -> Result<()> {
-    let url_opt = should_update_profile(uid, is_manual_trigger).await?;
+    let subscription = should_update_profile(uid, is_manual_trigger).await?;
 
-    let profile_persisted = match url_opt {
+    let profile_persisted = match subscription {
         Some(source) => {
             perform_profile_update(uid, &source, option, is_manual_trigger).await?;
             true

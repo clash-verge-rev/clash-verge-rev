@@ -69,31 +69,66 @@ pub fn decode_subscription<'a>(
 }
 
 fn subscription_filename(url: &Url, headers: &HeaderMap) -> Option<String> {
-    if let Some(value) = headers.get("content-disposition") {
-        let disposition = format!("{value:?}");
-        let disposition = disposition.trim_matches('"');
-        if let Some(encoded) = find_field(disposition, "filename*", Some)
-            && let Ok(decoded) = percent_decode_str(encoded).decode_utf8()
-            && let Some(filename) = decoded.split("''").last()
-            && !filename.trim().is_empty()
-        {
-            return Some(filename.to_owned());
-        }
-        if let Some(filename) = find_field(disposition, "filename", Some).map(|name| name.trim_matches('"'))
-            && !filename.trim().is_empty()
-        {
-            return Some(filename.to_owned());
-        }
+    if let Some(filename) = headers.get("content-disposition").and_then(disposition_filename) {
+        return Some(filename);
     }
-
-    let url = url.as_str();
-    let path = url.split_once('?').map_or(url, |(path, _)| path);
-    let filename = path.rsplit_once('/').map_or(path, |(_, filename)| filename);
+    let filename = url.path().rsplit('/').next()?;
     let filename = percent_decode_str(filename).decode_utf8_lossy();
     if filename.trim().is_empty() {
         return None;
     }
     Some(filename.into_owned())
+}
+
+fn disposition_filename(header: &http::HeaderValue) -> Option<String> {
+    let mut quoted = false;
+    let mut escaped = false;
+    let fields = header.as_bytes().split(|&byte| {
+        if escaped {
+            escaped = false;
+        } else if quoted && byte == b'\\' {
+            escaped = true;
+        } else if byte == b'"' {
+            quoted = !quoted;
+        } else if !quoted && byte == b';' {
+            return true;
+        }
+        false
+    });
+
+    let mut plain = None;
+    for field in fields {
+        let Some((key, value)) = std::str::from_utf8(field).ok().and_then(|s| s.split_once('=')) else {
+            continue;
+        };
+        let value = value.trim();
+        if key.trim().eq_ignore_ascii_case("filename*") {
+            let encoded = value.splitn(3, '\'').nth(2).unwrap_or(value);
+            if let Ok(name) = percent_decode_str(encoded).decode_utf8()
+                && !name.trim().is_empty()
+            {
+                return Some(name.into_owned());
+            }
+        } else if plain.is_none() && key.trim().eq_ignore_ascii_case("filename") {
+            let name = unquote_filename(value);
+            if !name.trim().is_empty() {
+                plain = Some(name);
+            }
+        }
+    }
+    plain
+}
+
+fn unquote_filename(value: &str) -> String {
+    let Some(inner) = value.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else {
+        return value.to_owned();
+    };
+    let mut chars = inner.chars();
+    let mut name = String::with_capacity(inner.len());
+    while let Some(ch) = chars.next() {
+        name.push(if ch == '\\' { chars.next().unwrap_or(ch) } else { ch });
+    }
+    name
 }
 
 pub fn normalize_profile_home_url(raw: &str) -> Option<String> {
@@ -175,6 +210,22 @@ mod tests {
             headers.insert("content-disposition", HeaderValue::from_static(disposition));
             let document = decode_subscription(url, &headers, "proxies: []")?;
             assert_eq!(document.filename.as_deref(), expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reads_filename_parameters_before_falling_back_to_the_url_path() -> Result<(), Box<dyn std::error::Error>> {
+        let url = Url::parse("https://example.invalid/sub.yaml#my/notes")?;
+        for (disposition, expected) in [
+            (r#"attachment; FileName="My; \"Work\".yaml""#, r#"My; "Work".yaml"#),
+            ("attachment; filename*=UTF-8'en'Work%27%27s.yaml", "Work''s.yaml"),
+            ("attachment", "sub.yaml"),
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert("content-disposition", HeaderValue::from_static(disposition));
+            let document = decode_subscription(&url, &headers, "proxies: []")?;
+            assert_eq!(document.filename.as_deref(), Some(expected));
         }
         Ok(())
     }

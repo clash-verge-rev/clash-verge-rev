@@ -4,7 +4,7 @@ use crate::{
     config::{
         prfitem::{build_merge_profile, build_script_profile},
         profile_storage,
-        profiles::{load_profiles, profiles_append_item_to_safe, save_profiles_unlocked},
+        profiles::{append_to_profile_index, load_profiles, save_profiles_unlocked},
         runtime::IRuntime,
     },
     constants::{files, timing},
@@ -144,11 +144,11 @@ impl Config {
 
         if profiles.latest_arc().get_item("Merge").is_err() {
             let merge_item = &mut build_merge_profile(Some("Merge".into()));
-            profiles_append_item_to_safe(&profiles, merge_item).await?;
+            append_to_profile_index(&profiles, merge_item).await?;
         }
         if profiles.latest_arc().get_item("Script").is_err() {
             let script_item = &mut build_script_profile(Some("Script".into()));
-            profiles_append_item_to_safe(&profiles, script_item).await?;
+            append_to_profile_index(&profiles, script_item).await?;
         }
         Ok(())
     }
@@ -264,7 +264,7 @@ impl Config {
     }
 
     async fn generate_from_inputs(inputs: enhance::ProfileRenderInputs) -> Result<()> {
-        let (mut config, exists_keys, logs, dns_override) = enhance::enhance(inputs).await;
+        let (mut config, exists_keys, logs, dns_override) = enhance::render_runtime_config(inputs).await;
 
         resolve_provider_path_conflicts(&mut config, &dirs::app_home_dir()?)?;
         sanitize_tunnels_proxy(&mut config);
