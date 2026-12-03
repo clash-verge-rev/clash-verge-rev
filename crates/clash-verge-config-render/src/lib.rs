@@ -882,6 +882,15 @@ mod use_tun_tests {
             Some(&Value::from("2001:2::0/64"))
         );
 
+        let blank_range = mapping(&[
+            ("ipv6", Value::from(true)),
+            ("dns", Value::Mapping(mapping(&[("fake-ip-range6", Value::from("  "))]))),
+        ]);
+        assert_eq!(
+            use_tun(blank_range, true)["dns"]["fake-ip-range6"],
+            Value::from("2001:2::0/64")
+        );
+
         let without_ipv6 = use_tun(Mapping::new(), true);
         let dns = dns_of(&without_ipv6).expect("dns should be written");
         assert!(!dns.contains_key(Value::from("fake-ip-range6")));
