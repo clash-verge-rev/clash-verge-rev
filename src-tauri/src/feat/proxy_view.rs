@@ -2,7 +2,7 @@ mod groups;
 
 use clash_verge_proxy_view::{
     DelayHistory, ProviderSnapshot, ProxyCapabilities, ProxyProviderVehicleType, ProxySnapshot, ProxySubscriptionInfo,
-    ProxyViewBuilder, ProxyViewInput, ProxyViewV1,
+    ProxyViewInput, ProxyViewV1,
 };
 use serde_yaml_ng::Mapping;
 use std::future::Future;
@@ -20,7 +20,7 @@ pub(crate) async fn load_proxy_view(
     let (proxies, providers) = tokio::join!(proxies, providers);
     let proxies = proxies?;
 
-    Ok(ProxyViewBuilder::build(ProxyViewInput {
+    Ok(ProxyViewInput {
         runtime_group_order,
         group_scopes,
         proxies: proxies
@@ -35,7 +35,8 @@ pub(crate) async fn load_proxy_view(
                 .filter_map(|(name, provider)| provider_snapshot(provider).map(|snapshot| (name.into(), snapshot)))
                 .collect()
         }),
-    }))
+    }
+    .into_view())
 }
 
 fn proxy_snapshot(proxy: Proxy) -> ProxySnapshot {
@@ -106,11 +107,14 @@ mod tests {
             "proxy-providers: {z: {}, a: {}}\n\
              proxy-groups:\n\
              - {name: GLOBAL}\n\
+             - {name: Select, use: [a]}\n\
+             - {name: Another}\n\
              - {name: Select, use: [a], include-all-providers: true, exclude-type: Direct}",
         )?;
         let proxies = r#"{"proxies":{
             "GLOBAL":{"type":"Selector","all":["Select"]},
-            "Select":{"type":"Selector","all":["shared"]}
+            "Select":{"type":"Selector","all":["shared"]},
+            "Another":{"type":"Selector","all":[]}
         }}"#;
         let providers = serde_json::from_str(
             r#"{"providers":{
@@ -137,7 +141,8 @@ mod tests {
                 view.global.as_ref().map(|global| global.members.as_slice()),
                 Some([ProxyMemberRef::Group { name: "Select".into() }].as_slice())
             );
-            assert_eq!(view.groups.len(), 1);
+            assert_eq!(view.groups.len(), 2);
+            assert_eq!(view.groups[1].name.as_str(), "Another");
             assert_eq!(view.groups[0].name.as_str(), "Select");
         }
 

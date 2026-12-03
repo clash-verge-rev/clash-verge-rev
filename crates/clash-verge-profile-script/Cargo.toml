@@ -7,7 +7,6 @@ edition = "2024"
 boa_engine = { workspace = true }
 clash-verge-logging = { workspace = true }
 log = { workspace = true }
-parking_lot = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml_ng = { workspace = true }
 tokio = { workspace = true }

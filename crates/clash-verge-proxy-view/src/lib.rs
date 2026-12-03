@@ -7,7 +7,7 @@ pub struct ProxyViewInput {
     pub runtime_group_order: Vec<String>,
     pub group_scopes: BTreeMap<String, GroupScope>,
     pub proxies: HashMap<String, ProxySnapshot>,
-    pub providers: Option<HashMap<String, ProviderSnapshot>>,
+    pub providers: Option<BTreeMap<String, ProviderSnapshot>>,
 }
 
 pub struct ProxySnapshot {
@@ -42,8 +42,6 @@ pub struct GroupScope {
     pub providers: Vec<String>,
     pub exclude_types: Vec<String>,
 }
-
-pub struct ProxyViewBuilder;
 
 #[derive(Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -265,14 +263,14 @@ impl<'a> MemberResolver<'a> {
     }
 }
 
-impl ProxyViewBuilder {
-    pub fn build(input: ProxyViewInput) -> ProxyViewV1 {
-        let ProxyViewInput {
+impl ProxyViewInput {
+    pub fn into_view(self) -> ProxyViewV1 {
+        let Self {
             runtime_group_order,
             group_scopes,
             proxies,
             providers,
-        } = input;
+        } = self;
         let provider_state = if providers.is_some() {
             ProxyViewProviderState::Ready
         } else {
@@ -352,14 +350,13 @@ fn build_core_records(
 }
 
 fn build_provider_records(
-    providers: Option<HashMap<String, ProviderSnapshot>>,
+    providers: Option<BTreeMap<String, ProviderSnapshot>>,
     records: &mut BTreeMap<String, ProxyNodeView>,
 ) -> (Vec<ProxyProviderView>, ProviderCandidates) {
-    let providers = providers.map_or_default(|providers| providers.into_iter().collect::<BTreeMap<_, _>>());
     let mut views = Vec::new();
     let mut candidates = BTreeMap::new();
 
-    for (provider_name, provider) in providers {
+    for (provider_name, provider) in providers.into_iter().flatten() {
         let ProviderSnapshot {
             vehicle_type,
             proxies,

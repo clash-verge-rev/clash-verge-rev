@@ -10,14 +10,12 @@ pub struct SeqMap {
     pub delete: Vec<String>,
 }
 
-fn collect_proxy_names(seq: &Sequence) -> Vec<TriStr> {
-    seq.iter()
-        .filter_map(|item| match item {
-            Value::Mapping(map) => map.get("name").and_then(Value::as_str).map(TriStr::from),
-            Value::String(name) => Some(TriStr::from(name.as_str())),
-            _ => None,
-        })
-        .collect()
+fn proxy_name(proxy: &Value) -> Option<&str> {
+    match proxy {
+        Value::Mapping(proxy) => proxy.get("name").and_then(Value::as_str),
+        Value::String(name) => Some(name),
+        _ => None,
+    }
 }
 
 fn is_selector_group(group_map: &Mapping) -> bool {
@@ -35,41 +33,30 @@ pub fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
     } = seq;
 
     let added_proxy_names = if field == "proxies" {
-        let mut names = collect_proxy_names(&prepend);
-        names.extend(collect_proxy_names(&append));
-        let mut seen = HashSet::new();
-        names
-            .into_iter()
-            .filter(|name| seen.insert(name.clone()))
-            .collect::<Vec<TriStr>>()
+        prepend
+            .iter()
+            .chain(&append)
+            .filter_map(proxy_name)
+            .map(TriStr::from)
+            .collect::<Vec<_>>()
     } else {
         Vec::new()
     };
 
-    let mut updated_items = Sequence::new();
-    updated_items.extend(prepend);
-
+    let mut updated_items = prepend;
     if let Some(Value::Sequence(existing_items)) = config.remove(field) {
-        // Filter out deleted items
-        let kept_items: Sequence = existing_items
-            .into_iter()
-            .filter(|item| {
-                if let Value::String(s) = item {
-                    !delete.contains(s)
-                } else if let Value::Mapping(m) = item {
-                    if let Some(Value::String(name)) = m.get("name") {
-                        !delete.contains(name)
-                    } else {
-                        true
-                    }
-                } else {
-                    true
-                }
-            })
-            .collect();
-        updated_items.extend(kept_items);
+        updated_items.extend(existing_items.into_iter().filter(|item| {
+            let name = match item {
+                Value::String(name) => Some(name),
+                Value::Mapping(mapping) => match mapping.get("name") {
+                    Some(Value::String(name)) => Some(name),
+                    _ => None,
+                },
+                _ => None,
+            };
+            name.is_none_or(|name| !delete.contains(name))
+        }));
     }
-
     updated_items.extend(append);
     config.insert(Value::String(field.into()), Value::Sequence(updated_items));
 

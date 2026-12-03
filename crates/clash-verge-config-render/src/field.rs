@@ -68,8 +68,8 @@ pub fn use_sort(mut config: Mapping) -> Mapping {
 }
 
 #[inline]
-pub fn use_keys<'a>(config: &'a Mapping) -> impl Iterator<Item = String> + 'a {
-    config.iter().filter_map(|(key, _)| key.as_str()).map(|s: &str| {
+pub(super) fn lowercase_config_keys(config: &Mapping) -> impl Iterator<Item = String> {
+    config.keys().filter_map(Value::as_str).map(|s: &str| {
         let mut s: String = s.into();
         s.make_ascii_lowercase();
         s

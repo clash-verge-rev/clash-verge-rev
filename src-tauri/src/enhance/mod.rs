@@ -1,6 +1,6 @@
 mod chain;
 
-use self::chain::AsyncChainItemFrom as _;
+use self::chain::load_chain_item;
 use crate::config::dns::{DnsOverrideState, dns_override_source};
 use crate::core::handle::Handle;
 use crate::core::notify::NoticeStatus;
@@ -67,9 +67,7 @@ async fn chain_item_or_default(
     default_item: impl FnOnce() -> Arc<ChainItem>,
 ) -> Arc<ChainItem> {
     if let Some(item) = item {
-        <Option<Arc<ChainItem>>>::from_async(item)
-            .await
-            .unwrap_or_else(default_item)
+        load_chain_item(item).await.unwrap_or_else(default_item)
     } else {
         default_item()
     }
