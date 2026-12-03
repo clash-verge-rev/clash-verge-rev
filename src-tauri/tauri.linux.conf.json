@@ -29,7 +29,8 @@
       "./sidecar/clash-verge-service-install",
       "./sidecar/clash-verge-service-uninstall",
       "./sidecar/verge-mihomo",
-      "./sidecar/verge-mihomo-alpha"
+      "./sidecar/verge-mihomo-alpha",
+      "./sidecar/clash-rs"
     ]
   }
 }

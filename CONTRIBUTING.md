@@ -83,7 +83,7 @@ pnpm run prebuild --force  # Re-download and overwrite Mihomo core and service b
 
 ### Service Development
 
-The app consumes the published `clash_verge_service_ipc` crate from its git tag (see [`src-tauri/Cargo.toml`](src-tauri/Cargo.toml)). To work on the Service itself, clone [`clash-verge-service-ipc`](https://github.com/clash-verge-rev/clash-verge-service-ipc) alongside `clash-verge-rev`, check out the matching tag, and temporarily point the dependency at the local path before building.
+The app uses the Service revision pinned in [`src-tauri/Cargo.toml`](src-tauri/Cargo.toml). Prebuild compiles the service binaries from the same revision. To test local Service changes, check out that revision and temporarily point the dependency at your checkout.
 
 ### Run the Development Server
 
