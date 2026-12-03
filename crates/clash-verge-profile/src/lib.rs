@@ -20,7 +20,6 @@ macro_rules! patch_opt_field {
 #[serde(default)]
 pub struct PrfItem {
     pub uid: Option<String>,
-
     /// enum value: remote | local | script | merge
     #[serde(rename = "type")]
     pub itype: Option<String>,
