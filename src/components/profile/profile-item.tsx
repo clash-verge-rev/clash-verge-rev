@@ -41,7 +41,7 @@ import {
   viewProfile,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
-import { showNotice } from '@/services/notice-service'
+import { failureCode, showNotice } from '@/services/notice-service'
 import {
   useProfileLoadingCache,
   useSetProfileLoading,
@@ -431,7 +431,10 @@ const ProfileItemBase = (props: ProfileItemProps) => {
       })
 
       void mutateProfiles()
-    } catch {
+    } catch (err) {
+      if (failureCode(err) === 'PROFILE_RECOVERY_REQUIRED') {
+        showNotice.error(err)
+      }
     } finally {
       setLoading(false)
     }

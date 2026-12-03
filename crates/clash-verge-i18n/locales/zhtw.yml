@@ -85,3 +85,6 @@ tray:
     systemProxy: 系統代理
     tun: 虛擬網路介面卡
     profile: 訂閱
+profileRecovery:
+  named: 訂閱「{name}」需要復原，詳情請查看應用程式記錄。
+  unknown: 訂閱需要復原，但無法識別受影響的訂閱。詳情請查看應用程式記錄。

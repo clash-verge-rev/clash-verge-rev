@@ -85,3 +85,6 @@ tray:
     systemProxy: System Proxy
     tun: TUN
     profile: Profile
+profileRecovery:
+  named: Subscription “{name}” needs recovery. See the application log for details.
+  unknown: Subscription recovery is required. The affected subscription could not be identified. See the application log for details.

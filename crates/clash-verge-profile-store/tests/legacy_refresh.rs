@@ -96,3 +96,33 @@ fn interrupted_creation_reverts_an_aliased_body() -> Result<(), clash_verge_prof
     ));
     Ok(())
 }
+
+#[cfg(feature = "test-support")]
+#[test]
+fn recovery_identifies_the_interrupted_subscription_from_its_verified_index()
+-> Result<(), clash_verge_profile_store::StoreError> {
+    use clash_verge_profile_store::{StoreError, recover_pending};
+
+    let home = tempfile::tempdir()?;
+    let root = home.path();
+    fs::create_dir(root.join("profiles"))?;
+    let index = "current: other\nitems:\n- {uid: other, name: Home, type: remote, file: other.yaml}\n- {uid: opaque, name: 工作线路, type: remote, file: target.yaml}\n";
+    fs::write(root.join("profiles.yaml"), index)?;
+    let candidate = serde_yaml_ng::from_str(index)?;
+    let outcome = Session::open(root)?.commit_observed("opaque", &candidate, b"new", &mut |phase| {
+        if phase == "decision-created" {
+            return Err(std::io::Error::other("interrupted").into());
+        }
+        Ok(())
+    });
+    assert!(matches!(outcome, CommitOutcome::NeedsRecovery(_)));
+    fs::write(root.join("profiles/target.yaml"), b"changed outside the refresh")?;
+    let error = recover_pending(root).unwrap_err();
+    assert!(
+        matches!(error, StoreError::NamedRecovery { name, source } if name == "工作线路" && matches!(*source, StoreError::LiveContentChanged(_)))
+    );
+    let journal = root.join(clash_verge_profile_store::RECOVERY_JOURNAL_NAME);
+    fs::write(journal.join("index.next"), index.replace("工作线路", "Wrong"))?;
+    assert!(matches!(recover_pending(root), Err(StoreError::StagedChecksumMismatch)));
+    Ok(())
+}

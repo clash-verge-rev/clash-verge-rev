@@ -85,12 +85,27 @@ impl Session {
         }
         #[cfg(windows)]
         if !platform::supports_redo(&root)? {
-            return Err(StoreError::UnsupportedVolume);
+            let source = StoreError::UnsupportedVolume;
+            return Err(match pending_refresh_name(&root) {
+                Some(name) => StoreError::NamedRecovery {
+                    name,
+                    source: Box::new(source),
+                },
+                None => source,
+            });
         }
         let lock = platform::open_lock(&root.join(RECOVERY_LOCK_NAME))?;
         lock.lock()?;
         let session = Self { root, _lock: lock };
-        session.recover(checkpoint)?;
+        session
+            .recover(checkpoint)
+            .map_err(|error| match refresh_name(&session.root) {
+                Some(name) => StoreError::NamedRecovery {
+                    name,
+                    source: Box::new(error),
+                },
+                None => error,
+            })?;
         Ok(session)
     }
 
@@ -635,6 +650,34 @@ fn remove_file_if_exists(path: &Path) -> Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),
     }
+}
+
+fn refresh_name(root: &Path) -> Option<String> {
+    let journal = root.join(RECOVERY_JOURNAL_NAME);
+    directory(&journal).ok()?;
+    let marker = match optional_regular(&journal.join(DECISION)).ok()? {
+        Some(_) => DECISION,
+        None => DECISION_NEXT,
+    };
+    let decision = read_decision(&journal.join(marker)).ok()?;
+    let (index, _) = verified(&journal.join(INDEX_NEXT), decision.index_digest).ok()?;
+    let profiles: IProfiles = serde_yaml_ng::from_slice(&index).ok()?;
+    if body_filename(&profiles, &decision.uid).ok()? != decision.file {
+        return None;
+    }
+    let item = profiles.get_item(&decision.uid).ok()?;
+    item.name
+        .as_deref()
+        .filter(|name| !name.trim().is_empty())
+        .map(str::to_owned)
+}
+
+/// Identifies a pending transaction when this build or volume cannot replay it.
+#[cfg(windows)]
+pub fn pending_refresh_name(root: &Path) -> Option<String> {
+    let lock = File::open(root.join(RECOVERY_LOCK_NAME)).ok()?;
+    lock.try_lock_shared().ok()?;
+    refresh_name(root)
 }
 
 /// Replays a saved decision before the application creates or loads its index.

@@ -85,3 +85,6 @@ tray:
     systemProxy: 시스템 프록시
     tun: TUN
     profile: 프로필
+profileRecovery:
+  named: “{name}” 구독을 복구해야 합니다. 자세한 내용은 앱 로그를 확인하세요.
+  unknown: 구독을 복구해야 하지만 해당 구독을 식별할 수 없습니다. 자세한 내용은 앱 로그를 확인하세요.

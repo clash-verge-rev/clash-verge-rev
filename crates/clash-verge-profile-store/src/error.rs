@@ -2,6 +2,8 @@ use std::{io, path::PathBuf};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
+    #[error("could not recover subscription “{name}”: {source}")]
+    NamedRecovery { name: String, source: Box<Self> },
     #[error(transparent)]
     Io(#[from] io::Error),
     #[error("{operation} {}", path.display())]

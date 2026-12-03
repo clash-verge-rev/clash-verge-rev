@@ -16,7 +16,15 @@ import {
   RefreshRounded,
   TextSnippetOutlined,
 } from '@mui/icons-material'
-import { Box, Button, Divider, Grid, IconButton, Stack } from '@mui/material'
+import {
+  Alert,
+  Box,
+  Button,
+  Divider,
+  Grid,
+  IconButton,
+  Stack,
+} from '@mui/material'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import { readTextFile } from '@tauri-apps/plugin-fs'
@@ -50,7 +58,7 @@ import {
   updateProfile,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
-import { errorDetail, showNotice } from '@/services/notice-service'
+import { errorDetail, failureCode, showNotice } from '@/services/notice-service'
 import { revalidateQuery, useQuery } from '@/services/query-client'
 import { useThemeMode } from '@/services/states'
 import {
@@ -553,7 +561,10 @@ const ProfilePage = () => {
             errorNotice: false,
           })
           throttleMutate()
-        } catch (err: any) {
+        } catch (err) {
+          if (failureCode(err) === 'PROFILE_RECOVERY_REQUIRED') {
+            showNotice.error(err)
+          }
           console.error(`更新订阅 ${uid} 失败:`, err)
         }
       }
@@ -831,6 +842,9 @@ const ProfilePage = () => {
         </Box>
       }
     >
+      {failureCode(error) === 'PROFILE_RECOVERY_REQUIRED' && (
+        <Alert severity="error">{errorDetail(error)}</Alert>
+      )}
       <Stack
         direction="row"
         spacing={1}

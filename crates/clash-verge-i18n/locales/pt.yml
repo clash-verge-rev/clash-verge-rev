@@ -85,3 +85,6 @@ tray:
     systemProxy: Proxy do sistema
     tun: TUN
     profile: Perfil
+profileRecovery:
+  named: É necessário recuperar a assinatura “{name}”. Consulte o registro do aplicativo para mais detalhes.
+  unknown: É necessário recuperar uma assinatura, mas não foi possível identificá-la. Consulte o registro do aplicativo para mais detalhes.

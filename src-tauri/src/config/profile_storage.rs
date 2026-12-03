@@ -1,4 +1,5 @@
 use anyhow::{Result, anyhow};
+use clash_verge_logging::{Type, logging};
 use clash_verge_profile_store::RECOVERY_JOURNAL_NAME;
 use parking_lot::Mutex;
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -7,23 +8,51 @@ static PROFILE_IO: RwLock<()> = RwLock::const_new(());
 static BLOCKED: Mutex<Option<StorageBlock>> = Mutex::new(None);
 
 enum StorageBlock {
-    Transaction(String),
+    Transaction(RecoveryRequired),
     Restore(String),
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct RecoveryRequired(Option<String>);
+
+impl std::fmt::Display for RecoveryRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&match self.0.as_deref() {
+            Some(name) => clash_verge_i18n::t!("profileRecovery.named", name = name),
+            None => clash_verge_i18n::t!("profileRecovery.unknown"),
+        })
+    }
+}
+
+impl std::error::Error for RecoveryRequired {}
+
 pub(crate) fn check() -> Result<()> {
     match BLOCKED.lock().as_ref() {
-        Some(StorageBlock::Transaction(reason) | StorageBlock::Restore(reason)) => {
-            Err(anyhow!("Profile storage requires recovery before use: {reason}"))
-        }
+        Some(StorageBlock::Transaction(recovery)) => Err(recovery.clone().into()),
+        Some(StorageBlock::Restore(reason)) => Err(anyhow!("Profile storage requires recovery before use: {reason}")),
         None => Ok(()),
     }
 }
 
-pub(crate) fn block(error: &anyhow::Error) {
+pub(crate) fn block(name: Option<&str>, error: &anyhow::Error) -> anyhow::Error {
+    logging!(error, Type::Config, "Profile recovery required: {error:#}");
     let mut blocked = BLOCKED.lock();
-    if !matches!(*blocked, Some(StorageBlock::Transaction(_))) {
-        *blocked = Some(StorageBlock::Transaction(format!("{error:#}")));
+    if let Some(StorageBlock::Transaction(recovery)) = blocked.as_ref() {
+        return recovery.clone().into();
+    }
+    let recovery = RecoveryRequired(name.filter(|name| !name.trim().is_empty()).map(str::to_owned));
+    *blocked = Some(StorageBlock::Transaction(recovery.clone()));
+    drop(blocked);
+    recovery.into()
+}
+
+#[cfg(any(unix, all(windows, feature = "profile-store-windows")))]
+fn block_store(error: clash_verge_profile_store::StoreError) -> anyhow::Error {
+    match error {
+        clash_verge_profile_store::StoreError::NamedRecovery { name, source } => {
+            block(Some(&name), &anyhow::Error::from(*source))
+        }
+        error => block(None, &error.into()),
     }
 }
 
@@ -38,7 +67,7 @@ pub(crate) async fn write_for_restore() -> Result<(RwLockWriteGuard<'static, ()>
     let guard = PROFILE_IO.write().await;
     let retry = match BLOCKED.lock().as_ref() {
         Some(StorageBlock::Transaction(reason)) => {
-            return Err(anyhow!("Profile storage requires recovery before use: {reason}"));
+            return Err(reason.clone().into());
         }
         Some(StorageBlock::Restore(_)) => true,
         None => false,
@@ -67,25 +96,21 @@ pub(crate) async fn write() -> Result<RwLockWriteGuard<'static, ()>> {
 
 pub(crate) async fn recover_at_startup() -> Result<()> {
     let _guard = write().await?;
-    let root = crate::utils::dirs::app_home_dir().inspect_err(block)?;
-    let result: Result<()> = async {
-        if !journal_exists(&root).await? {
-            return Ok(());
-        }
+    let root = crate::utils::dirs::app_home_dir().map_err(|error| block(None, &error))?;
+    if !journal_exists(&root).await.map_err(|error| block(None, &error))? {
+        return Ok(());
+    }
+    tokio::task::spawn_blocking(move || {
         #[cfg(any(unix, all(windows, feature = "profile-store-windows")))]
-        return tokio::task::spawn_blocking(move || clash_verge_profile_store::recover_pending(&root))
-            .await?
-            .map_err(Into::into);
-        #[cfg(not(any(unix, all(windows, feature = "profile-store-windows"))))]
-        return Err(anyhow!(
-            "restore the pending profile transaction with redo support enabled"
+        return clash_verge_profile_store::recover_pending(&root).map_err(block_store);
+        #[cfg(all(windows, not(feature = "profile-store-windows")))]
+        return Err(block(
+            clash_verge_profile_store::pending_refresh_name(&root).as_deref(),
+            &anyhow!("restore the pending profile transaction with redo support enabled"),
         ));
-    }
-    .await;
-    if let Err(error) = &result {
-        block(error);
-    }
-    result
+    })
+    .await
+    .map_err(|error| block(None, &error.into()))?
 }
 
 async fn journal_exists(root: &std::path::Path) -> Result<bool> {
@@ -158,18 +183,20 @@ async fn commit_recoverable_refresh(
         if !supported {
             if journal_exists(&root).await? {
                 let error = anyhow!("Profile refresh journal requires a supported NTFS volume");
-                block(&error);
-                return Err(error);
+                return Err(block(
+                    clash_verge_profile_store::pending_refresh_name(&root).as_deref(),
+                    &error,
+                ));
             }
             write_legacy_refresh(&root, &uid, &candidate, body.as_bytes()).await?;
             return Ok(candidate);
         }
     }
     let result = tokio::task::spawn_blocking(move || {
-        let session = Session::open(&root).map_err(anyhow::Error::from).inspect_err(|error| {
+        let session = Session::open(&root).map_err(|error| {
             match std::fs::symlink_metadata(root.join(RECOVERY_JOURNAL_NAME)) {
-                Err(status) if status.kind() == std::io::ErrorKind::NotFound => {}
-                _ => block(error),
+                Err(status) if status.kind() == std::io::ErrorKind::NotFound => error.into(),
+                _ => block_store(error),
             }
         })?;
         let item = candidate.get_item(&uid)?;
@@ -191,7 +218,7 @@ async fn commit_recoverable_refresh(
         match session.commit_refresh(&uid, &candidate, body.as_bytes()) {
             CommitOutcome::Committed => Ok(candidate),
             CommitOutcome::CommittedCleanupPending(error) => {
-                block(&error.into());
+                let _ = block(item.name.as_deref(), &error.into());
                 Ok(candidate)
             }
             CommitOutcome::Retryable(error) => {
@@ -199,13 +226,11 @@ async fn commit_recoverable_refresh(
             }
             CommitOutcome::RetryCleanupFailed(error) => {
                 let error = anyhow::Error::from(error);
-                block(&error);
-                Err(error.context("failed to discard the incomplete profile refresh"))
+                Err(block(item.name.as_deref(), &error).context("failed to discard the incomplete profile refresh"))
             }
             CommitOutcome::NeedsRecovery(error) => {
                 let error = anyhow::Error::from(error);
-                block(&error);
-                Err(error.context("profile refresh requires recovery"))
+                Err(block(item.name.as_deref(), &error))
             }
         }
     })
@@ -214,8 +239,7 @@ async fn commit_recoverable_refresh(
         Ok(result) => result,
         Err(error) => {
             let error = anyhow::Error::from(error).context("profile storage worker stopped unexpectedly");
-            block(&error);
-            Err(error)
+            Err(block(None, &error))
         }
     }
 }
@@ -223,6 +247,15 @@ async fn commit_recoverable_refresh(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_message_identifies_the_subscription_in_the_active_language() {
+        let named = RecoveryRequired(Some("工作线路".into())).to_string();
+        assert!(named.contains("工作线路"));
+        let unknown = RecoveryRequired(None).to_string();
+        assert!(!unknown.contains("工作线路"));
+        assert_ne!(unknown, "profileRecovery.unknown");
+    }
 
     #[tokio::test]
     async fn legacy_refresh_reports_a_written_body_when_index_replace_fails() -> Result<()> {

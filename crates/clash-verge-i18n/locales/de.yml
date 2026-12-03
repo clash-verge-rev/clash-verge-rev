@@ -85,3 +85,6 @@ tray:
     systemProxy: Systemproxy
     tun: TUN
     profile: Profil
+profileRecovery:
+  named: Das Abonnement „{name}“ muss wiederhergestellt werden. Details stehen im Anwendungsprotokoll.
+  unknown: Ein Abonnement muss wiederhergestellt werden, konnte aber nicht identifiziert werden. Details stehen im Anwendungsprotokoll.

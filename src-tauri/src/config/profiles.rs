@@ -318,7 +318,11 @@ pub(crate) async fn save_remote_refresh(
         let _profile_write = PROFILE_WRITE_LOCK.lock().await;
         anyhow::ensure!(!handle::Handle::global().is_exiting(), "application is exiting");
         let draft = Config::profiles().await;
-        check_refresh_source(draft.data_arc().get_item(&uid)?, &url, file.as_ref())?;
+        let snapshot = draft.data_arc();
+        let source = snapshot.get_item(&uid)?;
+        check_refresh_source(source, &url, file.as_ref())?;
+        let name = source.name.clone();
+        drop(snapshot);
         let refresh = prepare_remote_refresh(downloaded, options.as_ref()).await?;
         let mut storage_guard = None;
         let mut persisted = false;
@@ -346,10 +350,7 @@ pub(crate) async fn save_remote_refresh(
         if let Err(error) = &result
             && persisted
         {
-            profile_storage::block(error);
-            return Err(anyhow::anyhow!(
-                "Profile refresh is saved, but its Draft could not be published: {error:#}"
-            ));
+            return Err(profile_storage::block(name.as_deref(), error).context("Profile refresh was saved"));
         }
         drop(storage_guard);
         result?;
