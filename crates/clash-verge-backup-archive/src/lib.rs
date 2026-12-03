@@ -61,9 +61,14 @@ impl<R: Read + Seek> ValidatedBackup<R> {
                     return Err(ArchiveError::ReservedEntry);
                 }
             }
-            // ZIP extraction skips directory payloads.
-            if entry.is_dir() {
-                io::copy(&mut entry, &mut io::sink())?;
+            // Extraction skips directory payloads and permits a decoded file shorter than its declared size.
+            let size = if entry.is_dir() || entry.compression() != CompressionMethod::Stored {
+                io::copy(&mut entry, &mut io::sink())?
+            } else {
+                entry.compressed_size()
+            };
+            if size != entry.size() {
+                return Err(ArchiveError::SizeMismatch);
             }
         }
         Ok(Self { zip })
@@ -79,6 +84,27 @@ impl<R: Read + Seek> ValidatedBackup<R> {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn rejects_entries_shorter_than_their_declared_size() -> Result<(), ArchiveError> {
+        for name in ["profiles/example.yaml", "profiles/"] {
+            for method in [CompressionMethod::Stored, CompressionMethod::Deflated] {
+                let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+                writer.start_file(name, SimpleFileOptions::default().compression_method(method))?;
+                writer.write_all(b"abc")?;
+                let mut bytes = writer.finish()?.into_inner();
+                let directory = ZipArchive::new(Cursor::new(&bytes))?.central_directory_start() as usize;
+                // Both ZIP headers agree on a size one byte larger than the actual payload.
+                bytes[22..26].copy_from_slice(&4u32.to_le_bytes());
+                bytes[directory + 24..directory + 28].copy_from_slice(&4u32.to_le_bytes());
+                assert!(
+                    ValidatedBackup::open(Cursor::new(bytes), &[]).is_err(),
+                    "{name} {method:?}"
+                );
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn writes_and_validates_the_backup_layout() -> Result<(), ArchiveError> {

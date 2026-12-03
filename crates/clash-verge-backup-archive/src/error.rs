@@ -10,4 +10,6 @@ pub enum ArchiveError {
     InvalidPath,
     #[error("archive contains profile recovery data")]
     ReservedEntry,
+    #[error("backup entry length differs from its declared size")]
+    SizeMismatch,
 }
