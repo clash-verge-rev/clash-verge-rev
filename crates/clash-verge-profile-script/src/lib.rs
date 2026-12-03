@@ -26,7 +26,7 @@ pub enum MainDeclaration {
 pub fn validate(source: &str) -> Result<MainDeclaration, std::string::String> {
     let mut context = Context::default();
     let _ = context.eval(Source::from_bytes(
-        "var console = Object.freeze({log(...data){},info(...data){},error(...data){},debug(...data){}});",
+        "var console = Object.freeze({log(...data){},info(...data){},error(...data){},debug(...data){},warn(...data){},table(...data){}});",
     ));
     context
         .eval(Source::from_bytes(source))
@@ -254,6 +254,14 @@ mod tests {
         );
         assert_eq!(validate("// function main goes here"), Ok(MainDeclaration::Missing));
         assert_eq!(validate("const main = 42;"), Ok(MainDeclaration::Missing));
+    }
+
+    #[test]
+    fn validation_supports_console_methods_at_top_level() {
+        assert_eq!(
+            validate("console.warn('setup'); console.table([1]); function main(config) { return config; }"),
+            Ok(MainDeclaration::Present)
+        );
     }
 
     #[test]
