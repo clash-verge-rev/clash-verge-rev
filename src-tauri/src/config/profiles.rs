@@ -80,7 +80,7 @@ pub(crate) async fn load_profiles() -> IProfiles {
     }
 }
 
-pub(crate) async fn load_profiles_checked() -> Result<IProfiles> {
+async fn load_profiles_checked() -> Result<IProfiles> {
     profile_storage::check()?;
     load_profiles_unlocked().await
 }
