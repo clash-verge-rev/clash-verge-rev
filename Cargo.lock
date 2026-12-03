@@ -1282,7 +1282,6 @@ dependencies = [
  "boa_engine",
  "clash-verge-logging",
  "log",
- "parking_lot 0.13.0",
  "serde_json",
  "serde_yaml_ng",
  "tokio",

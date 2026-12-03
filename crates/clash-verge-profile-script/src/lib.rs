@@ -1,8 +1,8 @@
 use boa_engine::{Context, JsString, JsValue, Source, js_string, native_function::NativeFunction, property::Attribute};
 use clash_verge_logging::{Type, logging};
-use parking_lot::Mutex;
 use serde_yaml_ng::Mapping;
-use std::sync::Arc;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use tristr::alias::String;
 
 const MAX_OUTPUTS: usize = 1000;
@@ -66,13 +66,10 @@ fn eval_script(script: &str, config_json: &serde_json::Value, name: &String) -> 
         .runtime_limits_mut()
         .set_loop_iteration_limit(MAX_LOOP_ITERATIONS);
 
-    let outputs = Arc::new(Mutex::new(vec![]));
-    let total_size = Arc::new(Mutex::new(0usize));
-
-    let outputs_clone = Arc::clone(&outputs);
-    let total_size_clone = Arc::clone(&total_size);
-
-    let take_logs = || std::mem::take(&mut *outputs.lock());
+    let logs = Rc::new(RefCell::new(Vec::new()));
+    let console_logs = Rc::clone(&logs);
+    let logged_bytes = Cell::new(0);
+    let take_logs = || logs.take();
     let bail = |reason: std::string::String| (Err(reason), take_logs());
 
     let _ = context.register_global_builtin_callable("__verge_log__".into(), 2, unsafe {
@@ -93,22 +90,21 @@ fn eval_script(script: &str, config_json: &serde_json::Value, name: &String) -> 
                 boa_engine::JsError::from_opaque(JsString::from("Failed to convert data to string").into())
             })?;
 
-            if outputs_clone.lock().len() >= MAX_OUTPUTS {
+            let mut entries = console_logs.borrow_mut();
+            if entries.len() >= MAX_OUTPUTS {
                 return Err(boa_engine::JsError::from_opaque(
                     JsString::from("Maximum number of log outputs exceeded").into(),
                 ));
             }
 
-            let mut size = total_size_clone.lock();
-            let new_size = *size + level.len() + data.len();
+            let new_size = logged_bytes.get() + level.len() + data.len();
             if new_size > MAX_OUTPUT_SIZE {
                 return Err(boa_engine::JsError::from_opaque(
                     JsString::from("Maximum output size exceeded").into(),
                 ));
             }
-            *size = new_size;
-            drop(size);
-            outputs_clone.lock().push((level.into(), data.into()));
+            logged_bytes.set(new_size);
+            entries.push((level.into(), data.into()));
             Ok(JsValue::undefined())
         })
     });
@@ -132,15 +128,15 @@ fn eval_script(script: &str, config_json: &serde_json::Value, name: &String) -> 
         return bail(format!("failed to bind config for script: {err}"));
     }
 
-    let safe_name = escape_js_string_for_single_quote(name);
-    if safe_name.len() > 1024 {
+    let escaped_profile_name = escape_js_string_for_single_quote(name);
+    if escaped_profile_name.len() > 1024 {
         return bail("Name parameter too long".to_owned());
     }
 
     let code = format!(
         r"try{{
         {script};
-        main(globalThis.__verge_config__,'{safe_name}')
+        main(globalThis.__verge_config__,'{escaped_profile_name}')
       }} catch(err) {{
         `__error_flag__ ${{err.toString()}}`
       }}"
@@ -234,7 +230,18 @@ fn escape_js_string_for_single_quote(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{MainDeclaration, validate};
+    use super::{MainDeclaration, eval_script, validate};
+
+    #[test]
+    fn console_entries_survive_a_script_error() {
+        let (result, logs) = eval_script(
+            "function main() { console.log(1); console.warn(2); throw Error(); }",
+            &serde_json::json!({}),
+            &"profile".into(),
+        );
+        assert!(result.is_err());
+        assert_eq!(logs, [("log".into(), "1".into()), ("warn".into(), "2".into())]);
+    }
 
     #[test]
     fn validation_distinguishes_missing_main_from_evaluation_failure() {
