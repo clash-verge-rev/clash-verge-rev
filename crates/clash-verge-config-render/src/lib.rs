@@ -947,7 +947,7 @@ mod use_sort_tests {
     #[test]
     fn sorting_is_stable_when_applied_twice() {
         let mut config = Mapping::new();
-        for key in ["proxies", "mode", "unknown-key", "rules"] {
+        for key in ["mode", "dns", "tun", "hosts"] {
             config.insert(Value::from(key), Value::from(1));
         }
 
