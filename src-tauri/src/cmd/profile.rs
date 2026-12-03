@@ -45,7 +45,7 @@ pub async fn get_profiles() -> CmdResult<SharedDraft<IProfiles>> {
 #[tauri::command]
 #[specta::specta]
 pub async fn enhance_profiles() -> CmdResult<ValidationOutcome> {
-    match feat::enhance_profiles().await {
+    match CoreManager::global().update_config_forced().await {
         Ok(outcome) if outcome.is_valid() => {
             handle::Handle::refresh_clash();
             Ok(outcome)
