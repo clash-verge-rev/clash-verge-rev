@@ -1343,7 +1343,7 @@ dependencies = [
 [[package]]
 name = "clash_verge_service_ipc"
 version = "2.8.3"
-source = "git+https://github.com/clash-verge-rev/clash-verge-service-ipc.git?rev=9e3bfb4fef4bc5ebce73aaea98422d4f0a782f2f#9e3bfb4fef4bc5ebce73aaea98422d4f0a782f2f"
+source = "git+https://github.com/clash-verge-rev/clash-verge-service-ipc.git?rev=fd00f5af2363517e67de57a7ead67737175ac376#fd00f5af2363517e67de57a7ead67737175ac376"
 dependencies = [
  "anyhow",
  "kode-bridge",
@@ -3995,9 +3995,9 @@ dependencies = [
 
 [[package]]
 name = "kode-bridge"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b17456ae84ba9c0da0f189bf00d13019805b89563ba846cd15ccd8c4bd6a2713"
+checksum = "e125a6b7f2e7ce5d560ce9517083e27549345a6492ca68194cd96b42e3b27acb"
 dependencies = [
  "bytes",
  "futures",
