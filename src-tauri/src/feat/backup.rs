@@ -14,7 +14,7 @@ use crate::{
 };
 use anyhow::{Context as _, Result, anyhow};
 use chrono::Utc;
-use clash_verge_backup_archive::BackupArchive;
+use clash_verge_backup_archive::{BackupArchive, StagedBackup};
 use clash_verge_draft::DraftConflict;
 use clash_verge_logging::{Type, logging};
 use clash_verge_profile_store::RECOVERY_ENTRY_NAMES;
@@ -168,75 +168,76 @@ async fn restore_input_path(staged: &Path, name: &str, fallback: Option<&Path>) 
     Ok(path)
 }
 
-async fn validate_restore(
-    mut archive: BackupArchive<File>,
-    home_dir: &Path,
-    retry: bool,
-) -> Result<BackupArchive<File>> {
+async fn validate_restore(archive: BackupArchive<File>, home_dir: &Path, retry: bool) -> Result<StagedBackup> {
     let staging_root = home_dir.to_owned();
-    let (staged, archive) = AsyncHandler::spawn_blocking(move || -> Result<_> {
-        let staged = tempfile::tempdir_in(staging_root)?;
-        archive.extract_to(staged.path())?;
-        Ok((staged, archive))
-    })
-    .await
-    .map_err(|join| anyhow!("backup staging task failed: {join}"))??;
-    let validated: Result<()> = async {
-        let fallback = (!retry).then_some(home_dir);
-        let verge = restore_input_path(staged.path(), VERGE_CONFIG, fallback).await?;
-        let profiles_path = restore_input_path(staged.path(), PROFILE_YAML, fallback).await?;
-        help::read_yaml::<IVerge>(&verge).await?;
-        let profiles: IProfiles = help::read_yaml(&profiles_path).await?;
-        // A previous partial restore may have left an omitted runtime setting unreadable.
-        let existing_settings = retry.then_some(home_dir);
-        let clash = restore_input_path(staged.path(), crate::utils::dirs::CLASH_CONFIG, existing_settings).await?;
-        if fs::try_exists(&clash).await? {
-            help::read_mapping(&clash).await?;
-        }
-        let dns = restore_input_path(staged.path(), crate::constants::files::DNS_CONFIG, existing_settings).await?;
-        if fs::try_exists(&dns).await? {
-            help::read_yaml::<serde_yaml_ng::Mapping>(&dns).await?;
-        }
-        let staged_bodies = staged.path().join(PROFILES_DIR);
-        let live_bodies = home_dir.join(PROFILES_DIR);
-        for file in profiles.items.iter().flatten().filter_map(|item| item.file.as_deref()) {
-            let file = if !retry && let Ok(relative) = Path::new(file).strip_prefix(".") {
-                relative.to_str().context("invalid profile filename")?
-            } else {
-                file
-            };
-            validate_profile_file(file)?;
-            let body = restore_input_path(&staged_bodies, file, (!retry).then_some(live_bodies.as_path())).await?;
-            if body.parent() == Some(&live_bodies) {
-                anyhow::ensure!(
-                    fs::symlink_metadata(&live_bodies).await?.is_dir(),
-                    "live profiles path is not a directory"
-                );
-            }
-            let metadata = fs::symlink_metadata(&body)
-                .await
-                .with_context(|| format!("failed to inspect backup profile body {file}"))?;
-            anyhow::ensure!(metadata.is_file(), "backup profile body {file} is not a file");
-        }
-        Ok(())
+    let staged = AsyncHandler::spawn_blocking(move || archive.stage(&staging_root))
+        .await
+        .map_err(|join| anyhow!("backup staging task failed: {join}"))??;
+    if let Err(error) = validate_restore_inputs(staged.path(), home_dir, retry).await {
+        AsyncHandler::spawn_blocking(move || drop(staged)).await?;
+        return Err(error);
     }
-    .await;
-    AsyncHandler::spawn_blocking(move || drop(staged)).await?;
-    validated?;
-    Ok(archive)
+    Ok(staged)
+}
+
+async fn validate_restore_inputs(staged: &Path, home_dir: &Path, retry: bool) -> Result<()> {
+    let fallback = (!retry).then_some(home_dir);
+    let verge = restore_input_path(staged, VERGE_CONFIG, fallback).await?;
+    let profiles_path = restore_input_path(staged, PROFILE_YAML, fallback).await?;
+    help::read_yaml::<IVerge>(&verge).await?;
+    let profiles: IProfiles = help::read_yaml(&profiles_path).await?;
+    // A previous partial restore may have left an omitted runtime setting unreadable.
+    let existing_settings = retry.then_some(home_dir);
+    let clash = restore_input_path(staged, crate::utils::dirs::CLASH_CONFIG, existing_settings).await?;
+    if fs::try_exists(&clash).await? {
+        help::read_mapping(&clash).await?;
+    }
+    let dns = restore_input_path(staged, crate::constants::files::DNS_CONFIG, existing_settings).await?;
+    if fs::try_exists(&dns).await? {
+        help::read_yaml::<serde_yaml_ng::Mapping>(&dns).await?;
+    }
+    let staged_bodies = staged.join(PROFILES_DIR);
+    let live_bodies = home_dir.join(PROFILES_DIR);
+    for file in profiles.items.iter().flatten().filter_map(|item| item.file.as_deref()) {
+        let file = if !retry && let Ok(relative) = Path::new(file).strip_prefix(".") {
+            relative.to_str().context("invalid profile filename")?
+        } else {
+            file
+        };
+        validate_profile_file(file)?;
+        let body = restore_input_path(&staged_bodies, file, (!retry).then_some(live_bodies.as_path())).await?;
+        if body.parent() == Some(&live_bodies) {
+            anyhow::ensure!(
+                fs::symlink_metadata(&live_bodies).await?.is_dir(),
+                "live profiles path is not a directory"
+            );
+        }
+        let metadata = fs::symlink_metadata(&body)
+            .await
+            .with_context(|| format!("failed to inspect backup profile body {file}"))?;
+        anyhow::ensure!(metadata.is_file(), "backup profile body {file} is not a file");
+    }
+    Ok(())
 }
 
 async fn restore_files(archive: BackupArchive<File>, retry: bool) -> Result<(IProfiles, IVerge)> {
     let home_dir = app_home_dir()?;
-    let mut archive = validate_restore(archive, &home_dir, retry)
+    let staged = validate_restore(archive, &home_dir, retry)
         .await
         .context("backup staging failed before live files were changed")?;
-    AsyncHandler::spawn_blocking(move || archive.extract_to(&home_dir))
+    let installed = AsyncHandler::spawn_blocking(move || staged.install(&home_dir))
         .await
-        .map_err(anyhow::Error::from)
-        .and_then(|extracted| extracted.map_err(Into::into))
-        .context("backup restore failed while writing live files; a complete restore may be required")
+        .context("backup installation task stopped unexpectedly")
         .inspect_err(profile_storage::block_restore)?;
+    if let Err(error) = installed {
+        if !error.live_changed {
+            return Err(error).context("backup installation failed before live files were changed");
+        }
+        let error = anyhow::Error::from(error)
+            .context("backup restore failed while writing live files; a complete restore may be required");
+        profile_storage::block_restore(&error);
+        return Err(error);
+    }
     async {
         let verge = help::read_yaml::<IVerge>(&verge_path()?).await?;
         let profiles = load_profiles_unlocked().await?;
@@ -435,7 +436,7 @@ pub async fn delete_local_backup(filename: String) -> Result<()> {
 }
 
 fn snapshot_local_backup(path: &Path) -> Result<File> {
-    // Both extractions must read the same bytes even if the local ZIP changes during restore.
+    // Header checks and staging must read the same bytes even if the local ZIP changes during restore.
     let mut snapshot = tempfile::tempfile()?;
     std::io::copy(&mut File::open(path)?, &mut snapshot)?;
     Ok(snapshot)
@@ -488,7 +489,9 @@ mod tests {
         let snapshot = snapshot_local_backup(source.path())?;
         std::fs::write(source.path(), b"replaced")?;
         let staging = tempfile::tempdir()?;
-        BackupArchive::open(snapshot, RECOVERY_ENTRY_NAMES)?.extract_to(staging.path())?;
+        BackupArchive::open(snapshot, RECOVERY_ENTRY_NAMES)?
+            .stage(staging.path())?
+            .install(staging.path())?;
         assert_eq!(std::fs::read(staging.path().join(PROFILE_YAML))?, b"items: []");
         Ok(())
     }
