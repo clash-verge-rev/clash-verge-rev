@@ -32,3 +32,22 @@ pub async fn get_proxy_view() -> CmdResult<ProxyViewV1> {
     .await
     .stringify_err()
 }
+
+#[tauri::command]
+#[specta::specta]
+pub async fn measure_proxy_delay(
+    proxy_name: String,
+    test_url: String,
+    timeout: u32,
+    provider_name: Option<String>,
+) -> CmdResult<u32> {
+    crate::feat::proxy_delay::measure_proxy_delay(
+        Handle::mihomo(),
+        &proxy_name,
+        &test_url,
+        timeout,
+        provider_name.as_deref(),
+    )
+    .await
+    .stringify_err()
+}
