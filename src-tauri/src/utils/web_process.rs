@@ -132,10 +132,10 @@ pub fn reload_terminated_window() {
 /// (`resolve::window::on_web_content_process_terminated`), and Windows'
 /// WebView2 process is owned by the window; nothing to do here.
 #[cfg(not(target_os = "linux"))]
-pub fn terminate_main_web_process() {}
+pub const fn terminate_main_web_process() {}
 
 #[cfg(not(target_os = "linux"))]
-pub fn reload_terminated_window() {}
+pub const fn reload_terminated_window() {}
 
 // The marker state machine is part of the Linux-only termination pair.
 #[cfg(all(test, target_os = "linux"))]
