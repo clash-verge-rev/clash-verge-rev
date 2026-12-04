@@ -182,11 +182,6 @@ const handlers: Record<
       'settings.feedback.notifications.updater.withClashProxySuccess',
       msg,
     ),
-  update_failed_even_with_clash: (msg) =>
-    showNotice.error(
-      'settings.feedback.notifications.updater.withClashProxyFailed',
-      msg,
-    ),
   'reactivate_profiles::error': (msg) => showNotice.error(msg),
   update_failed: (msg) => showNotice.error(msg),
   'config_validate::boot_error': (msg) =>

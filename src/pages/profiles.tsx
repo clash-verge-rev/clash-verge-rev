@@ -545,55 +545,43 @@ const ProfilePage = () => {
   const setLoadingProfiles = useSetProfileLoading()
 
   const runProfileUpdates = useCallback(
-    async (uids: string[]) => {
-      if (uids.length === 0) return
+    async (items: IProfileItem[]) => {
+      if (items.length === 0) return
 
       const throttleMutate = throttle(mutateProfiles, 2000, {
         trailing: true,
       })
       let cursor = 0
 
-      const updateOne = async (uid: string) => {
-        try {
-          // Per-uid id: the worker pool must not dedupe distinct subscriptions.
-          await mutate(() => updateProfile(uid), {
-            id: `update-profile:${uid}`,
-            errorNotice: false,
-          })
-          throttleMutate()
-        } catch (err) {
-          if (failureCode(err) === 'PROFILE_RECOVERY_REQUIRED') {
-            showNotice.error(err)
-          }
-          console.error(`更新订阅 ${uid} 失败:`, err)
-        }
-      }
-
       const worker = async () => {
-        while (cursor < uids.length) {
-          const uid = uids[cursor++]
-          await updateOne(uid)
+        while (cursor < items.length) {
+          if (await updateProfile(items[cursor++])) throttleMutate()
         }
       }
 
       try {
-        const active = Math.min(PROFILE_UPDATE_WORKER_LIMIT, uids.length)
+        const active = Math.min(PROFILE_UPDATE_WORKER_LIMIT, items.length)
         await Promise.allSettled(Array.from({ length: active }, worker))
       } finally {
-        setLoadingProfiles(uids, false)
+        setLoadingProfiles(
+          items.map((item) => item.uid!),
+          false,
+        )
         void mutateProfiles()
       }
     },
     [mutateProfiles, setLoadingProfiles],
   )
   const onUpdateAll = useLockFn(async () => {
-    const items = profileItems.filter((e) => e.type === 'remote')
-    const target = items
-      .map((item) => item.uid!)
-      .filter((uid) => !loadingCache.has(uid))
-
-    setLoadingProfiles(target, true)
-    await runProfileUpdates(target)
+    const items = profileItems.filter(
+      (item) =>
+        item.type === 'remote' && item.uid && !loadingCache.has(item.uid),
+    )
+    setLoadingProfiles(
+      items.map((item) => item.uid!),
+      true,
+    )
+    await runProfileUpdates(items)
   })
 
   const onCopyLink = async () => {

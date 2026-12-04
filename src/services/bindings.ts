@@ -635,7 +635,6 @@ export type NoticeStatus =
   | 'app_restart::core_stop_failed'
   | 'app_quit::core_stop_failed'
   | 'update_with_clash_proxy'
-  | 'update_failed_even_with_clash'
   | 'reactivate_profiles::error'
   | 'update_failed'
   | 'config_validate::boot_error'

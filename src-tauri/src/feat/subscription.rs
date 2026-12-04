@@ -50,12 +50,7 @@ async fn refresh_source(uid: &str, ignore_auto_update: bool) -> Result<Option<Re
 }
 
 #[tracing::instrument(skip_all, level = "info", fields(uid = %uid, strategy = tracing::field::Empty, configured_elapsed = tracing::field::Empty, clash_elapsed = tracing::field::Empty, system_elapsed = tracing::field::Empty))]
-async fn perform_profile_update(
-    uid: &str,
-    source: RefreshSource,
-    overrides: Option<&PrfOption>,
-    is_manual_trigger: bool,
-) -> Result<()> {
+async fn perform_profile_update(uid: &str, source: RefreshSource, overrides: Option<&PrfOption>) -> Result<()> {
     let url = source.url.as_str();
     let options = PrfOption::merge(source.option.as_ref(), overrides);
     let download_options = options.as_ref();
@@ -113,26 +108,13 @@ async fn perform_profile_update(
         },
     )
     .await;
-    let last_err = match result {
-        Ok((strategy, downloaded)) => {
-            // A persistence error must not replay a successful download with another transport.
-            save_remote_refresh(uid, source.url, source.file, downloaded, options).await?;
-            if !matches!(strategy, Strategy::Configured) {
-                handle::Handle::notice(NoticeStatus::UpdateWithClashProxy, profile_name);
-            }
-            return Ok(());
-        }
-        Err(error) => error,
-    };
-
-    let last_err = mask_err(&last_err.to_string());
-    if is_manual_trigger {
-        handle::Handle::notice(
-            NoticeStatus::UpdateFailedEvenWithClash,
-            format!("{profile_name} - {last_err}"),
-        );
+    let (strategy, downloaded) = result.map_err(|err| anyhow::anyhow!(mask_err(&format!("{err:#}"))))?;
+    // A persistence error must not replay a successful download with another transport.
+    save_remote_refresh(uid, source.url, source.file, downloaded, options).await?;
+    if !matches!(strategy, Strategy::Configured) {
+        handle::Handle::notice(NoticeStatus::UpdateWithClashProxy, profile_name);
     }
-    bail!(last_err)
+    Ok(())
 }
 
 #[tracing::instrument(skip_all, level = "info", fields(uid = %uid, manual = is_manual_trigger))]
@@ -141,7 +123,7 @@ pub async fn update_profile(uid: &str, option: Option<&PrfOption>, is_manual_tri
 
     let profile_persisted = match subscription {
         Some(source) => {
-            perform_profile_update(uid, source, option, is_manual_trigger).await?;
+            perform_profile_update(uid, source, option).await?;
             true
         }
         None => false,
@@ -169,7 +151,9 @@ pub async fn update_profile(uid: &str, option: Option<&PrfOption>, is_manual_tri
                     message
                 };
                 logging!(error, Type::Config, "[订阅更新] 更新失败: {}", message);
-                handle::Handle::notice(NoticeStatus::UpdateFailed, message.as_str());
+                if !is_manual_trigger {
+                    handle::Handle::notice(NoticeStatus::UpdateFailed, message.as_str());
+                }
                 bail!(message);
             }
         }
