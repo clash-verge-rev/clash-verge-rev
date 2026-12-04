@@ -16,6 +16,7 @@ import ProxiesSvg from '@/assets/image/itemicon/proxies.svg?react'
 import RulesSvg from '@/assets/image/itemicon/rules.svg?react'
 import SettingsSvg from '@/assets/image/itemicon/settings.svg?react'
 import UnlockSvg from '@/assets/image/itemicon/unlock.svg?react'
+import ZjConnectionsPage from '@/zj/pages/zjconnections' // ZJ 定制
 
 import { navigationItems } from './_navigation-meta'
 import ConnectionsPage from './connections'
@@ -74,5 +75,11 @@ export const navItems: NavigationItem[] = [
     ...navigationItems.settings,
     icon: [<SettingsOutlinedIcon key="mui" />, <SettingsSvg key="svg" />],
     Component: SettingPage,
+  },
+  // ZJ 定制
+  {
+    ...navigationItems.zjConnections,
+    icon: [<LanguageOutlinedIcon key="mui" />, <ConnectionsSvg key="svg" />],
+    Component: ZjConnectionsPage,
   },
 ]

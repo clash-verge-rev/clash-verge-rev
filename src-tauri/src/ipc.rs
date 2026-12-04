@@ -80,6 +80,11 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::delete_profile,
             cmd::read_profile_file,
             cmd::save_profile_file,
+            crate::enhance::zj::zj_read_rules, // ZJ 定制
+            crate::enhance::zj::zj_save_rules, // ZJ 定制
+            crate::enhance::zj::zj_rules_path, // ZJ 定制
+            crate::enhance::zj::zj_read_settings, // ZJ 定制
+            crate::enhance::zj::zj_write_settings, // ZJ 定制
             cmd::get_next_update_time,
             cmd::create_local_backup,
             cmd::list_local_backup,

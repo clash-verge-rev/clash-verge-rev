@@ -22,4 +22,9 @@ export const navigationItems = {
     label: 'layout.components.navigation.tabs.settings',
     path: '/settings',
   },
+  // ZJ 定制
+  zjConnections: {
+    label: 'layout.components.navigation.tabs.zjConnections',
+    path: '/zjconnections',
+  },
 } as const

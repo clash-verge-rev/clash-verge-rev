@@ -5,6 +5,7 @@ mod merge;
 mod script;
 pub mod seq;
 mod tun;
+pub mod zj; // ZJ 定制
 
 use self::{
     chain::{AsyncChainItemFrom as _, ChainItem, ChainType},
@@ -931,6 +932,7 @@ pub async fn enhance(
     let config = authoritative.enforce(config);
     let config = ensure_tun_default_mtu(config);
     let config = ensure_lan_bind_address(config);
+    let config = zj::apply(config); // ZJ 定制
 
     let config = cleanup_proxy_groups(config);
     let config = use_sort(config);

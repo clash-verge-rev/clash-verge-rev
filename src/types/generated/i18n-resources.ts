@@ -252,6 +252,7 @@ export interface TranslationResources {
             rules: string
             settings: string
             unlock: string
+            zjConnections: string
           }
         }
         serviceMigration: {

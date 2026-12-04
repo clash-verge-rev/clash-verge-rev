@@ -314,6 +314,9 @@ importers:
       validator:
         specifier: ^13.15.35
         version: 13.15.35
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
     devDependencies:
       '@actions/github':
         specifier: ^9.1.1
