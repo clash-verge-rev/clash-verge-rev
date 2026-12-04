@@ -30,7 +30,7 @@ use clash_verge_logging::{Type, logging};
 #[cfg(target_os = "linux")]
 use tauri::{WebviewWindow, Wry};
 #[cfg(target_os = "linux")]
-use webkit2gtk::WebViewExt;
+use webkit2gtk::WebViewExt as _;
 
 /// The URI the main window had when its web process was terminated. WebKit
 /// cannot reload a page whose last committed URI it lost, so it is remembered
