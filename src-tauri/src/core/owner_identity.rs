@@ -210,6 +210,11 @@ mod windows_owner {
 
         if handle != INVALID_HANDLE_VALUE {
             let mut file = unsafe { std::fs::File::from_raw_handle(handle) };
+            if let Err(error) = descriptor.apply_dacl(file.as_raw_handle()) {
+                drop(file);
+                let _ = std::fs::remove_file(&token_path);
+                return Err(error);
+            }
             let mut token = [0_u8; TOKEN_BYTES];
             getrandom::fill(&mut token).context("failed to generate owner token")?;
             file.write_all(&token).context("failed to write owner token")?;
@@ -324,11 +329,18 @@ mod windows_owner {
             return Err(std::io::Error::last_os_error()).context("failed to create private current-user file");
         }
         let file = unsafe { std::fs::File::from_raw_handle(handle) };
-        validate_private_file(&file, descriptor.owner()?)?;
+        if let Err(error) = descriptor
+            .apply_dacl(file.as_raw_handle())
+            .and_then(|()| validate_private_file(&file, descriptor.owner()?))
+        {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return Err(error);
+        }
         Ok(file)
     }
 
-    fn open_file(path: &Path) -> Result<std::fs::File> {
+    pub(super) fn open_file(path: &Path) -> Result<std::fs::File> {
         let wide = wide_path(path)?;
         let handle = unsafe {
             CreateFileW(
@@ -347,7 +359,7 @@ mod windows_owner {
         Ok(unsafe { std::fs::File::from_raw_handle(handle) })
     }
 
-    fn validate_private_file(file: &std::fs::File, expected_owner: PSID) -> Result<()> {
+    pub(super) fn validate_private_file(file: &std::fs::File, expected_owner: PSID) -> Result<()> {
         let handle = file.as_raw_handle();
         let mut information = BY_HANDLE_FILE_INFORMATION::default();
         if unsafe { GetFileInformationByHandle(handle, &mut information) } == 0 {
@@ -728,10 +740,10 @@ mod windows_owner {
         }
     }
 
-    struct LocalSecurityDescriptor(PSECURITY_DESCRIPTOR);
+    pub(super) struct LocalSecurityDescriptor(PSECURITY_DESCRIPTOR);
 
     impl LocalSecurityDescriptor {
-        fn from_sid(sid: &str) -> Result<Self> {
+        pub(super) fn from_sid(sid: &str) -> Result<Self> {
             let sddl = format!("O:{sid}D:P(A;;FA;;;{sid})(A;;FA;;;SY)(A;;FA;;;BA)");
             let mut wide: Vec<u16> = sddl.encode_utf16().collect();
             wide.push(0);
@@ -751,7 +763,7 @@ mod windows_owner {
             Ok(Self(descriptor))
         }
 
-        fn owner(&self) -> Result<PSID> {
+        pub(super) fn owner(&self) -> Result<PSID> {
             let mut owner = std::ptr::null_mut();
             let mut defaulted = 0;
             if unsafe { GetSecurityDescriptorOwner(self.0, &mut owner, &mut defaulted) } == 0 || owner.is_null() {
@@ -760,7 +772,7 @@ mod windows_owner {
             Ok(owner)
         }
 
-        fn apply_dacl(&self, handle: *mut c_void) -> Result<()> {
+        pub(super) fn apply_dacl(&self, handle: *mut c_void) -> Result<()> {
             let mut present = 0;
             let mut defaulted = 0;
             let mut dacl = std::ptr::null_mut();
@@ -874,6 +886,41 @@ mod tests {
         assert!(open_private_current_user_file(&link).is_err());
 
         std::fs::remove_file(link)?;
+        std::fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn inherited_dacl_is_rejected_until_protected_dacl_is_applied() -> anyhow::Result<()> {
+        use super::windows_owner::{LocalSecurityDescriptor, current_sid, open_file, validate_private_file};
+        use std::os::windows::io::AsRawHandle as _;
+
+        let root = std::env::temp_dir().join(format!("cvr-inherited-dacl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir(&root)?;
+
+        let sid = current_sid()?;
+        let descriptor = LocalSecurityDescriptor::from_sid(&sid)?;
+        let expected_owner = descriptor.owner()?;
+
+        let inherited_file = root.join("singleton-instance.json.tmp");
+        drop(std::fs::File::create(&inherited_file)?);
+
+        let file = open_file(&inherited_file)?;
+        let err = match validate_private_file(&file, expected_owner) {
+            Ok(()) => anyhow::bail!("expected inherited DACL to fail protected-DACL validation"),
+            Err(error) => error,
+        };
+        assert!(
+            err.to_string().contains("current-user file DACL is not protected"),
+            "unexpected error: {err:#}"
+        );
+
+        descriptor.apply_dacl(file.as_raw_handle())?;
+        validate_private_file(&file, expected_owner)?;
+
+        drop(file);
         std::fs::remove_dir_all(root)?;
         Ok(())
     }
