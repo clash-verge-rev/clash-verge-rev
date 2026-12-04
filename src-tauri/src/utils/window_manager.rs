@@ -96,6 +96,7 @@ impl WindowManager {
                 // A fresh window supersedes any terminated-process marker left
                 // by the previous one (magpie: "a new page supersedes any
                 // reload marker").
+                #[cfg(target_os = "linux")]
                 crate::utils::web_process::forget_terminated();
                 logging!(debug, Type::Window, "窗口不存在，创建新窗口");
                 if Self::create_window(true).await {
