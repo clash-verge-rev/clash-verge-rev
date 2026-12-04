@@ -27,20 +27,24 @@
 use crate::utils::window_manager::WindowManager;
 #[cfg(target_os = "linux")]
 use clash_verge_logging::{Type, logging};
+#[cfg(target_os = "linux")]
 use tauri::{WebviewWindow, Wry};
 
 /// The URI the main window had when its web process was terminated. WebKit
 /// cannot reload a page whose last committed URI it lost, so it is remembered
 /// here and replayed by [`reload_terminated_window`].
+#[cfg(target_os = "linux")]
 static TERMINATED_URI: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// Whether the main window's web process was terminated by us (lightweight
 /// mode) and the page is therefore awaiting a reload on next activation.
+#[cfg(target_os = "linux")]
 static WEB_PROCESS_TERMINATED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 /// Marks that the main window's web process was terminated by us, remembering
 /// its URI for the reload. Safe to call from any thread.
+#[cfg(target_os = "linux")]
 pub fn note_terminated(window: &WebviewWindow<Wry>) {
     let uri = window.url().map(|u| u.to_string()).unwrap_or_default();
     if let Ok(mut slot) = TERMINATED_URI.lock() {
@@ -50,6 +54,7 @@ pub fn note_terminated(window: &WebviewWindow<Wry>) {
 }
 
 /// Clears the terminated marker (a fresh window supersedes it).
+#[cfg(target_os = "linux")]
 pub fn forget_terminated() {
     if let Ok(mut slot) = TERMINATED_URI.lock() {
         *slot = None;
@@ -59,6 +64,7 @@ pub fn forget_terminated() {
 
 /// Whether the main window's web process was terminated by us and its page is
 /// awaiting a reload on next activation.
+#[cfg(target_os = "linux")]
 pub fn web_process_awaiting_reload() -> bool {
     WEB_PROCESS_TERMINATED.load(std::sync::atomic::Ordering::Acquire)
 }
@@ -128,6 +134,9 @@ pub fn terminate_main_web_process() {}
 #[cfg(not(target_os = "linux"))]
 pub fn reload_terminated_window() {}
 
+// The marker state machine is exercised on every platform; the Linux-only
+// termination pair is covered by the cross-platform check of the marker
+// transitions (terminate sets it, activation clears it).
 #[cfg(test)]
 mod tests {
     use super::*;
