@@ -343,11 +343,8 @@ impl CoreManager {
             if !can_allow_sidecar_for_session(&mode, &status) {
                 anyhow::bail!("Sidecar continuation is not allowed from {mode:?} / {status:?}");
             }
-            #[cfg(target_os = "windows")]
             if matches!(*mode, RunningMode::NotRunning) {
-                clash_verge_service_ipc::execution::check_sidecar_available()
-                    .await
-                    .map_err(super::state::explain_core_occupancy)?;
+                crate::core::service::release_service_core_for_sidecar().await?;
             }
             if !matches!(status, ServiceStatus::SidecarAllowed) {
                 SERVICE_MANAGER.allow_sidecar_for_session()?;
@@ -416,6 +413,7 @@ impl CoreManager {
         let _life = self.lifecycle_lock.lock().await;
 
         self.controlled_stop_core_inner().await?;
+        crate::core::service::release_service_core_for_sidecar().await?;
 
         let result = run_uninstall_transition(
             || async {

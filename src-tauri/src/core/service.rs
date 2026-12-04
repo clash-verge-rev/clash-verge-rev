@@ -44,6 +44,7 @@ use std::{
 use tokio::{sync::watch, time::Instant};
 
 static OWNER_MONITOR_GENERATION: AtomicU64 = AtomicU64::new(0);
+static PENDING_SERVICE_START: Mutex<Option<PendingServiceStart>> = Mutex::new(None);
 static ACTIVE_SERVICE_SESSION: Mutex<Option<ActiveServiceSession>> = Mutex::new(None);
 static PENDING_SERVICE_REPAIR_NOTICE: AtomicBool = AtomicBool::new(false);
 static PENDING_SERVICE_OWNER_NOTICE: Mutex<Option<String>> = Mutex::new(None);
@@ -73,6 +74,29 @@ fn app_data_owner_command(credentials: &OwnerCredentials) -> Option<String> {
     };
     let path = credentials.app_data_dir.replace('\'', r"'\''");
     Some(format!("sudo chown -R {uid}:{gid} '{path}'"))
+}
+
+#[derive(Clone)]
+struct PendingServiceStart {
+    token: String,
+    service_replaced: bool,
+}
+
+impl PendingServiceStart {
+    const fn new(token: String) -> Self {
+        Self {
+            token,
+            service_replaced: false,
+        }
+    }
+
+    const fn released_after_repair(&self, status: &ServiceStatusSnapshot) -> bool {
+        self.service_replaced
+            && !status.is_active
+            && status.active_generation.is_none()
+            && status.core_pid.is_none()
+            && !status.desired_core_should_be_running
+    }
 }
 
 /// Capabilities of the service session that owns the running Core.
@@ -575,7 +599,26 @@ pub(crate) fn run_privileged_service_action(action: PendingAction) -> Result<()>
         PendingAction::Reinstall => (reinstall_service, "reinstall service"),
         PendingAction::ForceReinstall => (force_reinstall_service, "force reinstall service"),
     };
-    tokio::task::block_in_place(operation).with_context(|| format!("{label} failed"))
+    tokio::task::block_in_place(|| {
+        let pending_token = match action {
+            PendingAction::Reinstall | PendingAction::ForceReinstall => PENDING_SERVICE_START
+                .lock()
+                .as_ref()
+                .map(|pending| pending.token.clone()),
+            PendingAction::Install | PendingAction::Uninstall => None,
+        };
+        operation().with_context(|| format!("{label} failed"))?;
+        // Full repair acquires the stopped-service guard before replacing the daemon.
+        if let Some(token) = pending_token
+            && let Some(pending) = PENDING_SERVICE_START
+                .lock()
+                .as_mut()
+                .filter(|pending| pending.token == token)
+        {
+            pending.service_replaced = true;
+        }
+        Ok(())
+    })
 }
 
 /// Builds the same runtime bundle description for both service start and staging.
@@ -675,27 +718,87 @@ fn record_service_start_refusal<E: RunStateEnv>(
     refusal.into()
 }
 
-/// Sidecar stays blocked until a reinstall replaces the residual helper, so ask for repair.
-pub(super) fn record_residual_service(error: &anyhow::Error) {
-    if let Some(residual) = error.downcast_ref::<clash_verge_service_ipc::execution::ResidualServiceError>() {
-        RUN_STATE.observe(ServiceHealth::Unavailable(residual.to_string()));
+pub(super) fn require_service_core_released() -> Result<()> {
+    anyhow::ensure!(
+        PENDING_SERVICE_START.lock().is_none() && ACTIVE_SERVICE_SESSION.lock().is_none(),
+        "the previous Service core has not confirmed exit"
+    );
+    Ok(())
+}
+
+pub(super) async fn release_service_core_for_sidecar() -> Result<()> {
+    let pending = PENDING_SERVICE_START.lock().clone();
+    if pending.is_none() {
+        if active_service_session().is_ok() {
+            return stop_core_by_service().await;
+        }
+        if matches!(RUN_STATE.state().health, ServiceHealth::NotInstalled) {
+            return Ok(());
+        }
     }
+    let credentials = current_owner_credentials()?;
+    let status = tokio::time::timeout(
+        Duration::from_secs(2),
+        clash_verge_service_ipc::get_status(&credentials),
+    )
+    .await
+    .context("timed out confirming the previous Service core exited")??;
+    anyhow::ensure!(status.code == 0, "Service status failed: {}", status.message);
+    let status = status.data.context("Service omitted owner status")?;
+    let Some(pending) = pending else {
+        anyhow::ensure!(
+            !status.is_active || (status.core_pid.is_none() && !status.desired_core_should_be_running),
+            "the Service is running or recovering this owner's core; stop it before switching"
+        );
+        return Ok(());
+    };
+    if pending.released_after_repair(&status) {
+        PENDING_SERVICE_START.lock().take();
+        clear_active_service_session();
+        return Ok(());
+    }
+    // A lost Start reply may have committed. Only its proposed token can stop that generation.
+    let generation = status
+        .active_generation
+        .context("the previous Service start has not confirmed exit; repair the Service before switching")?;
+    let stopped = clash_verge_service_ipc::stop_clash(
+        &credentials,
+        &OwnerSessionProof {
+            generation,
+            token: pending.token,
+        },
+    )
+    .await?;
+    anyhow::ensure!(
+        stopped.code == 0,
+        "could not confirm Service core exit: {}",
+        stopped.message
+    );
+    PENDING_SERVICE_START.lock().take();
+    clear_active_service_session();
+    Ok(())
 }
 
 /// 尝试使用服务启动core
 #[tracing::instrument(skip_all, level = "info", fields(generation = tracing::field::Empty, staging = tracing::field::Empty, code = tracing::field::Empty, outcome = tracing::field::Empty))]
-pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()> {
-    clear_active_service_session();
-
+async fn start_with_existing_service(
+    config_file: &Path,
+    start: &tokio::sync::OnceCell<StartClashRequest>,
+) -> Result<()> {
     let credentials = current_owner_credentials()?;
-    let runtime = collect_service_runtime_bundle(config_file).await?;
-    let request = StartClashRequest {
-        runtime,
-        proposed_session_token: generate_service_session_token()?,
-        macos_proxy: None,
-    };
-
-    let response = match clash_verge_service_ipc::start_clash(&credentials, &request).await {
+    let request = start
+        .get_or_try_init(|| async {
+            Ok::<_, anyhow::Error>(StartClashRequest {
+                runtime: collect_service_runtime_bundle(config_file).await?,
+                proposed_session_token: generate_service_session_token()?,
+                macos_proxy: None,
+            })
+        })
+        .await?;
+    let previous = PENDING_SERVICE_START
+        .lock()
+        .replace(PendingServiceStart::new(request.proposed_session_token.clone()));
+    let response = match clash_verge_service_ipc::start_clash(&credentials, request).await {
         Ok(response) => response,
         Err(error) => {
             tracing::Span::current().record("outcome", "ipc-unreachable");
@@ -707,6 +810,16 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
     if response.code > 0 {
         tracing::Span::current().record("code", response.code);
         tracing::Span::current().record("outcome", "refused");
+        if matches!(response.code,
+            code if code == ServiceErrorCode::InvalidInstallLocation as u16
+                || code == ServiceErrorCode::InvalidRuntimeAsset as u16
+                || code == ServiceErrorCode::AppDataRootNotOwned as u16
+                || code == ServiceErrorCode::UnauthorizedOwner as u16
+                || code == ServiceErrorCode::ProtocolMismatch as u16
+                || code == ServiceErrorCode::ProxyClearFailed as u16
+        ) {
+            *PENDING_SERVICE_START.lock() = previous;
+        }
         let err_msg = response.message;
         logging!(
             error,
@@ -729,7 +842,7 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
             &RUN_STATE,
             ServiceStartRefusal {
                 code: response.code,
-                core_path: request.runtime.core_path,
+                core_path: request.runtime.core_path.clone(),
                 message: err_msg,
             },
         ));
@@ -742,13 +855,14 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
     *ACTIVE_SERVICE_SESSION.lock() = Some(ActiveServiceSession {
         proof: Arc::new(OwnerSessionProof {
             generation: result.session.generation,
-            token: request.proposed_session_token,
+            token: request.proposed_session_token.clone(),
         }),
         supports_runtime_staging: capabilities.runtime_staging,
         supports_runtime_file_read: capabilities.runtime_file_read,
         supports_runtime_geo_read: capabilities.runtime_geo_read,
     });
 
+    PENDING_SERVICE_START.lock().take();
     // PAC follows the Running Mode; the caller opens it via `core_started(Service)`.
     start_owner_monitor();
     tracing::Span::current().record("outcome", "started");
@@ -764,7 +878,10 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
 }
 
 // 以服务启动core
-pub(super) async fn run_core_by_service(config_file: &Path) -> Result<()> {
+pub(super) async fn run_core_by_service(
+    config_file: &Path,
+    start: &tokio::sync::OnceCell<StartClashRequest>,
+) -> Result<()> {
     SERVICE_MANAGER.refresh().await?;
 
     let status = SERVICE_MANAGER.current().await;
@@ -773,7 +890,7 @@ pub(super) async fn run_core_by_service(config_file: &Path) -> Result<()> {
     }
 
     logging!(info, Type::Service, "服务已运行且版本匹配，直接使用");
-    start_with_existing_service(config_file).await
+    start_with_existing_service(config_file, start).await
 }
 
 async fn capture_generation_before<F, Fut, T>(generation: &AtomicU64, operation: F) -> (u64, T)
@@ -1683,6 +1800,11 @@ async fn recover_after_owner_loss_while_locked(reason: OwnerRecoveryReason) {
     if policy.reset_system_proxy {
         clear_proxy_after_owner_loss().await;
     }
+    if matches!(reason, OwnerRecoveryReason::TransportFailure)
+        && let Ok(session) = active_service_session()
+    {
+        *PENDING_SERVICE_START.lock() = Some(PendingServiceStart::new(session.token.clone()));
+    }
     clear_active_service_session();
     CoreManager::global().core_stopped();
     // A displaced Service may still run TUN for its new owner, and DNS settings are system-wide.
@@ -1967,6 +2089,33 @@ mod tests {
 
     async fn status_of_settled(store: &RunStateStore<FakeEnv>) -> ServiceStatus {
         ServiceStatus::from_run_state(&store.settled().await)
+    }
+
+    #[test]
+    fn an_idle_snapshot_releases_an_ambiguous_start_only_after_repair() {
+        let mut pending = super::PendingServiceStart::new("lost-reply".into());
+        let mut status = clash_verge_service_ipc::ServiceStatusSnapshot {
+            is_active: false,
+            active_generation: None,
+            core_pid: None,
+            desired_core_should_be_running: false,
+            service_state: clash_verge_service_ipc::ServiceLifecycleState::Running,
+            core_started_at: None,
+            last_core_exit_reason: None,
+            restart_count: 0,
+            last_recovery_at: None,
+            desired_generation: 0,
+            desired_updated_at: 0,
+            desired_persistence_error: None,
+        };
+        assert!(!pending.released_after_repair(&status));
+        pending.service_replaced = true;
+        assert!(pending.released_after_repair(&status));
+        status.active_generation = Some(1);
+        assert!(!pending.released_after_repair(&status));
+        status.active_generation = None;
+        status.desired_core_should_be_running = true;
+        assert!(!pending.released_after_repair(&status));
     }
 
     #[test]
