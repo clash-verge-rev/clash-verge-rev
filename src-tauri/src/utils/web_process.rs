@@ -109,7 +109,7 @@ pub fn reload_terminated_window() {
     let Some(window) = WindowManager::get_main_window() else {
         return;
     };
-    if let Err(err) = window.with_webview(|webview| {
+    if let Err(err) = window.with_webview(move |webview| {
         use webkit2gtk::WebViewExt;
         let view = webview.inner();
         match uri.as_deref() {
