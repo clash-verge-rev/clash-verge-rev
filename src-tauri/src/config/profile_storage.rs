@@ -127,12 +127,16 @@ pub(super) async fn commit_refresh(
     body: tristr::alias::String,
 ) -> Result<super::IProfiles> {
     #[cfg(any(unix, all(windows, feature = "profile-store-windows")))]
-    return commit_recoverable_refresh(uid, candidate, body).await;
+    let mut candidate = commit_recoverable_refresh(uid, candidate, body).await?;
     #[cfg(not(any(unix, all(windows, feature = "profile-store-windows"))))]
-    {
+    let mut candidate = {
         write_legacy_refresh(&crate::utils::dirs::app_home_dir()?, &uid, &candidate, body.as_bytes()).await?;
-        Ok(candidate)
+        candidate
+    };
+    for item in candidate.items.iter_mut().flatten() {
+        item.file_data = None;
     }
+    Ok(candidate)
 }
 
 #[cfg(any(not(unix), test))]
@@ -161,9 +165,72 @@ async fn write_legacy_refresh(
     .await
     .with_context(|| format!("profile body {file} may be incomplete; the index was not updated"))?;
     drop(target);
-    super::profiles::save_profile_index(&root.join(crate::utils::dirs::PROFILE_YAML), candidate)
-        .await
-        .with_context(|| format!("profile body was written to {file}, but the index was not updated"))
+    let mut created = Vec::new();
+    let result: Result<()> = async {
+        for item in candidate.items.iter().flatten() {
+            let Some(data) = &item.file_data else { continue };
+            let name = item.file.as_deref().context("missing companion filename")?;
+            super::profiles::validate_profile_file(name)?;
+            let path = root.join(crate::utils::dirs::PROFILES_DIR).join(name);
+            let mut options = tokio::fs::OpenOptions::new();
+            options.create_new(true).write(true);
+            #[cfg(windows)]
+            {
+                use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_GENERIC_WRITE, FILE_SHARE_READ};
+                options
+                    .access_mode(FILE_GENERIC_WRITE | DELETE)
+                    .share_mode(FILE_SHARE_READ);
+            }
+            let mut file = options.open(&path).await?;
+            let written = async {
+                file.write_all(data.as_bytes()).await?;
+                file.flush().await
+            }
+            .await;
+            created.push((path, file));
+            written?;
+        }
+        super::profiles::save_profile_index(&root.join(crate::utils::dirs::PROFILE_YAML), candidate).await
+    }
+    .await;
+    if let Err(error) = result {
+        let mut error = error;
+        for (path, file) in created {
+            #[cfg(windows)]
+            let cleanup = {
+                use std::os::windows::io::AsRawHandle as _;
+                use windows_sys::Win32::Storage::FileSystem::{
+                    FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
+                };
+                let disposition = FILE_DISPOSITION_INFO { DeleteFile: 1 };
+                // Remove only the file this refresh created, even if its parent has been renamed.
+                let deleted = unsafe {
+                    SetFileInformationByHandle(
+                        file.as_raw_handle(),
+                        FileDispositionInfo,
+                        (&raw const disposition).cast(),
+                        std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
+                    )
+                };
+                if deleted == 0 {
+                    Err(std::io::Error::last_os_error())
+                } else {
+                    Ok(())
+                }
+            };
+            #[cfg(not(windows))]
+            let cleanup = {
+                drop(file);
+                tokio::fs::remove_file(&path).await
+            };
+            if let Err(cleanup) = cleanup {
+                error = error.context(format!("failed to clean up {}: {cleanup}", path.display()));
+            }
+        }
+        return Err(error)
+            .with_context(|| format!("profile body was written to {file}, but the index was not updated"));
+    }
+    Ok(())
 }
 
 #[cfg(any(unix, all(windows, feature = "profile-store-windows")))]
@@ -263,10 +330,13 @@ mod tests {
         let root = home.path();
         std::fs::create_dir(root.join("profiles"))?;
         std::fs::create_dir(root.join("profiles.yaml"))?;
-        let profiles = serde_yaml_ng::from_str("items: [{uid: r, file: old.yaml}]")?;
+        let mut profiles: super::super::IProfiles =
+            serde_yaml_ng::from_str("items: [{uid: r, file: old.yaml}, {uid: s, type: script, file: s.js}]")?;
+        profiles.get_item_mut("s")?.file_data = Some("template".into());
         let result = write_legacy_refresh(root, "r", &profiles, b"new body").await;
         assert_eq!(std::fs::read(root.join("profiles/old.yaml"))?, b"new body");
         assert!(result.unwrap_err().to_string().contains("body was written"));
+        assert!(!root.join("profiles/s.js").exists());
         Ok(())
     }
 }

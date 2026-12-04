@@ -110,7 +110,7 @@ async fn perform_profile_update(uid: &str, source: RefreshSource, overrides: Opt
     .await;
     let (strategy, downloaded) = result.map_err(|err| anyhow::anyhow!(mask_err(&format!("{err:#}"))))?;
     // A persistence error must not replay a successful download with another transport.
-    save_remote_refresh(uid, source.url, source.file, downloaded, options).await?;
+    save_remote_refresh(uid, source.url, source.file, downloaded).await?;
     if !matches!(strategy, Strategy::Configured) {
         handle::Handle::notice(NoticeStatus::UpdateWithClashProxy, profile_name);
     }

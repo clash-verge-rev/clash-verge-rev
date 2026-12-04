@@ -278,7 +278,7 @@ export const HomeProfileCard = ({
 
     setUpdating(true)
     try {
-      if (!(await updateProfile(current, current.option ?? undefined))) return
+      if (!(await updateProfile(current))) return
       onProfileUpdated?.()
 
       // 刷新首页数据

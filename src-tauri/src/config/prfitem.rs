@@ -44,15 +44,26 @@ pub(super) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> 
     }
 }
 
-async fn append_companion_item(item: &mut PrfItem) -> Result<String> {
-    profiles::append_profile(item).await?;
-    item.uid
-        .clone()
-        .ok_or_else(|| anyhow::anyhow!("appended companion item has no uid"))
+fn missing_companions(options: &mut PrfOption) -> Vec<PrfItem> {
+    let mut companions = Vec::new();
+    for (reference, build) in [
+        (&mut options.merge, (|| build_merge_profile(None)) as fn() -> PrfItem),
+        (&mut options.script, || build_script_profile(None)),
+        (&mut options.rules, from_rules),
+        (&mut options.proxies, from_proxies),
+        (&mut options.groups, from_groups),
+    ] {
+        if reference.is_none() {
+            let item = build();
+            *reference = item.uid.clone();
+            companions.push(item);
+        }
+    }
+    companions
 }
 
-async fn prepare_profile_options(source: Option<&PrfOption>) -> Result<PrfOption> {
-    let mut options = PrfOption {
+fn creation_options(source: Option<&PrfOption>) -> PrfOption {
+    PrfOption {
         update_interval: source.and_then(|options| options.update_interval),
         merge: source.and_then(|options| options.merge.clone()),
         script: source.and_then(|options| options.script.clone()),
@@ -60,23 +71,14 @@ async fn prepare_profile_options(source: Option<&PrfOption>) -> Result<PrfOption
         proxies: source.and_then(|options| options.proxies.clone()),
         groups: source.and_then(|options| options.groups.clone()),
         ..PrfOption::default()
-    };
-    if options.merge.is_none() {
-        options.merge = Some(append_companion_item(&mut build_merge_profile(None)).await?);
     }
-    if options.script.is_none() {
-        options.script = Some(append_companion_item(&mut build_script_profile(None)).await?);
+}
+
+async fn append_companions(companions: Vec<PrfItem>) -> Result<()> {
+    for mut item in companions {
+        profiles::append_profile(&mut item).await?;
     }
-    if options.rules.is_none() {
-        options.rules = Some(append_companion_item(&mut from_rules()).await?);
-    }
-    if options.proxies.is_none() {
-        options.proxies = Some(append_companion_item(&mut from_proxies()).await?);
-    }
-    if options.groups.is_none() {
-        options.groups = Some(append_companion_item(&mut from_groups()).await?);
-    }
-    Ok(options)
+    Ok(())
 }
 
 async fn from_local(
@@ -87,7 +89,8 @@ async fn from_local(
 ) -> Result<PrfItem> {
     let uid = help::get_uid("L").into();
     let file = format!("{uid}.yaml").into();
-    let options = prepare_profile_options(option).await?;
+    let mut options = creation_options(option);
+    append_companions(missing_companions(&mut options)).await?;
     Ok(PrfItem {
         uid: Some(uid),
         itype: Some("local".into()),
@@ -113,12 +116,16 @@ pub(crate) struct DownloadedSubscription {
     body: String,
 }
 
-pub(crate) struct RemoteProfileRefresh {
-    pub(super) extra: Option<PrfExtra>,
-    pub(super) home: Option<String>,
-    pub(super) updated: usize,
-    pub(super) option: PrfOption,
-    pub(super) body: String,
+impl DownloadedSubscription {
+    pub(super) fn apply(self, item: &mut PrfItem) -> (String, Vec<PrfItem>) {
+        let option = item.option.get_or_insert_with(PrfOption::default);
+        option.update_interval = option.update_interval.or(self.update_interval_minutes);
+        option.allow_auto_update.get_or_insert(true);
+        item.home = self.home;
+        item.extra = self.extra;
+        item.updated = Some(chrono::Local::now().timestamp() as usize);
+        (self.body, missing_companions(option))
+    }
 }
 
 pub(crate) async fn build_remote_profile(
@@ -135,28 +142,22 @@ pub(crate) async fn build_remote_profile(
         .or_else(|| downloaded.suggested_name.take().map(Into::into))
         .unwrap_or_else(|| "Remote File".into());
     let url = downloaded.url.as_str().into();
-    let RemoteProfileRefresh {
-        extra,
-        home,
-        updated,
-        option,
-        body,
-    } = prepare_remote_refresh(downloaded, option).await?;
-
-    Ok(PrfItem {
+    let mut options = creation_options(option);
+    options.allow_auto_update = option.and_then(|value| value.allow_auto_update);
+    let mut item = PrfItem {
         uid: Some(uid),
         itype: Some("remote".into()),
         name: Some(name),
         desc: desc.cloned(),
         file: Some(file),
         url: Some(url),
-        selected: None,
-        extra,
-        option: Some(option),
-        home,
-        updated: Some(updated),
-        file_data: Some(body),
-    })
+        option: Some(options),
+        ..Default::default()
+    };
+    let (body, companions) = downloaded.apply(&mut item);
+    append_companions(companions).await?;
+    item.file_data = Some(body);
+    Ok(item)
 }
 
 pub(crate) fn subscription_proxy(options: Option<&PrfOption>) -> ProxyType {
@@ -209,22 +210,6 @@ pub(crate) async fn download_subscription(
         body: document.body.into(),
         url,
         extra,
-    })
-}
-
-pub(crate) async fn prepare_remote_refresh(
-    downloaded: DownloadedSubscription,
-    option: Option<&PrfOption>,
-) -> Result<RemoteProfileRefresh> {
-    let mut options = prepare_profile_options(option).await?;
-    options.update_interval = options.update_interval.or(downloaded.update_interval_minutes);
-    options.allow_auto_update = Some(option.and_then(|options| options.allow_auto_update).unwrap_or(true));
-    Ok(RemoteProfileRefresh {
-        extra: downloaded.extra,
-        home: downloaded.home,
-        updated: chrono::Local::now().timestamp() as usize,
-        option: options,
-        body: downloaded.body,
     })
 }
 
@@ -380,7 +365,14 @@ mod tests {
             ..option
         };
         let downloaded = download_subscription(&url, Some(&refresh_option), ProxyType::None).await?;
-        let refresh = prepare_remote_refresh(downloaded, Some(&refresh_option)).await?;
+        let mut refresh = PrfItem {
+            option: Some(PrfOption {
+                groups: None,
+                ..refresh_option.clone()
+            }),
+            ..Default::default()
+        };
+        let (body, companions) = downloaded.apply(&mut refresh);
         server.await??;
         assert_eq!(item.itype.as_deref(), Some("remote"));
         assert_eq!(item.name.as_deref(), Some("remote.yaml"));
@@ -393,16 +385,19 @@ mod tests {
         assert_eq!(fetched_option.update_interval, Some(0));
         assert_eq!(fetched_option.allow_auto_update, Some(false));
 
-        assert_eq!(refresh.body.as_str(), BODY);
+        assert_eq!(body.as_str(), BODY);
         assert_eq!(refresh.home, item.home);
         let usage = refresh.extra.context("expected refresh usage")?;
         assert_eq!((usage.upload, usage.download, usage.total, usage.expire), (1, 2, 3, 4));
+        assert_eq!(companions.len(), 1);
+        assert_eq!(companions[0].itype.as_deref(), Some("groups"));
         assert_eq!(
             refresh.option,
-            PrfOption {
+            Some(PrfOption {
                 update_interval: Some(120),
-                ..fetched_option
-            }
+                groups: companions[0].uid.clone(),
+                ..refresh_option
+            })
         );
         Ok(())
     }

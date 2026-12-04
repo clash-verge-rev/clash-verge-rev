@@ -126,3 +126,50 @@ fn recovery_identifies_the_interrupted_subscription_from_its_verified_index()
     assert!(matches!(recover_pending(root), Err(StoreError::StagedChecksumMismatch)));
     Ok(())
 }
+
+#[cfg(feature = "test-support")]
+#[test]
+fn legacy_companions_follow_the_refresh_decision() -> Result<(), clash_verge_profile_store::StoreError> {
+    for phase in ["prepared", "companion-installed", "decision-removed"] {
+        let home = tempfile::tempdir()?;
+        let root = home.path();
+        let profiles = root.join("profiles");
+        fs::create_dir(&profiles)?;
+        let old = "items: [{uid: r, type: remote, file: r.yaml}]";
+        fs::write(root.join("profiles.yaml"), old)?;
+        fs::write(profiles.join("r.yaml"), b"old")?;
+        let mut candidate: IProfiles = serde_yaml_ng::from_str(
+            "items: [{uid: r, type: remote, file: r.yaml, option: {script: s}}, {uid: s, type: script, file: s.js}]",
+        )?;
+        candidate.get_item_mut("s")?.file_data = Some("template".into());
+        let result = Session::open(root)?.commit_observed("r", &candidate, b"new", &mut |checkpoint| {
+            if checkpoint == phase {
+                return Err(std::io::Error::other("interrupted").into());
+            }
+            Ok(())
+        });
+        if phase == "decision-removed" {
+            assert!(matches!(result, CommitOutcome::CommittedCleanupPending(_)));
+            fs::write(profiles.join("s.js"), b"edited")?;
+            assert!(clash_verge_profile_store::recover_pending(root).is_err());
+            assert_eq!(fs::read(profiles.join("s.js"))?, b"edited");
+            assert!(root.join(clash_verge_profile_store::RECOVERY_JOURNAL_NAME).exists());
+            continue;
+        }
+        assert_eq!(fs::read_to_string(root.join("profiles.yaml"))?, old);
+        if phase == "prepared" {
+            assert!(matches!(result, CommitOutcome::Retryable(_)));
+            clash_verge_profile_store::recover_pending(root)?;
+            assert!(!profiles.join("s.js").exists());
+            assert_eq!(fs::read(profiles.join("r.yaml"))?, b"old");
+        } else {
+            assert!(matches!(result, CommitOutcome::NeedsRecovery(_)));
+            clash_verge_profile_store::recover_pending(root)?;
+            let stored: IProfiles = serde_yaml_ng::from_slice(&fs::read(root.join("profiles.yaml"))?)?;
+            assert_eq!(stored.get_item("s")?.file.as_deref(), Some("s.js"));
+            assert_eq!(fs::read(profiles.join("r.yaml"))?, b"new");
+            assert_eq!(fs::read(profiles.join("s.js"))?, b"template");
+        }
+    }
+    Ok(())
+}

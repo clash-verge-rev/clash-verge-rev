@@ -1,6 +1,6 @@
 use super::{
     PrfItem, PrfOption, PrfSelected, patch_opt_field,
-    prfitem::{DownloadedSubscription, build_profile, prepare_remote_refresh},
+    prfitem::{DownloadedSubscription, build_profile},
     profile_storage,
 };
 use crate::core::notify::{Refresh, announce};
@@ -310,7 +310,6 @@ pub(crate) async fn save_remote_refresh(
     url: String,
     file: Option<String>,
     downloaded: DownloadedSubscription,
-    options: Option<PrfOption>,
 ) -> Result<()> {
     let uid = uid.to_owned();
     // Dropping the caller must not separate an issued disk write from its Draft publication.
@@ -318,30 +317,25 @@ pub(crate) async fn save_remote_refresh(
         let _profile_write = PROFILE_WRITE_LOCK.lock().await;
         anyhow::ensure!(!handle::Handle::global().is_exiting(), "application is exiting");
         let draft = Config::profiles().await;
-        let snapshot = draft.data_arc();
-        let source = snapshot.get_item(&uid)?;
-        check_refresh_source(source, &url, file.as_ref())?;
-        let name = source.name.clone();
-        drop(snapshot);
-        let refresh = prepare_remote_refresh(downloaded, options.as_ref()).await?;
+        let mut name = None;
         let mut storage_guard = None;
         let mut persisted = false;
         let result = {
             let storage_guard = &mut storage_guard;
             let persisted = &mut persisted;
+            let name = &mut name;
             draft
                 .with_data_modify(|mut candidate| async move {
                     *storage_guard = Some(profile_storage::write().await?);
                     let profile = candidate.get_item_mut(&uid)?;
                     check_refresh_source(profile, &url, file.as_ref())?;
-                    profile.extra = refresh.extra;
-                    profile.updated = Some(refresh.updated);
-                    profile.home = refresh.home;
-                    profile.option = PrfOption::merge(profile.option.as_ref(), Some(&refresh.option));
+                    *name = profile.name.clone();
+                    let (body, companions) = downloaded.apply(profile);
                     profile
                         .file
                         .get_or_insert_with(|| format!("{}.yaml", help::get_uid("R")).into());
-                    let candidate = profile_storage::commit_refresh(uid, candidate, refresh.body).await?;
+                    candidate.items.get_or_insert_with(Vec::new).extend(companions);
+                    let candidate = profile_storage::commit_refresh(uid, candidate, body).await?;
                     *persisted = true;
                     Ok((candidate, ()))
                 })
