@@ -134,10 +134,8 @@ pub fn terminate_main_web_process() {}
 #[cfg(not(target_os = "linux"))]
 pub fn reload_terminated_window() {}
 
-// The marker state machine is exercised on every platform; the Linux-only
-// termination pair is covered by the cross-platform check of the marker
-// transitions (terminate sets it, activation clears it).
-#[cfg(test)]
+// The marker state machine is part of the Linux-only termination pair.
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
