@@ -29,6 +29,8 @@ use crate::utils::window_manager::WindowManager;
 use clash_verge_logging::{Type, logging};
 #[cfg(target_os = "linux")]
 use tauri::{WebviewWindow, Wry};
+#[cfg(target_os = "linux")]
+use webkit2gtk::WebViewExt;
 
 /// The URI the main window had when its web process was terminated. WebKit
 /// cannot reload a page whose last committed URI it lost, so it is remembered
@@ -46,7 +48,10 @@ static WEB_PROCESS_TERMINATED: std::sync::atomic::AtomicBool =
 /// its URI for the reload. Safe to call from any thread.
 #[cfg(target_os = "linux")]
 pub fn note_terminated(window: &WebviewWindow<Wry>) {
-    let uri = window.url().map(|u| u.to_string()).unwrap_or_default();
+    let uri = match window.url() {
+        Ok(u) => u.to_string(),
+        Err(_) => String::new(),
+    };
     if let Ok(mut slot) = TERMINATED_URI.lock() {
         *slot = Some(uri);
     }
@@ -80,7 +85,6 @@ pub fn terminate_main_web_process() {
         return;
     };
     if let Err(err) = window.with_webview(|webview| {
-        use webkit2gtk::WebViewExt;
         webview.inner().terminate_web_process();
     }) {
         logging!(
@@ -110,7 +114,6 @@ pub fn reload_terminated_window() {
         return;
     };
     if let Err(err) = window.with_webview(move |webview| {
-        use webkit2gtk::WebViewExt;
         let view = webview.inner();
         match uri.as_deref() {
             Some(uri) if !uri.is_empty() => view.load_uri(uri),
