@@ -1343,7 +1343,7 @@ dependencies = [
 [[package]]
 name = "clash_verge_service_ipc"
 version = "2.8.3"
-source = "git+https://github.com/clash-verge-rev/clash-verge-service-ipc.git?rev=ecb3a5ee63813df0cd1b44d2d99690bd635d4c92#ecb3a5ee63813df0cd1b44d2d99690bd635d4c92"
+source = "git+https://github.com/clash-verge-rev/clash-verge-service-ipc.git?rev=0f90be5105380e63978b2e77ecf8ecb266ebb0f3#0f90be5105380e63978b2e77ecf8ecb266ebb0f3"
 dependencies = [
  "anyhow",
  "kode-bridge",
@@ -4005,7 +4005,6 @@ dependencies = [
  "httparse",
  "libc",
  "parking_lot 0.13.0",
- "path-tree",
  "pin-project-lite",
  "rand 0.10.2",
  "serde",
@@ -5156,15 +5155,6 @@ name = "pastey"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
-
-[[package]]
-name = "path-tree"
-version = "0.8.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2a97453bc21a968f722df730bfe11bd08745cb50d1300b0df2bda131dece136"
-dependencies = [
- "smallvec",
-]
 
 [[package]]
 name = "pathsearch"

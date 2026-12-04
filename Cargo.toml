@@ -74,7 +74,7 @@ clash-verge-runtime-bundle = { path = "crates/clash-verge-runtime-bundle" }
 clash-verge-proxy-view = { path = "crates/clash-verge-proxy-view" }
 clash-verge-profile = { path = "crates/clash-verge-profile" }
 clash-verge-backup-archive = { path = "crates/clash-verge-backup-archive" }
-clash_verge_service_ipc = { git = "https://github.com/clash-verge-rev/clash-verge-service-ipc.git", rev = "ecb3a5ee63813df0cd1b44d2d99690bd635d4c92", version = "2.8.3", default-features = false }
+clash_verge_service_ipc = { git = "https://github.com/clash-verge-rev/clash-verge-service-ipc.git", rev = "0f90be5105380e63978b2e77ecf8ecb266ebb0f3", version = "2.8.3", default-features = false }
 tracing-estuary = { git = "https://github.com/Tunglies/tracing-estuary.git", branch = "main" }
 tauri-plugin-clash-verge-sysinfo = { path = "crates/tauri-plugin-clash-verge-sysinfo" }
 tracing = "0.1.44"
