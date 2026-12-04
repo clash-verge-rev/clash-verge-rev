@@ -19,9 +19,6 @@ pub enum NoticeStatus {
     ServiceCoreRepairRequired,
     #[serde(rename = "service_core::app_data_not_owned")]
     ServiceCoreAppDataNotOwned,
-    #[serde(rename = "service_core::sidecar_fallback")]
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-    ServiceCoreSidecarFallback,
     #[serde(rename = "dns_override::auto_disabled")]
     DnsOverrideAutoDisabled,
     #[serde(rename = "enhance::discarded_keys")]
@@ -81,14 +78,13 @@ impl NoticeStatus {
     /// test both derive their variant list from here; expected strings stay
     /// hand-written in the test so renames cannot slip through.
     #[cfg(test)]
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 32] = [
         Self::ImportSubUrlOk,
         Self::ImportSubUrlError,
         Self::SetConfigError,
         Self::CoreStartError,
         Self::ServiceCoreRepairRequired,
         Self::ServiceCoreAppDataNotOwned,
-        Self::ServiceCoreSidecarFallback,
         Self::DnsOverrideAutoDisabled,
         Self::EnhanceDiscardedKeys,
         Self::TunModeAutoDisabled,
@@ -132,7 +128,6 @@ mod tests {
             "core_start::error",
             "service_core::repair_required",
             "service_core::app_data_not_owned",
-            "service_core::sidecar_fallback",
             "dns_override::auto_disabled",
             "enhance::discarded_keys",
             "tun_mode::auto_disabled",

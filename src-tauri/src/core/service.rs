@@ -10,8 +10,8 @@ use crate::{
         owner_identity::current_owner_credentials,
         proxy_control,
         runstate::{
-            CORE_REJECTED_PREFIX, OwnerRecoveryReason, OwnerSample, OwnerStep, OwnerWatch, PendingAction, RUN_STATE,
-            ReadyWaitError, RunState, RunStateEnv, RunStateStore, ServiceHealth,
+            OwnerRecoveryReason, OwnerSample, OwnerStep, OwnerWatch, PendingAction, RUN_STATE, ReadyWaitError,
+            RunState, RunStateEnv, RunStateStore, ServiceHealth,
         },
         tray::Tray,
     },
@@ -45,42 +45,17 @@ use tokio::{sync::watch, time::Instant};
 
 static OWNER_MONITOR_GENERATION: AtomicU64 = AtomicU64::new(0);
 static ACTIVE_SERVICE_SESSION: Mutex<Option<ActiveServiceSession>> = Mutex::new(None);
-static PENDING_SERVICE_FALLBACK_NOTICE: Mutex<Option<String>> = Mutex::new(None);
 static PENDING_SERVICE_REPAIR_NOTICE: AtomicBool = AtomicBool::new(false);
 static PENDING_SERVICE_OWNER_NOTICE: Mutex<Option<String>> = Mutex::new(None);
 
-/// Why the Service was unavailable when the core fell back to Sidecar.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
-#[serde(tag = "kind", content = "reason", rename_all = "camelCase")]
-pub enum ServiceFallbackNotice {
-    Unavailable,
-    CoreRejected(String),
-    NotAutoStarted,
-}
-
+#[cfg(windows)]
 /// The release installer registers AutoStart.
 const SERVICE_NOT_AUTO_STARTED: &str = "the Windows service is stopped and no longer starts with Windows";
 
+#[cfg(windows)]
 pub(crate) fn is_not_auto_started(reason: &str) -> bool {
     // Detection prefixes its own context to the reason.
     reason.contains(SERVICE_NOT_AUTO_STARTED)
-}
-
-#[cfg(target_os = "windows")]
-pub(crate) fn notify_service_fallback(reason: &str) {
-    *PENDING_SERVICE_FALLBACK_NOTICE.lock() = Some(reason.to_owned());
-    Handle::notice(NoticeStatus::ServiceCoreSidecarFallback, "");
-}
-
-pub(crate) fn take_service_fallback_notice() -> Option<ServiceFallbackNotice> {
-    let reason = PENDING_SERVICE_FALLBACK_NOTICE.lock().take()?;
-    Some(if reason.starts_with(CORE_REJECTED_PREFIX) {
-        ServiceFallbackNotice::CoreRejected(reason)
-    } else if is_not_auto_started(&reason) {
-        ServiceFallbackNotice::NotAutoStarted
-    } else {
-        ServiceFallbackNotice::Unavailable
-    })
 }
 
 pub(crate) fn take_service_repair_notice() -> bool {
@@ -777,7 +752,6 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
     // PAC follows the Running Mode; the caller opens it via `core_started(Service)`.
     start_owner_monitor();
     tracing::Span::current().record("outcome", "started");
-    PENDING_SERVICE_FALLBACK_NOTICE.lock().take();
     PENDING_SERVICE_REPAIR_NOTICE.store(false, Ordering::Relaxed);
     PENDING_SERVICE_OWNER_NOTICE.lock().take();
     logging!(
