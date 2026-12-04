@@ -265,14 +265,6 @@ jobs:
           node-version: '26.14.0'
           cache: 'pnpm'
 
-      - name: Pnpm install and check
-        run: |
-          pnpm i
-          pnpm run prebuild ${{ matrix.target }}
-
-      - name: Release ${{ env.TAG_CHANNEL }} Version
-        run: pnpm release-version autobuild-latest
-
       - name: 'Setup for linux'
         run: |-
           sudo ls -lR /etc/apt/
@@ -316,6 +308,14 @@ jobs:
           sudo apt install -y \
             gcc-arm-linux-gnueabihf \
             g++-arm-linux-gnueabihf
+
+      - name: Pnpm install and check
+        run: |
+          pnpm i
+          pnpm run prebuild ${{ matrix.target }}
+
+      - name: Release ${{ env.TAG_CHANNEL }} Version
+        run: pnpm release-version autobuild-latest
 
       - name: Tauri Build for Linux
         run: |
