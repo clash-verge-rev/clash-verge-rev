@@ -705,7 +705,6 @@ async fn start_with_existing_service(
             Ok::<_, anyhow::Error>(StartClashRequest {
                 runtime: collect_service_runtime_bundle(config_file).await?,
                 proposed_session_token: generate_service_session_token()?,
-                macos_proxy: None,
             })
         })
         .await?;
@@ -763,9 +762,9 @@ async fn start_with_existing_service(
     }
 
     let result = response.data.context("Clash Verge Service 未返回会话信息")?;
-    tracing::Span::current().record("generation", result.session.generation);
+    tracing::Span::current().record("generation", result.generation);
     *ACTIVE_SERVICE_SESSION.lock() = Some(Arc::new(OwnerSessionProof {
-        generation: result.session.generation,
+        generation: result.generation,
         token: request.proposed_session_token.clone(),
     }));
 
@@ -779,7 +778,7 @@ async fn start_with_existing_service(
         info,
         Type::Service,
         "服务成功启动核心 (session generation {})",
-        result.session.generation
+        result.generation
     );
     Ok(())
 }

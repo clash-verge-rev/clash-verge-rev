@@ -23,6 +23,7 @@
      GitHub, so they never reach users. -->
 ## v2.6.0
 
+- 使用 2.6.x 服务模式时请安装随附的服务，2.5.x 客户端无法使用新版服务
 - **Mihomo 内核升级至 v1.19.34**
 
 <details>
