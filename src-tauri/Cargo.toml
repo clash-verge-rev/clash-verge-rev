@@ -100,7 +100,7 @@ async-trait = "0.1.92"
 clash_verge_service_ipc = { workspace = true, features = ["client"] }
 arc-swap = "1.9.5"
 tokio-rustls = "0.26.6"
-rustls = { version = "0.23.47", features = ["ring"] }
+rustls = { version = "0.23.48", features = ["ring"] }
 webpki-roots = "1.0.12"
 dark-light = "3.0.0"
 bytes = "1.12.2"

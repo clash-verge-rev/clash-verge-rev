@@ -83,7 +83,7 @@ tauri = { version = "2.13.0" }
 tauri-plugin-clipboard-manager = "2.5.0"
 parking_lot = "0.13.0"
 anyhow = "1.0.105"
-thiserror = "2.0.20"
+thiserror = "2.0.21"
 zip = "9.9.0"
 boa_engine = "0.22.0"
 futures = "0.3.34"
