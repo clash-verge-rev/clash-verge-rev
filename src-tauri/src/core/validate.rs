@@ -354,6 +354,13 @@ impl CoreConfigValidator {
             anyhow::anyhow!("failed to build validation command for core {clash_core:?}: {error:#}")
         })?;
         let command = command.args(["-t", "-d", app_dir_str, "-f", config_path]);
+        #[cfg(windows)]
+        let command = if std::env::var_os("GOMAXPROCS").is_none_or(|value| value.is_empty()) {
+            // Work around intermittent multi-P Go runtime stalls while Mihomo -t loads GeoSite rules on Windows.
+            command.env("GOMAXPROCS", "1")
+        } else {
+            command
+        };
         Self::run_core_validation(command, CORE_VALIDATION_TIMEOUT, config_path)
             .await
             .map_err(|error| {
