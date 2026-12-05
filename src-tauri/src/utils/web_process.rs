@@ -41,8 +41,7 @@ static TERMINATED_URI: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(
 /// Whether the main window's web process was terminated by us (lightweight
 /// mode) and the page is therefore awaiting a reload on next activation.
 #[cfg(target_os = "linux")]
-static WEB_PROCESS_TERMINATED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+static WEB_PROCESS_TERMINATED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Marks that the main window's web process was terminated by us, remembering
 /// its URI for the reload. Safe to call from any thread.
@@ -87,11 +86,7 @@ pub fn terminate_main_web_process() {
     if let Err(err) = window.with_webview(|webview| {
         webview.inner().terminate_web_process();
     }) {
-        logging!(
-            warn,
-            Type::Window,
-            "终止主窗口 web 进程失败: {err}"
-        );
+        logging!(warn, Type::Window, "终止主窗口 web 进程失败: {err}");
         return;
     }
     note_terminated(&window);
@@ -120,11 +115,7 @@ pub fn reload_terminated_window() {
             _ => view.reload(),
         }
     }) {
-        logging!(
-            warn,
-            Type::Window,
-            "重载已终止窗口的页面失败: {err}"
-        );
+        logging!(warn, Type::Window, "重载已终止窗口的页面失败: {err}");
     }
 }
 
