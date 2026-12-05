@@ -101,7 +101,12 @@ fi
 if [ "$original_dns" != "$1" ]; then
     # Only an unmarked historical backup owns the old single-address placeholder.
     if [ "$original_dns" != "114.114.114.114" ] || [ "$legacy_backup" != true ]; then
-        save_backup "$original_dns" || exit 1
+        # "empty" is what a service looks like after macOS resets it on wake; recording it
+        # would replace the servers the machine had before TUN with nothing, so restoring
+        # after disabling TUN would lose them. Keep whatever was saved the first time.
+        if [ "$original_dns" != "empty" ] || [ ! -f "$backup" ]; then
+            save_backup "$original_dns" || exit 1
+        fi
         legacy_backup=false
     fi
     networksetup -setdnsservers "$hardware_port" "${dns_servers[@]}"
