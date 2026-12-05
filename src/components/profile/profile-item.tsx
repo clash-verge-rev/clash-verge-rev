@@ -425,13 +425,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
 
     try {
       const payload = Object.keys(option).length > 0 ? option : undefined
-      await mutate(() => updateProfile(itemData.uid!, payload), {
-        id: `update-profile:${itemData.uid}`,
-        errorNotice: false,
-      })
-
-      void mutateProfiles()
-    } catch {
+      if (await updateProfile(itemData, payload)) void mutateProfiles()
     } finally {
       setLoading(false)
     }

@@ -22,6 +22,7 @@ tokio-trace = ["clash-verge-logging/tokio-trace"]
 chrome-trace = ["clash-verge-logging/chrome-trace"]
 clippy = ["tauri/test"]
 perf-harness = ["dep:tauri-plugin-wdio-webdriver"]
+profile-store-windows = []
 
 [package.metadata.bundle]
 identifier = "io.github.clash-verge-rev.clash-verge-rev"
@@ -30,6 +31,7 @@ identifier = "io.github.clash-verge-rev.clash-verge-rev"
 tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
+tempfile = { workspace = true }
 clash-verge-draft = { workspace = true }
 clash-verge-task = { workspace = true }
 clash-verge-media-unlock = { workspace = true }
@@ -81,7 +83,6 @@ tauri-plugin-dialog = { version = "2.9.0", default-features = false, features = 
 tauri-plugin-fs = "2.8.0"
 tauri-plugin-deep-link = "2.6.3"
 tauri-plugin-window-state = "2.5.1"
-zip = { workspace = true }
 flate2 = "1.1.11"
 reqwest_dav = "0.4.0"
 aes-gcm = { version = "0.11.1" }
@@ -108,6 +109,9 @@ tokio-util = { version = "0.7.20", features = ["time"] }
 specta = { workspace = true, features = ["derive", "function", "serde_json"] }
 tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"] }
 specta-typescript = "=0.0.13"
+
+[target.'cfg(any(unix, windows))'.dependencies]
+clash-verge-profile-store = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
@@ -146,6 +150,7 @@ objc2-app-kit = { version = "0.3.2", features = [
 ] }
 
 [target.'cfg(windows)'.dependencies]
+zip = { workspace = true }
 deelevate = { workspace = true }
 quick-xml = "0.42.0"
 runas = "=1.2.0"

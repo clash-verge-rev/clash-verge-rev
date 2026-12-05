@@ -4,8 +4,14 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+cap-primitives = "4.0.3"
+cap-fs-ext = "4.0.3"
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 zip = { workspace = true }
 
 [lints]
 workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_SystemServices"] }

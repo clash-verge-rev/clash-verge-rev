@@ -2,7 +2,7 @@ use super::CmdResult;
 use crate::{
     cmd::StringifyErr as _,
     cmd::validate::{ValidationNoticeTarget, handle_validation_notice},
-    config::{Config, IProfiles, read_profile_item_file},
+    config::{Config, IProfiles, profile_storage, profiles::PROFILE_WRITE_LOCK, read_profile_item_file},
     core::auto_backup::{self, AutoBackupTrigger},
     core::{
         CoreManager, handle,
@@ -34,6 +34,9 @@ pub async fn save_profile_file(
         _ => None,
     };
 
+    let _profile_write = PROFILE_WRITE_LOCK.lock().await;
+    let profile_guard = profile_storage::write().await.stringify_err()?;
+
     // 在异步操作前获取必要元数据并释放锁
     let (rel_path, is_merge_file, is_script_file, affects_runtime) = {
         let profiles = Config::profiles().await;
@@ -48,7 +51,6 @@ pub async fn save_profile_file(
 
     let profiles_dir = dirs::app_profiles_dir().stringify_err()?;
     let file_path = profiles_dir.join(rel_path.as_str());
-    let file_path_str = file_path.to_string_lossy().to_string();
 
     // 读取原始内容（在释放profiles_guard后进行）
     let original_existed = fs::try_exists(&file_path).await.map_err(|err| {
@@ -58,24 +60,22 @@ pub async fn save_profile_file(
         ))
     })?;
     let original_content = if original_existed {
-        read_profile_item_file(Some(rel_path.as_str())).await.stringify_err()?
+        Some(read_profile_item_file(Some(rel_path.as_str())).await.stringify_err()?)
     } else {
-        String::new()
+        None
     };
 
     // 保存新的配置文件
     fs::write(&file_path, &file_data).await.stringify_err()?;
+    drop(profile_guard);
 
-    let changes_applied = handle_saved_profile_file(
-        &file_path_str,
-        &file_path,
-        &original_content,
-        original_existed,
-        is_merge_file,
-        is_script_file,
-        affects_runtime,
-    )
-    .await?;
+    let original = OriginalProfileFile {
+        content: original_content.as_deref(),
+        written: &file_data,
+    };
+
+    let changes_applied =
+        validate_and_apply_profile(&file_path, &original, is_merge_file, is_script_file, affects_runtime).await?;
 
     if changes_applied.is_valid()
         && let Some(trigger) = backup_trigger
@@ -86,13 +86,18 @@ pub async fn save_profile_file(
     Ok(changes_applied)
 }
 
-async fn restore_original(
-    file_path: &std::path::Path,
-    original_content: &str,
-    original_existed: bool,
-) -> CmdResult<()> {
-    if original_existed {
-        fs::write(file_path, original_content).await.stringify_err()
+struct OriginalProfileFile<'a> {
+    content: Option<&'a str>,
+    written: &'a str,
+}
+
+async fn restore_original(file_path: &std::path::Path, original: &OriginalProfileFile<'_>) -> CmdResult<()> {
+    let _guard = profile_storage::write().await.stringify_err()?;
+    if fs::read(file_path).await.stringify_err()? != original.written.as_bytes() {
+        return Err("profile file changed during validation".into());
+    }
+    if let Some(content) = original.content {
+        fs::write(file_path, content).await.stringify_err()
     } else {
         fs::remove_file(file_path).await.stringify_err()
     }
@@ -119,11 +124,9 @@ fn profile_affects_runtime(profiles: &IProfiles, index: &str) -> bool {
     .contains(&index)
 }
 
-async fn handle_saved_profile_file(
-    file_path_str: &str,
+async fn validate_and_apply_profile(
     file_path: &std::path::Path,
-    original_content: &str,
-    original_existed: bool,
+    original: &OriginalProfileFile<'_>,
     is_merge_file: bool,
     is_script_file: bool,
     affects_runtime: bool,
@@ -136,17 +139,17 @@ async fn handle_saved_profile_file(
         (ValidationNoticeTarget::Runtime, "YAML配置文件")
     };
 
-    match CoreConfigValidator::validate_config_file_outcome(file_path_str, Some(is_merge_file)).await {
+    match CoreConfigValidator::validate_config_file_outcome(&file_path.to_string_lossy(), Some(is_merge_file)).await {
         Ok(outcome) if outcome.is_valid() => {}
         Ok(outcome) => {
             logging!(warn, Type::Config, "[cmd配置save] 文件验证失败: {}", outcome);
-            restore_original(file_path, original_content, original_existed).await?;
+            restore_original(file_path, original).await?;
             handle_validation_notice(&outcome, target, file_type);
             return Ok(outcome);
         }
         Err(e) => {
             logging!(error, Type::Config, "[cmd配置save] 验证过程发生错误: {e:#}");
-            restore_original(file_path, original_content, original_existed).await?;
+            restore_original(file_path, original).await?;
             return Err(e.to_string().into());
         }
     }
@@ -167,13 +170,13 @@ async fn handle_saved_profile_file(
         }
         Ok(outcome) => {
             logging!(warn, Type::Config, "[cmd配置save] 运行时配置应用失败: {}", outcome);
-            restore_original(file_path, original_content, original_existed).await?;
+            restore_original(file_path, original).await?;
             handle_validation_notice(&outcome, ValidationNoticeTarget::Runtime, "运行时配置");
             Ok(outcome)
         }
         Err(err) => {
             logging!(error, Type::Config, "[cmd配置save] 运行时配置应用错误: {err:#}");
-            restore_original(file_path, original_content, original_existed).await?;
+            restore_original(file_path, original).await?;
             Err(err.to_string().into())
         }
     }

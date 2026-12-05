@@ -1,18 +1,29 @@
 use crate::{
-    config::{Config, IClashTemp, IVerge, profiles::load_profiles},
+    config::{
+        Config, IClashTemp, IProfiles, IVerge, profile_storage,
+        profiles::{load_profiles_unlocked, validate_profile_file},
+    },
     core::{CoreManager, auto_backup, backup, proxy_control, proxy_control::SystemProxyStateUnknown},
     process::AsyncHandler,
     utils::{
-        dirs::{PathBufExec as _, app_home_dir, local_backup_dir, verge_path},
+        dirs::{
+            PROFILE_YAML, PROFILES_DIR, PathBufExec as _, VERGE_CONFIG, app_home_dir, local_backup_dir, verge_path,
+        },
         help,
     },
 };
-use anyhow::{Result, anyhow};
+use anyhow::{Context as _, Result, anyhow};
 use chrono::Utc;
+use clash_verge_backup_archive::{BackupArchive, StagedBackup};
+use clash_verge_draft::DraftConflict;
 use clash_verge_logging::{Type, logging};
+use clash_verge_profile_store::RECOVERY_ENTRY_NAMES;
 use reqwest_dav::list_cmd::ListFile;
 use serde::Serialize;
-use std::path::PathBuf;
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+};
 use tokio::fs;
 use tristr::alias::String;
 
@@ -24,21 +35,39 @@ pub struct LocalBackupFile {
     pub content_length: u64,
 }
 
-/// Reloads restored configs into memory while preserving WebDAV credentials.
-async fn finalize_restored_verge_config(
-    webdav_url: Option<String>,
-    webdav_username: Option<String>,
-    webdav_password: Option<String>,
-) -> Result<()> {
+async fn apply_backup(archive: BackupArchive<File>) -> Result<()> {
+    let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
     let config_write = Config::lock_config_write().await;
-
-    // A broken restored `verge.yaml` is a restore failure, not a reason to load defaults.
-    let mut restored = help::read_yaml::<IVerge>(&verge_path()?).await?;
-    restored.webdav_url = webdav_url;
-    restored.webdav_username = webdav_username;
-    restored.webdav_password = webdav_password;
-    restored.save_file().await?;
-
+    let verge_draft = Config::verge().await;
+    let live = verge_draft.latest_arc();
+    let profiles_draft = Config::profiles().await;
+    let mut profile_guard = None;
+    let restored = {
+        let guard = &mut profile_guard;
+        let draft = &profiles_draft;
+        profiles_draft
+            .with_data_modify(|_| async move {
+                let (io_guard, retry) = profile_storage::write_for_restore().await?;
+                *guard = Some(io_guard);
+                let (profiles, mut restored) = restore_files(archive, retry).await?;
+                restored.webdav_url.clone_from(&live.webdav_url);
+                restored.webdav_username.clone_from(&live.webdav_username);
+                restored.webdav_password.clone_from(&live.webdav_password);
+                restored
+                    .save_file()
+                    .await
+                    .context("backup files were restored, but the live WebDAV settings could not be saved")
+                    .inspect_err(profile_storage::block_restore)?;
+                draft.discard();
+                Ok((profiles, restored))
+            })
+            .await
+            .inspect_err(|error: &anyhow::Error| {
+                if error.is::<DraftConflict>() {
+                    profile_storage::block_restore(error);
+                }
+            })?
+    };
     let restored_clash = IClashTemp::new().await;
     let clash_draft = Config::clash().await;
     clash_draft.edit_draft(|d| {
@@ -46,19 +75,16 @@ async fn finalize_restored_verge_config(
     });
     clash_draft.apply();
 
-    let restored_profiles = load_profiles().await;
-    let profiles_draft = Config::profiles().await;
-    profiles_draft.edit_draft(|d| {
-        *d = restored_profiles;
-    });
-    profiles_draft.apply();
-
-    let verge_draft = Config::verge().await;
     verge_draft.edit_draft(|d| {
-        *d = restored.clone();
+        *d = restored;
     });
     verge_draft.apply();
-    auto_backup::publish_settings(&verge_draft.data_arc());
+    if let Some(guard) = &profile_guard {
+        profile_storage::finish_restore(guard);
+    }
+    drop(profile_guard);
+    let restored = verge_draft.data_arc();
+    auto_backup::publish_settings(&restored);
 
     // Turn it off here; a failing core side effect below would otherwise skip this step.
     if !restored.enable_system_proxy.unwrap_or_default() {
@@ -76,16 +102,16 @@ async fn finalize_restored_verge_config(
         }
     }
 
-    // `patch_verge` re-acquires the configuration write lock.
+    let applied = super::config::apply_verge_patch_locked(&config_write, &restored, true).await;
     drop(config_write);
-
-    // Run configuration side effects without rewriting the already-restored file.
-    if let Err(err) = super::patch_verge(&restored, true).await {
+    if let Err(err) = applied {
         logging!(error, Type::Backup, "Failed to apply restored verge config: {err:#}");
         // Propagate unknown proxy state; ordinary side-effect failures stay logged.
         if SystemProxyStateUnknown::is_in(&err) {
             return Err(err);
         }
+    } else if restored.enable_tun_mode.is_some() {
+        super::reconcile_tun_availability().await;
     }
     Ok(())
 }
@@ -132,53 +158,127 @@ pub async fn delete_webdav_backup(filename: String) -> Result<()> {
     })
 }
 
-/// Backup creation strips the WebDAV credentials, so the live ones are kept.
-async fn restore_backup_archive(path: PathBuf) -> Result<()> {
-    let (webdav_url, webdav_username, webdav_password) = {
-        let verge = Config::verge().await;
-        let verge = verge.latest_arc();
-        (
-            verge.webdav_url.clone(),
-            verge.webdav_username.clone(),
-            verge.webdav_password.clone(),
-        )
-    };
+async fn restore_input_path(staged: &Path, name: &str, fallback: Option<&Path>) -> Result<PathBuf> {
+    let path = staged.join(name);
+    if let Some(dir) = fallback
+        && !fs::try_exists(&path).await?
+    {
+        return Ok(dir.join(name));
+    }
+    Ok(path)
+}
 
+async fn validate_restore(archive: BackupArchive<File>, home_dir: &Path, retry: bool) -> Result<StagedBackup> {
+    let staging_root = home_dir.to_owned();
+    let staged = AsyncHandler::spawn_blocking(move || archive.stage(&staging_root))
+        .await
+        .map_err(|join| anyhow!("backup staging task failed: {join}"))??;
+    if let Err(error) = validate_restore_inputs(staged.path(), home_dir, retry).await {
+        AsyncHandler::spawn_blocking(move || drop(staged)).await?;
+        return Err(error);
+    }
+    Ok(staged)
+}
+
+async fn validate_restore_inputs(staged: &Path, home_dir: &Path, retry: bool) -> Result<()> {
+    let fallback = (!retry).then_some(home_dir);
+    let verge = restore_input_path(staged, VERGE_CONFIG, fallback).await?;
+    let profiles_path = restore_input_path(staged, PROFILE_YAML, fallback).await?;
+    help::read_yaml::<IVerge>(&verge).await?;
+    let profiles: IProfiles = help::read_yaml(&profiles_path).await?;
+    // A previous partial restore may have left an omitted runtime setting unreadable.
+    let existing_settings = retry.then_some(home_dir);
+    let clash = restore_input_path(staged, crate::utils::dirs::CLASH_CONFIG, existing_settings).await?;
+    if fs::try_exists(&clash).await? {
+        help::read_mapping(&clash).await?;
+    }
+    let dns = restore_input_path(staged, crate::constants::files::DNS_CONFIG, existing_settings).await?;
+    if fs::try_exists(&dns).await? {
+        help::read_yaml::<serde_yaml_ng::Mapping>(&dns).await?;
+    }
+    let staged_bodies = staged.join(PROFILES_DIR);
+    let live_bodies = home_dir.join(PROFILES_DIR);
+    for file in profiles.items.iter().flatten().filter_map(|item| item.file.as_deref()) {
+        let file = if !retry && let Ok(relative) = Path::new(file).strip_prefix(".") {
+            relative.to_str().context("invalid profile filename")?
+        } else {
+            file
+        };
+        validate_profile_file(file)?;
+        let body = restore_input_path(&staged_bodies, file, (!retry).then_some(live_bodies.as_path())).await?;
+        if body.parent() == Some(&live_bodies) {
+            anyhow::ensure!(
+                fs::symlink_metadata(&live_bodies).await?.is_dir(),
+                "live profiles path is not a directory"
+            );
+        }
+        let metadata = fs::symlink_metadata(&body)
+            .await
+            .with_context(|| format!("failed to inspect backup profile body {file}"))?;
+        anyhow::ensure!(metadata.is_file(), "backup profile body {file} is not a file");
+    }
+    Ok(())
+}
+
+async fn restore_files(archive: BackupArchive<File>, retry: bool) -> Result<(IProfiles, IVerge)> {
     let home_dir = app_home_dir()?;
-    AsyncHandler::spawn_blocking(move || -> Result<()> {
-        let file = std::fs::File::open(&path)?;
-        let mut zip = zip::ZipArchive::new(file)?;
-        zip.extract(&home_dir)?;
-        Ok(())
-    })
+    let staged = validate_restore(archive, &home_dir, retry)
+        .await
+        .context("backup staging failed before live files were changed")?;
+    let installed = AsyncHandler::spawn_blocking(move || staged.install(&home_dir))
+        .await
+        .context("backup installation task stopped unexpectedly")
+        .inspect_err(profile_storage::block_restore)?;
+    if let Err(error) = installed {
+        if !error.live_changed {
+            return Err(error).context("backup installation failed before live files were changed");
+        }
+        let error = anyhow::Error::from(error)
+            .context("backup restore failed while writing live files; a complete restore may be required");
+        profile_storage::block_restore(&error);
+        return Err(error);
+    }
+    async {
+        let verge = help::read_yaml::<IVerge>(&verge_path()?).await?;
+        let profiles = load_profiles_unlocked().await?;
+        Ok::<_, anyhow::Error>((profiles, verge))
+    }
     .await
-    .map_err(|join| anyhow!("backup extraction task failed: {join}"))??;
+    .context("backup files were restored, but the restored settings could not be loaded")
+    .inspect_err(profile_storage::block_restore)
+}
 
-    let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
-    finalize_restored_verge_config(webdav_url, webdav_username, webdav_password).await
+/// Backup creation strips the WebDAV credentials, so the live ones are kept.
+async fn restore_backup_archive(file: File) -> Result<()> {
+    let archive = AsyncHandler::spawn_blocking(move || BackupArchive::open(file, RECOVERY_ENTRY_NAMES))
+        .await
+        .map_err(|join| anyhow!("backup preflight task failed: {join}"))??;
+    tokio::spawn(apply_backup(archive)).await?
 }
 
 #[tracing::instrument(skip_all, level = "info", fields(filename = %filename))]
 pub async fn restore_webdav_backup(filename: String) -> Result<()> {
-    let backup_storage_path = app_home_dir()
-        .map_err(|e| anyhow::anyhow!("Failed to get app home dir: {e}"))?
-        .join(filename.as_str());
-    let name = filename.clone();
-    backup::WebDavClient::global()
-        .download(filename, backup_storage_path.clone())
-        .await
-        .map_err(|err| {
-            logging!(
-                error,
-                Type::Backup,
-                "Failed to download WebDAV backup file {name}: {err:#}"
-            );
-            err
-        })?;
-
-    let res = restore_backup_archive(backup_storage_path.clone()).await;
-    let _ = backup_storage_path.remove_if_exists().await;
-    res
+    tokio::spawn(async move {
+        let archive_dir = tempfile::tempdir()?;
+        let archive = archive_dir.path().join("backup.zip");
+        let name = filename.clone();
+        backup::WebDavClient::global()
+            .download(filename, archive.clone())
+            .await
+            .map_err(|err| {
+                logging!(
+                    error,
+                    Type::Backup,
+                    "Failed to download WebDAV backup file {name}: {err:#}"
+                );
+                err
+            })?;
+        let file = fs::File::open(archive).await?.into_std().await;
+        let result = restore_backup_archive(file).await;
+        drop(archive_dir);
+        result
+    })
+    .await?
 }
 
 pub async fn create_local_backup() -> Result<()> {
@@ -335,6 +435,13 @@ pub async fn delete_local_backup(filename: String) -> Result<()> {
     Ok(())
 }
 
+fn snapshot_local_backup(path: &Path) -> Result<File> {
+    // Header checks and staging must read the same bytes even if the local ZIP changes during restore.
+    let mut snapshot = tempfile::tempfile()?;
+    std::io::copy(&mut File::open(path)?, &mut snapshot)?;
+    Ok(snapshot)
+}
+
 #[tracing::instrument(skip_all, level = "info", fields(filename = %filename))]
 pub async fn restore_local_backup(filename: String) -> Result<()> {
     let backup_dir = local_backup_dir()?;
@@ -343,7 +450,8 @@ pub async fn restore_local_backup(filename: String) -> Result<()> {
         return Err(anyhow!("Backup file not found: {}", filename));
     }
 
-    restore_backup_archive(target_path).await
+    let snapshot = AsyncHandler::spawn_blocking(move || snapshot_local_backup(&target_path)).await??;
+    restore_backup_archive(snapshot).await
 }
 
 #[tracing::instrument(skip_all, level = "info", fields(filename = %filename, destination = %destination))]
@@ -364,4 +472,106 @@ pub async fn export_local_backup(filename: String, destination: String) -> Resul
         .map(|_| ())
         .map_err(|err| anyhow!("Failed to export backup file: {err:#}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clash_verge_backup_archive::BackupWriter;
+    use std::io::Write as _;
+
+    #[test]
+    fn local_restore_reads_the_same_archive_after_the_source_changes() -> Result<()> {
+        let source = tempfile::NamedTempFile::new()?;
+        let mut writer = BackupWriter::new(source.reopen()?)?;
+        writer.start_file(PROFILE_YAML)?.write_all(b"items: []")?;
+        writer.finish()?;
+        let snapshot = snapshot_local_backup(source.path())?;
+        std::fs::write(source.path(), b"replaced")?;
+        let staging = tempfile::tempdir()?;
+        BackupArchive::open(snapshot, RECOVERY_ENTRY_NAMES)?
+            .stage(staging.path())?
+            .install(staging.path())?;
+        assert_eq!(std::fs::read(staging.path().join(PROFILE_YAML))?, b"items: []");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn rejects_malformed_runtime_settings_in_staging() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        fs::write(home.path().join(PROFILE_YAML), b"items: []").await?;
+        fs::write(home.path().join(VERGE_CONFIG), b"{}").await?;
+        for name in [crate::utils::dirs::CLASH_CONFIG, crate::constants::files::DNS_CONFIG] {
+            fs::write(home.path().join(name), b"key: original").await?;
+            let mut writer = BackupWriter::new(tempfile::tempfile()?)?;
+            writer.start_file(name)?.write_all(b"[invalid")?;
+            let archive = BackupArchive::open(writer.finish()?, RECOVERY_ENTRY_NAMES)?;
+            assert!(validate_restore(archive, home.path(), false).await.is_err(), "{name}");
+            assert_eq!(fs::read(home.path().join(name)).await?, b"key: original");
+
+            fs::write(home.path().join(name), b"[invalid").await?;
+            let mut writer = BackupWriter::new(tempfile::tempfile()?)?;
+            writer.start_file(VERGE_CONFIG)?.write_all(b"{}")?;
+            writer.start_file(PROFILE_YAML)?.write_all(b"items: []")?;
+            let archive = BackupArchive::open(writer.finish()?, RECOVERY_ENTRY_NAMES)?;
+            assert!(validate_restore(archive, home.path(), true).await.is_err(), "{name}");
+            fs::remove_file(home.path().join(name)).await?;
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn validates_config_before_replacing_live_files() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let path = home.path().join(PROFILE_YAML);
+        let live = b"items: []\n";
+        fs::write(&path, live).await?;
+        fs::write(home.path().join(VERGE_CONFIG), b"{}\n").await?;
+        let open_backup = |index: Option<&[u8]>, include_body: bool| -> Result<_> {
+            let file = tempfile::tempfile()?;
+            let mut writer = BackupWriter::new(file)?;
+            writer.start_file(VERGE_CONFIG)?.write_all(b"{}\n")?;
+            if let Some(index) = index {
+                writer.start_file(PROFILE_YAML)?.write_all(index)?;
+            }
+            if include_body {
+                writer.start_profile("r.yaml")?.write_all(b"proxies: []\n")?;
+            }
+            Ok(BackupArchive::open(writer.finish()?, RECOVERY_ENTRY_NAMES)?)
+        };
+
+        let invalid = open_backup(Some(b"items: invalid\n"), false)?;
+        assert!(validate_restore(invalid, home.path(), false).await.is_err());
+        assert_eq!(fs::read(&path).await?, live);
+        validate_restore(open_backup(None, false)?, home.path(), false).await?;
+        assert!(
+            validate_restore(open_backup(None, false)?, home.path(), true)
+                .await
+                .is_err()
+        );
+        let index = b"items: [{uid: r, type: remote, file: r.yaml}]\n";
+        assert!(
+            validate_restore(open_backup(Some(index), false)?, home.path(), true)
+                .await
+                .is_err()
+        );
+        assert!(
+            validate_restore(open_backup(Some(index), false)?, home.path(), false)
+                .await
+                .is_err()
+        );
+        assert_eq!(fs::read(&path).await?, live);
+        fs::create_dir(home.path().join(PROFILES_DIR)).await?;
+        fs::write(home.path().join(PROFILES_DIR).join("r.yaml"), b"old body").await?;
+        validate_restore(open_backup(Some(index), false)?, home.path(), false).await?;
+        assert!(
+            validate_restore(open_backup(Some(index), false)?, home.path(), true)
+                .await
+                .is_err()
+        );
+        validate_restore(open_backup(Some(index), true)?, home.path(), true).await?;
+        let old_index = b"items: [{uid: r, type: remote, file: ./r.yaml}]";
+        validate_restore(open_backup(Some(old_index), true)?, home.path(), false).await?;
+        Ok(())
+    }
 }

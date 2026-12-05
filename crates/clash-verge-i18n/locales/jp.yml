@@ -85,3 +85,6 @@ tray:
     systemProxy: システムプロキシ
     tun: TUN
     profile: プロファイル
+profileRecovery:
+  named: サブスクリプション「{name}」の復旧が必要です。詳細はアプリのログを確認してください。
+  unknown: サブスクリプションの復旧が必要ですが、対象を特定できません。詳細はアプリのログを確認してください。

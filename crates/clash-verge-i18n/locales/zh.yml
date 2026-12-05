@@ -85,3 +85,6 @@ tray:
     systemProxy: 系统代理
     tun: TUN
     profile: 订阅
+profileRecovery:
+  named: 订阅「{name}」需要恢复，详情请查看应用日志。
+  unknown: 订阅需要恢复，但无法识别受影响的订阅。详情请查看应用日志。

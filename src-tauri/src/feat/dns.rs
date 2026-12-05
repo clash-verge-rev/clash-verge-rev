@@ -34,10 +34,13 @@ pub async fn set_dns_override(
         profiles.current.as_ref() == Some(&profile_uid),
         "The active profile changed; retry the DNS setting"
     );
-    let source = dns_override_source(
-        profiles.current.as_deref().unwrap_or_default(),
-        &current_mapping(&profiles).await?,
-    )?;
+    let source = {
+        let _guard = crate::config::profile_storage::read().await?;
+        dns_override_source(
+            profiles.current.as_deref().unwrap_or_default(),
+            &current_mapping(&profiles).await?,
+        )?
+    };
     if enabled && let Some(source) = source.as_ref().filter(|source| Some(*source) != confirmation.as_ref()) {
         return Ok(DnsOverrideOutcome::ConfirmationRequired { source: source.clone() });
     }
