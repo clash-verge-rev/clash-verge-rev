@@ -23,6 +23,7 @@
      GitHub, so they never reach users. -->
 ## v2.6.0
 
+- 使用 2.6.x 服务模式时请安装随附的服务，2.5.x 客户端无法使用新版服务
 - **Mihomo 内核升级至 v1.19.34**
 
 <details>
@@ -49,6 +50,7 @@
 
 **🖥️ Windows**
 
+- 修复 Windows 服务启动失败后自动切换内核，现显示原因并等待用户选择
 - 修复 Windows 普通用户因权限不足无法开启「开机自启」
 
 **🍎 macOS**

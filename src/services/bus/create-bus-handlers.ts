@@ -92,7 +92,6 @@ export const createEventBus = (deps: BusHandlerDeps) => {
     deps.readPendingFailures()
     deps.handleNotice(['dns_override::auto_disabled', ''])
     deps.handleNotice(['enhance::discarded_keys', ''])
-    deps.handleNotice(['service_core::sidecar_fallback', ''])
     deps.handleNotice(['service_core::repair_required', ''])
     deps.handleNotice(['service_core::app_data_not_owned', ''])
     deps.handleNotice(['core_start::error', ''])

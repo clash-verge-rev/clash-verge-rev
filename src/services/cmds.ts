@@ -23,7 +23,6 @@ export type {
   FailedOperation,
   PendingFailure,
   SidecarFailureSnapshot,
-  ServiceInstallOutcome,
   ProxyPortSettings,
   ListenerTransport,
   ListenerProbe,
@@ -232,10 +231,6 @@ export async function applyDnsConfig(apply: boolean) {
 
 export async function takeDnsOverrideNotice() {
   return commands.takeDnsOverrideNotice()
-}
-
-export async function takeServiceFallbackNotice() {
-  return commands.takeServiceFallbackNotice()
 }
 
 export async function getCoreStartupError() {

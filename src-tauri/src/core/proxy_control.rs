@@ -390,10 +390,10 @@ fn service_proxy_config(verge: &IVerge, mixed_port: u16, pac_port: u16) -> Resul
 /// the write's, so it stays a failure.
 fn service_apply_result(requested: &MacosProxyConfig, outcome: ProxyApplyOutcome) -> Result<()> {
     match outcome {
-        ProxyApplyOutcome::Applied | ProxyApplyOutcome::NotRequested => Ok(()),
+        ProxyApplyOutcome::Applied => Ok(()),
         // Direct fallback satisfies a disable request.
         ProxyApplyOutcome::DirectFallback { .. } if matches!(requested, MacosProxyConfig::Disabled) => Ok(()),
-        // Older helpers encode a failed service lookup as fallback even when no OS write occurred.
+        // The service reports a missing network service as fallback before any OS write.
         #[cfg(target_os = "macos")]
         ProxyApplyOutcome::DirectFallback { message }
             if message == sysproxy::Error::NoActiveNetworkService.to_string() =>

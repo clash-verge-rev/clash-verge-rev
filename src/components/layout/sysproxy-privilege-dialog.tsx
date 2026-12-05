@@ -11,7 +11,6 @@ import {
   restartCore,
   type FailedOperation,
   type PendingFailure,
-  type ServiceInstallOutcome,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
@@ -23,7 +22,6 @@ import {
   type ServiceRequestReason,
 } from '@/services/service-request'
 import { useAppReads } from '@/store/app-store-context'
-import getSystem from '@/utils/get-system'
 
 type Remedy = 'installAndRestart' | 'reinstallAndRestart' | 'restartOnly'
 
@@ -105,30 +103,20 @@ export const SysproxyPrivilegeDialog = () => {
 
   const handleFix = async () => {
     try {
-      let outcome: ServiceInstallOutcome | undefined
       if (remedy === 'reinstallAndRestart') {
         setStep('installing')
         const result = await mutate(() => reinstallService(), {
           id: 'reinstall-service',
           errorNotice: false,
         })
-        if (result.ok) outcome = result.value
+        if (!result.ok) return
       } else if (remedy === 'installAndRestart') {
         setStep('installing')
         const result = await mutate(() => installService(), {
           id: 'install-service',
           errorNotice: false,
         })
-        if (result.ok) outcome = result.value
-      }
-      if (outcome?.status === 'sidecar') {
-        showNotice.warning(
-          'settings.feedback.notifications.clashService.permissionFallback',
-          { reason: outcome.reason },
-          0,
-        )
-        close()
-        return
+        if (!result.ok) return
       }
       setStep('restarting')
       await mutate(() => restartCore(), {
@@ -137,14 +125,7 @@ export const SysproxyPrivilegeDialog = () => {
       })
 
       const runState = await readRunState()
-      const usingAdminFallback =
-        remedy !== 'reinstallAndRestart' &&
-        getSystem() === 'windows' &&
-        runState.mode === 'Sidecar' &&
-        runState.isAdmin &&
-        runState.sidecarAllowed &&
-        runState.service === 'unavailable'
-      if (runState.mode === 'Service' || usingAdminFallback) {
+      if (runState.mode === 'Service') {
         if (restoring !== undefined) {
           setStep('applying')
           await mutate(() => patchVergeConfig(restoring), {
@@ -152,15 +133,13 @@ export const SysproxyPrivilegeDialog = () => {
             errorNotice: false,
           })
         }
-        if (!usingAdminFallback) {
-          showNotice.success(
-            remedy === 'reinstallAndRestart'
-              ? 'layout.components.serviceMigration.success'
-              : restoring === undefined
-                ? 'settings.sections.proxyControl.messages.installedCheckProxy'
-                : 'settings.sections.proxyControl.messages.installedProxyRestored',
-          )
-        }
+        showNotice.success(
+          remedy === 'reinstallAndRestart'
+            ? 'layout.components.serviceMigration.success'
+            : restoring === undefined
+              ? 'settings.sections.proxyControl.messages.installedCheckProxy'
+              : 'settings.sections.proxyControl.messages.installedProxyRestored',
+        )
         close()
       } else {
         showNotice.error(

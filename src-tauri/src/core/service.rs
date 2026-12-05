@@ -10,8 +10,8 @@ use crate::{
         owner_identity::current_owner_credentials,
         proxy_control,
         runstate::{
-            CORE_REJECTED_PREFIX, OwnerRecoveryReason, OwnerSample, OwnerStep, OwnerWatch, PendingAction, RUN_STATE,
-            ReadyWaitError, RunState, RunStateEnv, RunStateStore, ServiceHealth,
+            OwnerRecoveryReason, OwnerSample, OwnerStep, OwnerWatch, PendingAction, RUN_STATE, ReadyWaitError,
+            RunState, RunStateEnv, RunStateStore, ServiceHealth,
         },
         tray::Tray,
     },
@@ -22,9 +22,9 @@ use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging};
 use clash_verge_runtime_bundle::{GEO_ASSETS, RemoteProviderRef, collect_runtime_bundle, remote_providers_of};
 use clash_verge_service_ipc::{
-    MacosProxyConfig, OwnerCredentials, OwnerIdentity, OwnerSessionProof, ProtocolInfo, ProxyApplyOutcome,
-    RemoteProvider, RuntimeAsset, RuntimeBundle, RuntimeFileOutcome, RuntimeFileRequest, ServiceErrorCode,
-    ServiceStatusSnapshot, StageRuntimeOutcome, StartClashRequest, WriterConfig,
+    MacosProxyConfig, OwnerCredentials, OwnerIdentity, OwnerSessionProof, ProxyApplyOutcome, RemoteProvider,
+    RuntimeAsset, RuntimeBundle, RuntimeFileOutcome, RuntimeFileRequest, ServiceErrorCode, ServiceStatusSnapshot,
+    StageRuntimeOutcome, StartClashRequest, WriterConfig,
 };
 use clash_verge_task::scheduled_task::{self, Mailbox, Next, ScheduledTask};
 use clash_verge_task::watch_task;
@@ -44,43 +44,19 @@ use std::{
 use tokio::{sync::watch, time::Instant};
 
 static OWNER_MONITOR_GENERATION: AtomicU64 = AtomicU64::new(0);
-static ACTIVE_SERVICE_SESSION: Mutex<Option<ActiveServiceSession>> = Mutex::new(None);
-static PENDING_SERVICE_FALLBACK_NOTICE: Mutex<Option<String>> = Mutex::new(None);
+static PENDING_SERVICE_START: Mutex<Option<PendingServiceStart>> = Mutex::new(None);
+static ACTIVE_SERVICE_SESSION: Mutex<Option<Arc<OwnerSessionProof>>> = Mutex::new(None);
 static PENDING_SERVICE_REPAIR_NOTICE: AtomicBool = AtomicBool::new(false);
 static PENDING_SERVICE_OWNER_NOTICE: Mutex<Option<String>> = Mutex::new(None);
 
-/// Why the Service was unavailable when the core fell back to Sidecar.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
-#[serde(tag = "kind", content = "reason", rename_all = "camelCase")]
-pub enum ServiceFallbackNotice {
-    Unavailable,
-    CoreRejected(String),
-    NotAutoStarted,
-}
-
+#[cfg(windows)]
 /// The release installer registers AutoStart.
 const SERVICE_NOT_AUTO_STARTED: &str = "the Windows service is stopped and no longer starts with Windows";
 
+#[cfg(windows)]
 pub(crate) fn is_not_auto_started(reason: &str) -> bool {
     // Detection prefixes its own context to the reason.
     reason.contains(SERVICE_NOT_AUTO_STARTED)
-}
-
-#[cfg(target_os = "windows")]
-pub(crate) fn notify_service_fallback(reason: &str) {
-    *PENDING_SERVICE_FALLBACK_NOTICE.lock() = Some(reason.to_owned());
-    Handle::notice(NoticeStatus::ServiceCoreSidecarFallback, "");
-}
-
-pub(crate) fn take_service_fallback_notice() -> Option<ServiceFallbackNotice> {
-    let reason = PENDING_SERVICE_FALLBACK_NOTICE.lock().take()?;
-    Some(if reason.starts_with(CORE_REJECTED_PREFIX) {
-        ServiceFallbackNotice::CoreRejected(reason)
-    } else if is_not_auto_started(&reason) {
-        ServiceFallbackNotice::NotAutoStarted
-    } else {
-        ServiceFallbackNotice::Unavailable
-    })
 }
 
 pub(crate) fn take_service_repair_notice() -> bool {
@@ -100,14 +76,27 @@ fn app_data_owner_command(credentials: &OwnerCredentials) -> Option<String> {
     Some(format!("sudo chown -R {uid}:{gid} '{path}'"))
 }
 
-/// Capabilities of the service session that owns the running Core.
-/// They are discarded with that session rather than cached across service upgrades.
 #[derive(Clone)]
-struct ActiveServiceSession {
-    proof: Arc<OwnerSessionProof>,
-    supports_runtime_staging: bool,
-    supports_runtime_file_read: bool,
-    supports_runtime_geo_read: bool,
+struct PendingServiceStart {
+    token: String,
+    service_replaced: bool,
+}
+
+impl PendingServiceStart {
+    const fn new(token: String) -> Self {
+        Self {
+            token,
+            service_replaced: false,
+        }
+    }
+
+    const fn released_after_repair(&self, status: &ServiceStatusSnapshot) -> bool {
+        self.service_replaced
+            && !status.is_active
+            && status.active_generation.is_none()
+            && status.core_pid.is_none()
+            && !status.desired_core_should_be_running
+    }
 }
 
 fn generate_service_session_token() -> Result<String> {
@@ -125,87 +114,12 @@ fn generate_service_session_token() -> Result<String> {
 pub(crate) fn active_service_session() -> Result<Arc<OwnerSessionProof>> {
     ACTIVE_SERVICE_SESSION
         .lock()
-        .as_ref()
-        .map(|session| Arc::clone(&session.proof))
+        .clone()
         .context("service owner session is not active")
-}
-
-/// Returns false unless the active service session explicitly supports in-place staging.
-pub(crate) fn active_service_supports_runtime_staging() -> bool {
-    ACTIVE_SERVICE_SESSION
-        .lock()
-        .as_ref()
-        .is_some_and(|session| session.supports_runtime_staging)
-}
-
-pub(crate) fn active_service_supports_runtime_file_read() -> bool {
-    ACTIVE_SERVICE_SESSION
-        .lock()
-        .as_ref()
-        .is_some_and(|session| session.supports_runtime_file_read)
-}
-
-fn active_service_supports_runtime_geo_read() -> bool {
-    ACTIVE_SERVICE_SESSION
-        .lock()
-        .as_ref()
-        .is_some_and(|session| session.supports_runtime_geo_read)
 }
 
 pub(crate) fn clear_active_service_session() {
     ACTIVE_SERVICE_SESSION.lock().take();
-}
-
-#[derive(Clone, Copy, Default)]
-struct ServiceCapabilities {
-    runtime_staging: bool,
-    runtime_file_read: bool,
-    runtime_geo_read: bool,
-}
-
-impl ServiceCapabilities {
-    const fn of(info: &ProtocolInfo) -> Self {
-        Self {
-            runtime_staging: info.supports_runtime_staging(),
-            runtime_file_read: info.supports_runtime_file_read(),
-            runtime_geo_read: info.supports_runtime_geo_read(),
-        }
-    }
-}
-
-/// Failed capability probes must not block startup.
-#[tracing::instrument(skip_all, level = "info", fields(supported = tracing::field::Empty))]
-async fn probe_service_capabilities() -> ServiceCapabilities {
-    match clash_verge_service_ipc::get_version().await {
-        Ok(response) if response.code == 0 => {
-            let capabilities = response
-                .data
-                .as_ref()
-                .map_or_else(ServiceCapabilities::default, ServiceCapabilities::of);
-            tracing::Span::current().record("supported", capabilities.runtime_staging);
-            capabilities
-        }
-        Ok(response) => {
-            tracing::Span::current().record("supported", false);
-            logging!(
-                warn,
-                Type::Service,
-                "服务协议查询返回 {}: {}；配置变更将走重启路径",
-                response.code,
-                response.message
-            );
-            ServiceCapabilities::default()
-        }
-        Err(error) => {
-            tracing::Span::current().record("supported", false);
-            logging!(
-                warn,
-                Type::Service,
-                "无法查询服务协议版本: {error:#}；配置变更将走重启路径"
-            );
-            ServiceCapabilities::default()
-        }
-    }
 }
 
 fn session_matches_status(proof: &OwnerSessionProof, is_active: bool, active_generation: Option<u64>) -> bool {
@@ -600,7 +514,26 @@ pub(crate) fn run_privileged_service_action(action: PendingAction) -> Result<()>
         PendingAction::Reinstall => (reinstall_service, "reinstall service"),
         PendingAction::ForceReinstall => (force_reinstall_service, "force reinstall service"),
     };
-    tokio::task::block_in_place(operation).with_context(|| format!("{label} failed"))
+    tokio::task::block_in_place(|| {
+        let pending_token = match action {
+            PendingAction::Reinstall | PendingAction::ForceReinstall => PENDING_SERVICE_START
+                .lock()
+                .as_ref()
+                .map(|pending| pending.token.clone()),
+            PendingAction::Install | PendingAction::Uninstall => None,
+        };
+        operation().with_context(|| format!("{label} failed"))?;
+        // Full repair acquires the stopped-service guard before replacing the daemon.
+        if let Some(token) = pending_token
+            && let Some(pending) = PENDING_SERVICE_START
+                .lock()
+                .as_mut()
+                .filter(|pending| pending.token == token)
+        {
+            pending.service_replaced = true;
+        }
+        Ok(())
+    })
 }
 
 /// Builds the same runtime bundle description for both service start and staging.
@@ -648,12 +581,11 @@ impl StageRequest {
 }
 
 /// Requests in-place staging. `Err` means no answer; refusals are returned for caller policy.
-pub(super) async fn stage_runtime_by_service(config_file: &Path) -> Result<StageRequest> {
-    let session = active_service_session()?;
+pub(super) async fn stage_runtime_by_service(config_file: &Path, session: &OwnerSessionProof) -> Result<StageRequest> {
     let credentials = current_owner_credentials()?;
     let runtime = collect_service_runtime_bundle(config_file).await?;
 
-    let response = clash_verge_service_ipc::stage_runtime(&credentials, &session, &runtime)
+    let response = clash_verge_service_ipc::stage_runtime(&credentials, session, &runtime)
         .await
         .context("无法连接到Clash Verge Service")?;
     if response.code > 0 {
@@ -700,27 +632,86 @@ fn record_service_start_refusal<E: RunStateEnv>(
     refusal.into()
 }
 
-/// Sidecar stays blocked until a reinstall replaces the residual helper, so ask for repair.
-pub(super) fn record_residual_service(error: &anyhow::Error) {
-    if let Some(residual) = error.downcast_ref::<clash_verge_service_ipc::execution::ResidualServiceError>() {
-        RUN_STATE.observe(ServiceHealth::Unavailable(residual.to_string()));
+pub(super) fn require_service_core_released() -> Result<()> {
+    anyhow::ensure!(
+        PENDING_SERVICE_START.lock().is_none() && ACTIVE_SERVICE_SESSION.lock().is_none(),
+        "the previous Service core has not confirmed exit"
+    );
+    Ok(())
+}
+
+pub(super) async fn release_service_core_for_sidecar() -> Result<()> {
+    let pending = PENDING_SERVICE_START.lock().clone();
+    if pending.is_none() {
+        if active_service_session().is_ok() {
+            return stop_core_by_service().await;
+        }
+        if matches!(RUN_STATE.state().health, ServiceHealth::NotInstalled) {
+            return Ok(());
+        }
     }
+    let credentials = current_owner_credentials()?;
+    let status = tokio::time::timeout(
+        Duration::from_secs(2),
+        clash_verge_service_ipc::get_status(&credentials),
+    )
+    .await
+    .context("timed out confirming the previous Service core exited")??;
+    anyhow::ensure!(status.code == 0, "Service status failed: {}", status.message);
+    let status = status.data.context("Service omitted owner status")?;
+    let Some(pending) = pending else {
+        anyhow::ensure!(
+            !status.is_active || (status.core_pid.is_none() && !status.desired_core_should_be_running),
+            "the Service is running or recovering this owner's core; stop it before switching"
+        );
+        return Ok(());
+    };
+    if pending.released_after_repair(&status) {
+        PENDING_SERVICE_START.lock().take();
+        clear_active_service_session();
+        return Ok(());
+    }
+    // A lost Start reply may have committed. Only its proposed token can stop that generation.
+    let generation = status
+        .active_generation
+        .context("the previous Service start has not confirmed exit; repair the Service before switching")?;
+    let stopped = clash_verge_service_ipc::stop_clash(
+        &credentials,
+        &OwnerSessionProof {
+            generation,
+            token: pending.token,
+        },
+    )
+    .await?;
+    anyhow::ensure!(
+        stopped.code == 0,
+        "could not confirm Service core exit: {}",
+        stopped.message
+    );
+    PENDING_SERVICE_START.lock().take();
+    clear_active_service_session();
+    Ok(())
 }
 
 /// 尝试使用服务启动core
-#[tracing::instrument(skip_all, level = "info", fields(generation = tracing::field::Empty, staging = tracing::field::Empty, code = tracing::field::Empty, outcome = tracing::field::Empty))]
-pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()> {
-    clear_active_service_session();
-
+#[tracing::instrument(skip_all, level = "info", fields(generation = tracing::field::Empty, code = tracing::field::Empty, outcome = tracing::field::Empty))]
+async fn start_with_existing_service(
+    config_file: &Path,
+    start: &tokio::sync::OnceCell<StartClashRequest>,
+) -> Result<()> {
     let credentials = current_owner_credentials()?;
-    let runtime = collect_service_runtime_bundle(config_file).await?;
-    let request = StartClashRequest {
-        runtime,
-        proposed_session_token: generate_service_session_token()?,
-        macos_proxy: None,
-    };
-
-    let response = match clash_verge_service_ipc::start_clash(&credentials, &request).await {
+    let request = start
+        .get_or_try_init(|| async {
+            Ok::<_, anyhow::Error>(StartClashRequest {
+                runtime: collect_service_runtime_bundle(config_file).await?,
+                proposed_session_token: generate_service_session_token()?,
+            })
+        })
+        .await?;
+    let previous = PENDING_SERVICE_START
+        .lock()
+        .replace(PendingServiceStart::new(request.proposed_session_token.clone()));
+    let response = match clash_verge_service_ipc::start_clash(&credentials, request).await {
         Ok(response) => response,
         Err(error) => {
             tracing::Span::current().record("outcome", "ipc-unreachable");
@@ -732,6 +723,16 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
     if response.code > 0 {
         tracing::Span::current().record("code", response.code);
         tracing::Span::current().record("outcome", "refused");
+        if matches!(response.code,
+            code if code == ServiceErrorCode::InvalidInstallLocation as u16
+                || code == ServiceErrorCode::InvalidRuntimeAsset as u16
+                || code == ServiceErrorCode::AppDataRootNotOwned as u16
+                || code == ServiceErrorCode::UnauthorizedOwner as u16
+                || code == ServiceErrorCode::ProtocolMismatch as u16
+                || code == ServiceErrorCode::ProxyClearFailed as u16
+        ) {
+            *PENDING_SERVICE_START.lock() = previous;
+        }
         let err_msg = response.message;
         logging!(
             error,
@@ -754,43 +755,39 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
             &RUN_STATE,
             ServiceStartRefusal {
                 code: response.code,
-                core_path: request.runtime.core_path,
+                core_path: request.runtime.core_path.clone(),
                 message: err_msg,
             },
         ));
     }
 
     let result = response.data.context("Clash Verge Service 未返回会话信息")?;
-    tracing::Span::current().record("generation", result.session.generation);
-    let capabilities = probe_service_capabilities().await;
-    tracing::Span::current().record("staging", capabilities.runtime_staging);
-    *ACTIVE_SERVICE_SESSION.lock() = Some(ActiveServiceSession {
-        proof: Arc::new(OwnerSessionProof {
-            generation: result.session.generation,
-            token: request.proposed_session_token,
-        }),
-        supports_runtime_staging: capabilities.runtime_staging,
-        supports_runtime_file_read: capabilities.runtime_file_read,
-        supports_runtime_geo_read: capabilities.runtime_geo_read,
-    });
+    tracing::Span::current().record("generation", result.generation);
+    *ACTIVE_SERVICE_SESSION.lock() = Some(Arc::new(OwnerSessionProof {
+        generation: result.generation,
+        token: request.proposed_session_token.clone(),
+    }));
 
+    PENDING_SERVICE_START.lock().take();
     // PAC follows the Running Mode; the caller opens it via `core_started(Service)`.
     start_owner_monitor();
     tracing::Span::current().record("outcome", "started");
-    PENDING_SERVICE_FALLBACK_NOTICE.lock().take();
     PENDING_SERVICE_REPAIR_NOTICE.store(false, Ordering::Relaxed);
     PENDING_SERVICE_OWNER_NOTICE.lock().take();
     logging!(
         info,
         Type::Service,
         "服务成功启动核心 (session generation {})",
-        result.session.generation
+        result.generation
     );
     Ok(())
 }
 
 // 以服务启动core
-pub(super) async fn run_core_by_service(config_file: &Path) -> Result<()> {
+pub(super) async fn run_core_by_service(
+    config_file: &Path,
+    start: &tokio::sync::OnceCell<StartClashRequest>,
+) -> Result<()> {
     SERVICE_MANAGER.refresh().await?;
 
     let status = SERVICE_MANAGER.current().await;
@@ -799,7 +796,7 @@ pub(super) async fn run_core_by_service(config_file: &Path) -> Result<()> {
     }
 
     logging!(info, Type::Service, "服务已运行且版本匹配，直接使用");
-    start_with_existing_service(config_file).await
+    start_with_existing_service(config_file, start).await
 }
 
 async fn capture_generation_before<F, Fut, T>(generation: &AtomicU64, operation: F) -> (u64, T)
@@ -956,11 +953,10 @@ type ProviderLoadTimes = HashMap<(&'static str, String), Option<u64>>;
 
 #[tracing::instrument(level = "info", fields(synced = tracing::field::Empty, pending = tracing::field::Empty))]
 async fn sync_runtime_providers_by_service() -> Result<ProviderSync> {
-    if !active_service_supports_runtime_file_read() {
+    let Ok(session) = active_service_session() else {
         return Ok(ProviderSync::default());
-    }
+    };
     let credentials = current_owner_credentials()?;
-    let session = active_service_session()?;
     let app_dir = dirs::app_home_dir()?;
     let runtime = Config::runtime().await;
     let mut outcome = ProviderSync::default();
@@ -1046,14 +1042,10 @@ async fn sync_runtime_providers_by_service() -> Result<ProviderSync> {
 
 /// Pulls geo databases the service core rewrote, because validation reads the app dir.
 pub(crate) async fn sync_runtime_geo_by_service() {
-    if !active_service_supports_runtime_geo_read() {
+    let Ok(session) = active_service_session() else {
         return;
-    }
-    let (Ok(credentials), Ok(session), Ok(app_dir)) = (
-        current_owner_credentials(),
-        active_service_session(),
-        dirs::app_home_dir(),
-    ) else {
+    };
+    let (Ok(credentials), Ok(app_dir)) = (current_owner_credentials(), dirs::app_home_dir()) else {
         return;
     };
     for asset in GEO_ASSETS {
@@ -1641,7 +1633,7 @@ fn session_matches_active_status(is_active: bool, active_generation: Option<u64>
     ACTIVE_SERVICE_SESSION
         .lock()
         .as_ref()
-        .is_some_and(|session| session_matches_status(&session.proof, is_active, active_generation))
+        .is_some_and(|session| session_matches_status(session, is_active, active_generation))
 }
 
 fn cancel_owner_monitors() {
@@ -1708,6 +1700,11 @@ async fn recover_after_owner_loss_while_locked(reason: OwnerRecoveryReason) {
     // Clear while still in Service mode with the session: on macOS it routes through the helper.
     if policy.reset_system_proxy {
         clear_proxy_after_owner_loss().await;
+    }
+    if matches!(reason, OwnerRecoveryReason::TransportFailure)
+        && let Ok(session) = active_service_session()
+    {
+        *PENDING_SERVICE_START.lock() = Some(PendingServiceStart::new(session.token.clone()));
     }
     clear_active_service_session();
     CoreManager::global().core_stopped();
@@ -1993,6 +1990,33 @@ mod tests {
 
     async fn status_of_settled(store: &RunStateStore<FakeEnv>) -> ServiceStatus {
         ServiceStatus::from_run_state(&store.settled().await)
+    }
+
+    #[test]
+    fn an_idle_snapshot_releases_an_ambiguous_start_only_after_repair() {
+        let mut pending = super::PendingServiceStart::new("lost-reply".into());
+        let mut status = clash_verge_service_ipc::ServiceStatusSnapshot {
+            is_active: false,
+            active_generation: None,
+            core_pid: None,
+            desired_core_should_be_running: false,
+            service_state: clash_verge_service_ipc::ServiceLifecycleState::Running,
+            core_started_at: None,
+            last_core_exit_reason: None,
+            restart_count: 0,
+            last_recovery_at: None,
+            desired_generation: 0,
+            desired_updated_at: 0,
+            desired_persistence_error: None,
+        };
+        assert!(!pending.released_after_repair(&status));
+        pending.service_replaced = true;
+        assert!(pending.released_after_repair(&status));
+        status.active_generation = Some(1);
+        assert!(!pending.released_after_repair(&status));
+        status.active_generation = None;
+        status.desired_core_should_be_running = true;
+        assert!(!pending.released_after_repair(&status));
     }
 
     #[test]

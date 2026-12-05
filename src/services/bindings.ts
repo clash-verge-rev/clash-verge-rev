@@ -44,12 +44,10 @@ export const commands = {
   getSidecarFailure: () =>
     __TAURI_INVOKE<SidecarFailureSnapshot_Serialize>('get_sidecar_failure'),
   entryLightweightMode: () => __TAURI_INVOKE<null>('entry_lightweight_mode'),
-  installService: () =>
-    __TAURI_INVOKE<ServiceInstallOutcome>('install_service'),
+  installService: () => __TAURI_INVOKE<null>('install_service'),
   uninstallService: () => __TAURI_INVOKE<null>('uninstall_service'),
-  reinstallService: () =>
-    __TAURI_INVOKE<ServiceInstallOutcome>('reinstall_service'),
-  repairService: () => __TAURI_INVOKE<ServiceInstallOutcome>('repair_service'),
+  reinstallService: () => __TAURI_INVOKE<null>('reinstall_service'),
+  repairService: () => __TAURI_INVOKE<null>('repair_service'),
   continueWithSidecar: () => __TAURI_INVOKE<null>('continue_with_sidecar'),
   syncRuntimeProviders: () => __TAURI_INVOKE<void>('sync_runtime_providers'),
   getClashInfo: () => __TAURI_INVOKE<ClashInfo_Serialize>('get_clash_info'),
@@ -99,10 +97,6 @@ export const commands = {
     }),
   takeDnsOverrideNotice: () =>
     __TAURI_INVOKE<boolean>('take_dns_override_notice'),
-  takeServiceFallbackNotice: () =>
-    __TAURI_INVOKE<ServiceFallbackNotice | null>(
-      'take_service_fallback_notice',
-    ),
   getCoreStartupError: () =>
     __TAURI_INVOKE<CoreFailure | null>('get_core_startup_error'),
   takeServiceRepairNotice: () =>
@@ -627,7 +621,6 @@ export type NoticeStatus =
   | 'core_start::error'
   | 'service_core::repair_required'
   | 'service_core::app_data_not_owned'
-  | 'service_core::sidecar_fallback'
   | 'dns_override::auto_disabled'
   | 'enhance::discarded_keys'
   | 'tun_mode::auto_disabled'
@@ -1040,22 +1033,12 @@ export type SaveProxyPortsOutcome =
   | { status: 'saved' }
   | { status: 'conflict'; port: number; transport: ListenerTransport }
 
-/**  Why the Service was unavailable when the core fell back to Sidecar. */
-export type ServiceFallbackNotice =
-  | { kind: 'unavailable' }
-  | { kind: 'coreRejected'; reason: string }
-  | { kind: 'notAutoStarted' }
-
 export type ServiceHealthKind =
   | 'unknown'
   | 'ready'
   | 'notInstalled'
   | 'versionMismatch'
   | 'unavailable'
-
-export type ServiceInstallOutcome =
-  | { status: 'installed' }
-  | { status: 'sidecar'; reason: string }
 
 /**  A removal has a revision too, so a delayed read cannot restore a resolved failure. */
 export type SidecarFailureSnapshot =
