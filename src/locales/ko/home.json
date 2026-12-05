@@ -32,6 +32,8 @@
         "systemProxyEnabled": "시스템 프록시가 활성화되었습니다. 애플리케이션이 프록시를 통해 네트워크에 접근합니다",
         "systemProxyDisabled": "시스템 프록시가 비활성화되었습니다. 대부분의 사용자에게 이 옵션을 켜는 것을 권장합니다",
         "tunModeServiceRequired": "TUN 모드는 서비스 모드가 필요합니다. 먼저 서비스를 설치하세요",
+        "tunModeEnabling": "Enabling TUN Mode...",
+        "tunModeDisabling": "Disabling TUN Mode...",
         "tunModeEnabled": "TUN 모드가 활성화되었습니다. 애플리케이션이 가상 네트워크 카드를 통해 네트워크에 접근합니다",
         "tunModeDisabled": "TUN 모드가 비활성화되었습니다. 특수 애플리케이션에 적합합니다"
       },

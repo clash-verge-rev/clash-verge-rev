@@ -32,6 +32,8 @@
         "systemProxyEnabled": "Системный прокси включён — приложения используют его для доступа в сеть",
         "systemProxyDisabled": "Системный прокси отключён — большинству пользователей рекомендуется его включить",
         "tunModeServiceRequired": "Режим TUN требует установленной службы Clash Verge",
+        "tunModeEnabling": "Enabling TUN Mode...",
+        "tunModeDisabling": "Disabling TUN Mode...",
         "tunModeEnabled": "Режим TUN включён — приложения используют виртуальный сетевой интерфейс",
         "tunModeDisabled": "Режим TUN отключён"
       },

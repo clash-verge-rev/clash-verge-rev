@@ -89,3 +89,53 @@ it('does not restore cleared pending failures from an older read', async () => {
   await Promise.resolve()
   expect(state.pendingFailures).toEqual([])
 })
+
+it('waits for onTunSwitchSettled before dispatching settled run state and supersedes stale settlements', async () => {
+  let resolveSettlement!: () => void
+  const onTunSwitchSettled = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        resolveSettlement = resolve
+      }),
+  )
+  let state = initialAppStoreState
+  const reads = createStoreReads(
+    (action) => {
+      state = appStoreReducer(state, action)
+    },
+    { onTunSwitchSettled },
+  )
+
+  const switching = { mode: 'Service', tunSwitching: true } as RunState
+  const settled = { mode: 'Service', tunSwitching: null } as RunState
+  reads.acceptRunState(switching)
+  expect(state.runState).toBe(switching)
+
+  reads.acceptRunState(settled)
+  expect(onTunSwitchSettled).toHaveBeenCalledTimes(1)
+  expect(state.runState).toBe(switching)
+
+  resolveSettlement()
+  await vi.waitFor(() => {
+    expect(state.runState).toBe(settled)
+  })
+
+  // A newer acceptRunState supersedes an earlier pending settlement.
+  let resolveSecondSettlement!: () => void
+  onTunSwitchSettled.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        resolveSecondSettlement = resolve
+      }),
+  )
+  reads.acceptRunState(switching)
+  reads.acceptRunState(settled)
+  const newer = { mode: 'Service', tunSwitching: false } as RunState
+  reads.acceptRunState(newer)
+  expect(state.runState).toBe(newer)
+
+  resolveSecondSettlement()
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(state.runState).toBe(newer)
+})

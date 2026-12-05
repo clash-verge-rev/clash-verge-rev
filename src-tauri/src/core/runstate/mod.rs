@@ -55,6 +55,7 @@ impl std::fmt::Display for ReadyWaitError {
 struct VersionedService {
     service: StoredService,
     operation_running: bool,
+    tun_switching: Option<bool>,
     generation: u64,
     observation: u64,
 }
@@ -93,9 +94,9 @@ impl<E: RunStateEnv> RunStateStore<E> {
     /// The last known Run State, without waiting and without probing.
     /// It reports when a privileged operation may make the snapshot stale.
     pub fn state(&self) -> RunState {
-        let (service, op_in_flight) = {
+        let (service, op_in_flight, tun_switching) = {
             let state = self.service.lock();
-            (state.service.clone(), state.operation_running)
+            (state.service.clone(), state.operation_running, state.tun_switching)
         };
         RunState {
             health: service.health,
@@ -104,6 +105,7 @@ impl<E: RunStateEnv> RunStateStore<E> {
             mode: *self.mode.load().as_ref(),
             is_admin: self.env.is_elevated(),
             op_in_flight,
+            tun_switching,
         }
     }
 
@@ -443,6 +445,19 @@ impl<E: RunStateEnv> RunStateStore<E> {
         Ok(OperationGuard { store: self })
     }
 
+    pub fn is_tun_switching(&self) -> bool {
+        self.service.lock().tun_switching.is_some()
+    }
+
+    /// Marks a TUN switch as in flight until the returned guard drops.
+    pub fn begin_tun_switch(&self, target: bool) -> TunSwitchGuard<'_, E> {
+        let mut state = self.service.lock();
+        state.tun_switching = Some(target);
+        drop(state);
+        self.announce();
+        TunSwitchGuard { store: self }
+    }
+
     #[cfg(test)]
     pub fn operation_in_flight(&self) -> bool {
         self.service.lock().operation_running
@@ -474,6 +489,19 @@ impl<E: RunStateEnv> Drop for OperationGuard<'_, E> {
     fn drop(&mut self) {
         self.store.service.lock().operation_running = false;
         self.store.operation_done.notify_waiters();
+        self.store.announce();
+    }
+}
+
+/// Clears `tun_switching` and announces the settled state when dropped.
+#[derive(Debug)]
+pub struct TunSwitchGuard<'a, E: RunStateEnv> {
+    store: &'a RunStateStore<E>,
+}
+
+impl<E: RunStateEnv> Drop for TunSwitchGuard<'_, E> {
+    fn drop(&mut self) {
+        self.store.service.lock().tun_switching = None;
         self.store.announce();
     }
 }
@@ -1171,5 +1199,27 @@ mod tests {
         let _guard = store.begin_operation().expect("slot should be free");
 
         assert!(!store.state().tun_capable());
+    }
+
+    #[test]
+    fn tun_switch_publishes_target_without_blocking_tun_capability() {
+        let store = with_env(FakeEnv::new());
+        store.observe(ServiceHealth::Ready);
+        let baseline = store.env.published().len();
+
+        let guard = store.begin_tun_switch(true);
+        assert!(store.is_tun_switching());
+        assert!(!store.state().op_in_flight);
+        assert!(store.state().tun_capable());
+
+        drop(guard);
+        assert!(!store.is_tun_switching());
+
+        let published = store.env.published();
+        assert_eq!(published.len(), baseline + 2);
+        assert_eq!(published[baseline].tun_switching, Some(true));
+        assert!(!published[baseline].op_in_flight);
+        assert!(published[baseline].tun_capable());
+        assert_eq!(published[baseline + 1].tun_switching, None);
     }
 }

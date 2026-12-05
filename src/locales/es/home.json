@@ -32,6 +32,8 @@
         "systemProxyEnabled": "El proxy del sistema está habilitado. Sus aplicaciones accederán a Internet a través del proxy.",
         "systemProxyDisabled": "El proxy del sistema está deshabilitado. Se recomienda a la mayoría de los usuarios habilitar esta opción.",
         "tunModeServiceRequired": "El modo TUN requiere el modo de servicio. Instale el servicio primero.",
+        "tunModeEnabling": "Enabling TUN Mode...",
+        "tunModeDisabling": "Disabling TUN Mode...",
         "tunModeEnabled": "El modo TUN está habilitado. Las aplicaciones accederán a Internet a través de la interfaz virtual.",
         "tunModeDisabled": "El modo TUN está deshabilitado. Este modo es adecuado para aplicaciones especiales."
       },

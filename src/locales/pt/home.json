@@ -32,6 +32,8 @@
         "systemProxyEnabled": "Proxy do sistema ativado",
         "systemProxyDisabled": "Proxy do sistema desativado",
         "tunModeServiceRequired": "Modo TUN requer o serviço",
+        "tunModeEnabling": "Enabling TUN Mode...",
+        "tunModeDisabling": "Disabling TUN Mode...",
         "tunModeEnabled": "Modo TUN ativado",
         "tunModeDisabled": "Modo TUN desativado"
       },

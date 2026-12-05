@@ -32,6 +32,8 @@
         "systemProxyEnabled": "システムプロキシが有効になっています。アプリケーションはプロキシを通じてネットワークにアクセスします。",
         "systemProxyDisabled": "システムプロキシが無効になっています。ほとんどのユーザーはこのオプションをオンにすることをお勧めします。",
         "tunModeServiceRequired": "TUNモードはサービスモードが必要です。まずサービスをインストールしてください。",
+        "tunModeEnabling": "Enabling TUN Mode...",
+        "tunModeDisabling": "Disabling TUN Mode...",
         "tunModeEnabled": "TUNモードが有効になっています。アプリケーションは仮想ネットワークカードを通じてネットワークにアクセスします。",
         "tunModeDisabled": "TUNモードが無効になっています。特殊なアプリケーションに適しています。"
       },

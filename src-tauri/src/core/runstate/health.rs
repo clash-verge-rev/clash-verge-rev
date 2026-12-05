@@ -50,6 +50,8 @@ pub struct RunState {
     pub is_admin: bool,
     /// A privileged operation is currently in flight, so `health` may be stale.
     pub op_in_flight: bool,
+    /// Tracks an in-flight TUN toggle target independently of `op_in_flight`.
+    pub tun_switching: Option<bool>,
 }
 
 impl RunState {
@@ -111,6 +113,7 @@ impl RunState {
             sidecar_allowed: self.sidecar_allowed,
             is_admin: self.is_admin,
             op_in_flight: self.op_in_flight,
+            tun_switching: self.tun_switching,
             service_usable: self.service_usable(),
             tun_capable: self.tun_capable(),
             service_needs_attention: self.service_needs_attention(),
@@ -128,6 +131,7 @@ pub struct RunStateView {
     pub sidecar_allowed: bool,
     pub is_admin: bool,
     pub op_in_flight: bool,
+    pub tun_switching: Option<bool>,
     pub service_usable: bool,
     pub tun_capable: bool,
     pub service_needs_attention: bool,
@@ -173,6 +177,7 @@ mod tests {
             mode: RunningMode::NotRunning,
             is_admin,
             op_in_flight,
+            tun_switching: None,
         }
     }
 

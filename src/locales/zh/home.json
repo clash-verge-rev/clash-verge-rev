@@ -32,6 +32,8 @@
         "systemProxyEnabled": "系统代理已启用，您的应用将通过代理访问网络",
         "systemProxyDisabled": "系统代理已关闭，建议大多数用户打开此选项",
         "tunModeServiceRequired": "TUN 模式需要服务模式，请先安装服务",
+        "tunModeEnabling": "正在启用 TUN 模式...",
+        "tunModeDisabling": "正在关闭 TUN 模式...",
         "tunModeEnabled": "TUN 模式已启用，应用将通过虚拟网卡访问网络",
         "tunModeDisabled": "TUN 模式已关闭，适用于特殊应用"
       },

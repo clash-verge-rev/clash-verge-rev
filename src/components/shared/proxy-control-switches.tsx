@@ -5,7 +5,13 @@ import {
   SettingsRounded,
   WarningRounded,
 } from '@mui/icons-material'
-import { Box, Typography, alpha, useTheme } from '@mui/material'
+import {
+  Box,
+  CircularProgress,
+  Typography,
+  alpha,
+  useTheme,
+} from '@mui/material'
 import { useLockFn } from 'ahooks'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -30,6 +36,8 @@ interface SwitchRowProps {
   label: string
   active: boolean
   disabled?: boolean
+  loading?: boolean
+  optimistic?: boolean
   infoTitle: string
   onInfoClick?: () => void
   extraIcons?: React.ReactNode
@@ -47,6 +55,8 @@ const SwitchRow = ({
   label,
   active,
   disabled,
+  loading,
+  optimistic = true,
   infoTitle,
   onInfoClick,
   extraIcons,
@@ -56,15 +66,30 @@ const SwitchRow = ({
 }: SwitchRowProps) => {
   const theme = useTheme()
   const [checked, setChecked] = useState(active)
+  const [submitting, setSubmitting] = useState(false)
   const pendingRef = useRef(false)
+  const isBusy = !optimistic && Boolean(loading || submitting)
 
-  if (pendingRef.current) {
-    if (active === checked) pendingRef.current = false
-  } else if (checked !== active) {
-    setChecked(active)
+  if (optimistic) {
+    if (pendingRef.current) {
+      if (active === checked) pendingRef.current = false
+    } else if (checked !== active) {
+      setChecked(active)
+    }
   }
 
   const handleChange = (_: React.ChangeEvent, value: boolean) => {
+    if (!optimistic) {
+      setSubmitting(true)
+      onToggle(value)
+        .catch((err: any) => {
+          onError?.(err)
+        })
+        .finally(() => {
+          setSubmitting(false)
+        })
+      return
+    }
     pendingRef.current = true
     setChecked(value)
     onToggle(value)
@@ -97,7 +122,9 @@ const SwitchRow = ({
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center' }}>
-        {active ? (
+        {isBusy ? (
+          <CircularProgress size={20} sx={{ mr: 1 }} />
+        ) : active ? (
           <PlayCircleOutlineRounded sx={{ color: 'success.main', mr: 1 }} />
         ) : (
           <PauseCircleOutlineRounded sx={{ color: 'text.disabled', mr: 1 }} />
@@ -119,8 +146,8 @@ const SwitchRow = ({
 
       <Switch
         edge="end"
-        disabled={disabled}
-        checked={checked}
+        disabled={disabled || isBusy}
+        checked={optimistic ? checked : active}
         onChange={handleChange}
       />
     </Box>
@@ -133,11 +160,12 @@ const ProxyControlSwitches = ({
   noRightPadding = false,
 }: ProxySwitchProps) => {
   const { t } = useTranslation()
-  const { verge, mutateVerge, patchVerge } = useVerge()
+  const { verge, patchVerge } = useVerge()
   const { uninstallServiceAndStartSidecar } = useServiceUninstaller()
   const { indicator: systemProxyIndicator, toggleSystemProxy } =
     useSystemProxyState()
-  const { runState, isTunModeAvailable, isLoading } = useSystemState()
+  const { runState, isTunModeAvailable, isTunSwitching, isLoading } =
+    useSystemState()
   // Offer to uninstall only a service that is actually there and working.
   const isServiceInstallReady = runState.serviceUsable
 
@@ -163,7 +191,6 @@ const ProxyControlSwitches = ({
       })
       return false
     }
-    mutateVerge((prev) => ({ ...prev, enable_tun_mode: value }))
     await patchVerge({ enable_tun_mode: value })
   }
 
@@ -197,6 +224,8 @@ const ProxyControlSwitches = ({
         <SwitchRow
           label={t('settings.sections.proxyControl.fields.tunMode')}
           active={(enable_tun_mode && isTunModeAvailable) || false}
+          loading={isTunSwitching}
+          optimistic={false}
           infoTitle={t('settings.sections.proxyControl.tooltips.tunMode')}
           onInfoClick={() => tunRef.current?.open()}
           onToggle={handleTunToggle}

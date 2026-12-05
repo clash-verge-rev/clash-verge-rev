@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useReducer } from 'react'
 import type { ReactNode } from 'react'
 
+import { revalidateQuery } from '@/services/query-client'
+
 import {
   type AppStoreAction,
   appStoreReducer,
@@ -22,7 +24,13 @@ import { createStoreReads } from './store-reads'
 export const AppStoreProvider = ({ children }: { children?: ReactNode }) => {
   const [state, dispatch] = useReducer(appStoreReducer, initialAppStoreState)
 
-  const reads = useMemo(() => createStoreReads(dispatch), [dispatch])
+  const reads = useMemo(
+    () =>
+      createStoreReads(dispatch, {
+        onTunSwitchSettled: () => revalidateQuery(['getVergeConfig']),
+      }),
+    [dispatch],
+  )
   const dispatchEvent = useCallback(
     (action: AppStoreAction) => {
       if (action.type === 'runState/loaded')

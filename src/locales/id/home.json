@@ -32,6 +32,8 @@
         "systemProxyEnabled": "System proxy is enabled, your applications will access the network through the proxy",
         "systemProxyDisabled": "System proxy is disabled, it is recommended for most users to turn on this option",
         "tunModeServiceRequired": "TUN mode requires service mode, please install the service first",
+        "tunModeEnabling": "Enabling TUN Mode...",
+        "tunModeDisabling": "Disabling TUN Mode...",
         "tunModeEnabled": "TUN mode is enabled, applications will access the network through the virtual network card",
         "tunModeDisabled": "TUN mode is disabled, suitable for special applications"
       },

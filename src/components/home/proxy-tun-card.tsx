@@ -142,7 +142,7 @@ export const ProxyTunCard: FC = () => {
   )
 
   const { verge } = useVerge()
-  const { isTunModeAvailable } = useSystemState()
+  const { isTunModeAvailable, tunSwitching } = useSystemState()
   // Display the observed OS state, not the requested configuration.
   const { indicator: systemProxyIndicator } = useSystemProxyState()
 
@@ -174,13 +174,24 @@ export const ProxyTunCard: FC = () => {
       return {
         text: !isTunModeAvailable
           ? t('home.components.proxyTun.status.tunModeServiceRequired')
-          : enable_tun_mode
-            ? t('home.components.proxyTun.status.tunModeEnabled')
-            : t('home.components.proxyTun.status.tunModeDisabled'),
+          : tunSwitching === true
+            ? t('home.components.proxyTun.status.tunModeEnabling')
+            : tunSwitching === false
+              ? t('home.components.proxyTun.status.tunModeDisabling')
+              : enable_tun_mode
+                ? t('home.components.proxyTun.status.tunModeEnabled')
+                : t('home.components.proxyTun.status.tunModeDisabled'),
         tooltip: t('home.components.proxyTun.tooltips.tunMode'),
       }
     }
-  }, [activeTab, systemProxyIndicator, enable_tun_mode, isTunModeAvailable, t])
+  }, [
+    activeTab,
+    systemProxyIndicator,
+    enable_tun_mode,
+    isTunModeAvailable,
+    tunSwitching,
+    t,
+  ])
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
