@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 use tauri::Manager as _;
-use tauri_plugin_shell::{ShellExt as _, process::Command};
+use tauri_plugin_shell::ShellExt as _;
 use tokio::fs;
 use tristr::alias::String;
 
@@ -364,7 +364,11 @@ impl CoreConfigValidator {
             })
     }
 
-    async fn run_core_validation(command: Command, timeout: Duration, config_path: &str) -> Result<ValidationOutcome> {
+    async fn run_core_validation(
+        command: tauri_plugin_shell::process::Command,
+        timeout: Duration,
+        config_path: &str,
+    ) -> Result<ValidationOutcome> {
         let command = command.kill_on_drop(true);
         let Ok(output) = tokio::time::timeout(timeout, command.output()).await else {
             let seconds = timeout.as_secs();
