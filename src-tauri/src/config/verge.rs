@@ -107,6 +107,9 @@ pub struct IVerge {
     #[specta(type = Option<crate::ipc::JsonValue>)]
     pub home_cards: Option<serde_json::Value>,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub home_card_order: Option<Vec<String>>,
+
     pub auto_close_connection: Option<bool>,
 
     pub auto_switch_selector_group: Option<bool>,
@@ -484,6 +487,7 @@ impl IVerge {
         patch_opt_field!(self, patch, auto_light_weight_minutes);
         patch_opt_field!(self, patch, enable_dns_settings);
         patch_opt_field!(self, patch, home_cards);
+        patch_opt_field!(self, patch, home_card_order);
         patch_opt_field!(self, patch, enable_external_controller);
     }
 
@@ -501,5 +505,30 @@ impl IVerge {
         } else {
             LevelFilter::Info
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::IVerge;
+    use anyhow::Result;
+
+    #[test]
+    fn home_card_order_survives_config_round_trip() -> Result<()> {
+        let mut config: IVerge = serde_yaml_ng::from_str("home_cards: {profile: true, ip: false}")?;
+        assert!(config.home_card_order.is_none());
+
+        let patch: IVerge = serde_json::from_value(serde_json::json!({
+            "home_card_order": ["ip", "profile"]
+        }))?;
+        config.patch_config(&patch);
+
+        let reloaded: IVerge = serde_yaml_ng::from_str(&serde_yaml_ng::to_string(&config)?)?;
+        assert_eq!(reloaded.home_card_order, Some(vec!["ip".into(), "profile".into()]));
+        assert_eq!(
+            reloaded.home_cards,
+            Some(serde_json::json!({"profile": true, "ip": false}))
+        );
+        Ok(())
     }
 }

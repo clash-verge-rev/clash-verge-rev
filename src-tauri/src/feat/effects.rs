@@ -103,6 +103,7 @@ verge_registry! {
     hotkeys => [Hotkey, TrayMenu];
     enable_global_hotkey => NoEffect;
     home_cards => NoEffect;
+    home_card_order => NoEffect;
     auto_close_connection => NoEffect;
     auto_switch_selector_group => NoEffect;
     auto_check_update => NoEffect;

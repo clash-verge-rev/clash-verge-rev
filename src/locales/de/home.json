@@ -11,6 +11,7 @@
       "proxyMode": "Proxy-Modus"
     },
     "settings": {
+      "reorderCard": "{{card}} verschieben",
       "cards": {
         "profile": "Abonnement-Karte",
         "currentProxy": "Aktueller Proxy-Karte",
