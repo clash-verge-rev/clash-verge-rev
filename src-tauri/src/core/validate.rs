@@ -355,11 +355,24 @@ impl CoreConfigValidator {
         })?;
         let command = command.args(["-t", "-d", app_dir_str, "-f", config_path]);
         #[cfg(windows)]
-        let command = if std::env::var_os("GOMAXPROCS").is_none_or(|value| value.is_empty()) {
-            // Work around intermittent multi-P Go runtime stalls while Mihomo -t loads GeoSite rules on Windows.
-            command.env("GOMAXPROCS", "1")
-        } else {
-            command
+        let command = {
+            let command = if std::env::var_os("GOMAXPROCS").is_none_or(|value| value.is_empty()) {
+                // Work around intermittent multi-P Go runtime stalls while Mihomo -t loads GeoSite rules on Windows.
+                command.env("GOMAXPROCS", "1")
+            } else {
+                command
+            };
+            let godebug = match std::env::var("GODEBUG") {
+                Ok(value) => windows_validation_godebug(Some(&value)),
+                Err(std::env::VarError::NotPresent) => windows_validation_godebug(None),
+                Err(std::env::VarError::NotUnicode(_)) => None,
+            };
+            if let Some(value) = godebug {
+                // Skip Windows SuspendThread/GetThreadContext async preemption in short-lived -t checks.
+                command.env("GODEBUG", value)
+            } else {
+                command
+            }
         };
         Self::run_core_validation(command, CORE_VALIDATION_TIMEOUT, config_path)
             .await
@@ -482,6 +495,23 @@ fn contains_any_keyword<'a>(buf: &'a [u8], keywords: &'a [&str]) -> bool {
         }
     }
     false
+}
+
+#[cfg(windows)]
+fn windows_validation_godebug(existing: Option<&str>) -> Option<std::string::String> {
+    match existing.map(|value| value.trim().trim_matches(',')) {
+        None | Some("") => Some("asyncpreemptoff=1".to_owned()),
+        Some(current) => {
+            if current
+                .split(',')
+                .any(|entry| entry.trim().starts_with("asyncpreemptoff="))
+            {
+                None
+            } else {
+                Some(format!("{current},asyncpreemptoff=1"))
+            }
+        }
+    }
 }
 
 singleton!(CoreConfigValidator, CORECONFIGVALIDATOR);
