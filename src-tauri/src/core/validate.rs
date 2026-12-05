@@ -362,11 +362,8 @@ impl CoreConfigValidator {
             } else {
                 command
             };
-            let godebug = match std::env::var("GODEBUG") {
-                Ok(value) => windows_validation_godebug(Some(&value)),
-                Err(std::env::VarError::NotPresent) => windows_validation_godebug(None),
-                Err(std::env::VarError::NotUnicode(_)) => None,
-            };
+            let godebug = std::env::var_os("GODEBUG");
+            let godebug = windows_validation_godebug(godebug.as_deref());
             if let Some(value) = godebug {
                 // Skip Windows SuspendThread/GetThreadContext async preemption in short-lived -t checks.
                 command.env("GODEBUG", value)
@@ -498,20 +495,26 @@ fn contains_any_keyword<'a>(buf: &'a [u8], keywords: &'a [&str]) -> bool {
 }
 
 #[cfg(windows)]
-fn windows_validation_godebug(existing: Option<&str>) -> Option<std::string::String> {
-    match existing.map(|value| value.trim().trim_matches(',')) {
-        None | Some("") => Some("asyncpreemptoff=1".to_owned()),
-        Some(current) => {
-            if current
-                .split(',')
-                .any(|entry| entry.trim().starts_with("asyncpreemptoff="))
-            {
-                None
-            } else {
-                Some(format!("{current},asyncpreemptoff=1"))
-            }
-        }
+fn windows_validation_godebug(existing: Option<&std::ffi::OsStr>) -> Option<std::ffi::OsString> {
+    let current = existing.unwrap_or_default();
+    let bytes = current.as_encoded_bytes();
+    // Go parses exact comma-separated keys and signed 32-bit integers without trimming.
+    let has_override = bytes.split(|byte| *byte == b',').any(|entry| {
+        entry
+            .strip_prefix(b"asyncpreemptoff=")
+            .and_then(|value| str::from_utf8(value).ok())
+            .is_some_and(|value| value.parse::<i32>().is_ok())
+    });
+    if has_override {
+        return None;
     }
+
+    let mut value = current.to_os_string();
+    if !bytes.is_empty() && !bytes.ends_with(b",") {
+        value.push(",");
+    }
+    value.push("asyncpreemptoff=1");
+    Some(value)
 }
 
 singleton!(CoreConfigValidator, CORECONFIGVALIDATOR);
