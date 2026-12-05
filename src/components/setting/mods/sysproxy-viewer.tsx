@@ -13,7 +13,7 @@ import {
   Typography,
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import { forwardRef, useMemo, useState } from 'react'
+import { forwardRef, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -78,13 +78,14 @@ const getValidReg = (isWindows: boolean) => {
   return new RegExp(rValid)
 }
 
-const splitBypass = (value?: string) =>
+const OS = getSystem()
+const BYPASS_SEPARATOR = OS === 'windows' ? ';' : ','
+
+const splitBypass = (value: string | null | undefined) =>
   (value ?? '')
-    .split(/[,\n;\r]+/)
+    .split(BYPASS_SEPARATOR)
     .map((item) => item.trim())
     .filter(Boolean)
-
-const OS = getSystem()
 
 const DEFAULT_BYPASS =
   OS === 'windows'
@@ -94,8 +95,6 @@ const DEFAULT_BYPASS =
       : '127.0.0.1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,localhost,*.local,*.crashlytics.com,<local>'
 
 const DEFAULT_BYPASS_CHIPS = splitBypass(DEFAULT_BYPASS)
-
-const BYPASS_SEPARATOR = OS === 'windows' ? ';' : ','
 
 const buildInitialValues = (verge?: IVergeConfig | null) => ({
   guard: verge?.enable_proxy_guard,
@@ -110,6 +109,7 @@ const buildInitialValues = (verge?: IVergeConfig | null) => ({
 
 export const SysproxyViewer = forwardRef<DialogRef>((props, ref) => {
   const { t } = useTranslation()
+  const defaultBypassId = useId()
   const isWindows = OS === 'windows'
   const validReg = useMemo(() => getValidReg(isWindows), [isWindows])
 
@@ -495,14 +495,17 @@ export const SysproxyViewer = forwardRef<DialogRef>((props, ref) => {
             sx={{ padding: '5px 2px' }}
           >
             <ListItemText
-              primary={t(
-                'settings.modals.sysproxy.fields.alwaysUseDefaultBypass',
-              )}
+              primary={
+                <label htmlFor={defaultBypassId}>
+                  {t('settings.modals.sysproxy.fields.alwaysUseDefaultBypass')}
+                </label>
+              }
             />
             <Switch
               edge="end"
               disabled={!enabled}
               checked={value.use_default}
+              slotProps={{ input: { id: defaultBypassId } }}
               onChange={(_, e) => {
                 if (!e && !value.bypass) {
                   const nextBypass = DEFAULT_BYPASS
@@ -577,9 +580,15 @@ export const SysproxyViewer = forwardRef<DialogRef>((props, ref) => {
             />
             <Box sx={{ padding: '0 2px 5px' }}>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                {DEFAULT_BYPASS_CHIPS.map((item) => (
-                  <Chip key={item} label={item} size="small" />
-                ))}
+                {Array.from(
+                  new Set([
+                    ...DEFAULT_BYPASS_CHIPS,
+                    ...splitBypass(value.bypass),
+                  ]),
+                  (item) => (
+                    <Chip key={item} label={item} size="small" />
+                  ),
+                )}
               </Box>
             </Box>
           </>
