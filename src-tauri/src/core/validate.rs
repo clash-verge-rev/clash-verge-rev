@@ -20,6 +20,7 @@ use clash_verge_logging::{Type, logging};
 use clash_verge_profile_script::MainDeclaration;
 
 const SYNTAX_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+const CORE_VALIDATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 static LAST_VALIDATED: LazyLock<parking_lot::Mutex<Option<u64>>> = LazyLock::new(|| parking_lot::Mutex::new(None));
 
@@ -351,8 +352,22 @@ impl CoreConfigValidator {
         let command = app_handle.shell().sidecar(clash_core.as_str()).map_err(|error| {
             anyhow::anyhow!("failed to build validation command for core {clash_core:?}: {error:#}")
         })?;
-        let command = command.args(["-t", "-d", app_dir_str, "-f", config_path]);
-        let output = command.output().await.map_err(|error| {
+        let command = command
+            .args(["-t", "-d", app_dir_str, "-f", config_path])
+            .kill_on_drop(true);
+        let Ok(output) = tokio::time::timeout(CORE_VALIDATION_TIMEOUT, command.output()).await else {
+            let seconds = CORE_VALIDATION_TIMEOUT.as_secs();
+            logging!(
+                warn,
+                Type::Validate,
+                "Mihomo configuration validation timed out after {seconds}s: {config_path}"
+            );
+            return Ok(ValidationOutcome::invalid(
+                ValidationErrorKind::Timeout,
+                format!("Mihomo configuration validation timed out after {seconds} seconds. Please retry."),
+            ));
+        };
+        let output = output.map_err(|error| {
             anyhow::anyhow!(
                 "failed to run validation core {clash_core:?} for config {config_path:?} in data directory {}: {error:#}",
                 app_dir.display()
