@@ -165,6 +165,20 @@ export async function switchProxyNode(
   return commands.switchProxyNode(groupName, proxyName, unfix)
 }
 
+export async function measureProxyDelay(
+  proxyName: string,
+  testUrl: string,
+  timeout: number,
+  providerName?: string,
+) {
+  return commands.measureProxyDelay(
+    proxyName,
+    testUrl,
+    timeout,
+    providerName || null,
+  )
+}
+
 export async function getProxyView(): Promise<ProxyViewV1> {
   const view = await commands.getProxyView()
   if (view.schemaVersion !== 1) {

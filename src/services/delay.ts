@@ -1,10 +1,4 @@
 import {
-  delayProxyByName,
-  healthcheckNodeInProvider,
-  type ProxyDelay,
-} from 'tauri-plugin-mihomo-api'
-
-import {
   memberDetails,
   providerNameOf,
   type InteractableProxyMember,
@@ -13,6 +7,8 @@ import {
 import { debugLog } from '@/utils/debug'
 import { classifyDelay, DEFAULT_DELAY_TIMEOUT } from '@/utils/delay'
 import { isValidUrl } from '@/utils/network'
+
+import { measureProxyDelay } from './cmds'
 
 export type DelaySnapshot = {
   of: (member: ResolvedProxyMember) => number
@@ -262,17 +258,6 @@ class DelayManager {
     return -1
   }
 
-  async unifiedDelayCheck(
-    name: string,
-    url: string,
-    timeout: number,
-    providerName?: string,
-  ) {
-    if (providerName)
-      return healthcheckNodeInProvider(providerName, name, url, timeout)
-    return delayProxyByName(name, url, timeout)
-  }
-
   /** A single test may notify immediately; a batch defers notification until it settles. */
   async checkDelay(
     member: InteractableProxyMember,
@@ -311,17 +296,17 @@ class DelayManager {
 
       const attempt = () =>
         Promise.race([
-          this.unifiedDelayCheck(apiName, url, timeout, providerName),
-          new Promise<ProxyDelay>((resolve) => {
-            setTimeout(() => resolve({ delay: 0 }), timeout)
+          measureProxyDelay(apiName, url, timeout, providerName),
+          new Promise<number>((resolve) => {
+            setTimeout(() => resolve(0), timeout)
           }),
         ])
 
-      let result = await attempt()
+      let delay = await attempt()
       // Retried once before anything is published, so a transient failure never surfaces.
-      if (classifyDelay(result.delay, timeout) === 'timeout') {
+      if (classifyDelay(delay, timeout) === 'timeout') {
         onRetry?.()
-        result = await attempt()
+        delay = await attempt()
       }
 
       const elapsedTime = Date.now() - startTime
@@ -329,7 +314,6 @@ class DelayManager {
         await new Promise((resolve) => setTimeout(resolve, 500 - elapsedTime))
       }
 
-      const delay = result.delay
       const elapsed = elapsedTime
       debugLog(`[DelayManager] 延迟测试完成，代理: ${name}, 结果: ${delay}ms`)
 

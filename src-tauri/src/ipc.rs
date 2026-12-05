@@ -39,6 +39,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::change_clash_core,
             cmd::get_runtime_config,
             cmd::get_proxy_view,
+            cmd::measure_proxy_delay,
             cmd::get_runtime_yaml,
             cmd::get_runtime_logs,
             cmd::get_runtime_proxy_chain_config,

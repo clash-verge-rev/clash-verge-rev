@@ -66,6 +66,18 @@ export const commands = {
   getRuntimeConfig: () =>
     __TAURI_INVOKE<YamlMapping | null>('get_runtime_config'),
   getProxyView: () => __TAURI_INVOKE<ProxyViewV1_Serialize>('get_proxy_view'),
+  measureProxyDelay: (
+    proxyName: string,
+    testUrl: string,
+    timeout: number,
+    providerName: string | null,
+  ) =>
+    __TAURI_INVOKE<number>('measure_proxy_delay', {
+      proxyName,
+      testUrl,
+      timeout,
+      providerName,
+    }),
   getRuntimeYaml: () => __TAURI_INVOKE<string>('get_runtime_yaml'),
   getRuntimeLogs: () => __TAURI_INVOKE<RuntimeLogs>('get_runtime_logs'),
   getRuntimeProxyChainConfig: (proxyChainExitNode: string) =>
