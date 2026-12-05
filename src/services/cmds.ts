@@ -1,7 +1,8 @@
 import { Channel } from '@tauri-apps/api/core'
 import dayjs from 'dayjs'
 
-import { showNotice } from '@/services/notice-service'
+import { mutate } from '@/services/mutate'
+import { errorDetail, failureCode, showNotice } from '@/services/notice-service'
 import { debugLog } from '@/utils/debug'
 
 import { commands } from './bindings'
@@ -82,8 +83,30 @@ export async function reorderProfile(activeId: string, overId: string) {
   return commands.reorderProfile(activeId, overId)
 }
 
-export async function updateProfile(index: string, option?: IProfileOption) {
-  return commands.updateProfile(index, option ?? null)
+export async function updateProfile(
+  item: IProfileItem,
+  option?: IProfileOption,
+) {
+  if (!item.uid) return false
+  const uid = item.uid
+  try {
+    await mutate(() => commands.updateProfile(uid, option ?? null), {
+      id: `update-profile:${uid}`,
+      errorNotice: false,
+    })
+    return true
+  } catch (error) {
+    if (failureCode(error) === 'PROFILE_RECOVERY_REQUIRED') {
+      showNotice.error(error)
+      return false
+    }
+    const detail = errorDetail(error)
+    showNotice.error(
+      'profiles.page.feedback.errors.updateFailed',
+      item.name?.trim() ? `${item.name} - ${detail}` : detail,
+    )
+    return false
+  }
 }
 
 export async function deleteProfile(index: string) {

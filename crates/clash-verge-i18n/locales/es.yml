@@ -85,3 +85,6 @@ tray:
     systemProxy: Proxy del sistema
     tun: TUN
     profile: Perfil
+profileRecovery:
+  named: Hay que recuperar la suscripción «{name}». Consulta el registro de la aplicación para más detalles.
+  unknown: Hay que recuperar una suscripción, pero no se pudo identificar cuál. Consulta el registro de la aplicación para más detalles.

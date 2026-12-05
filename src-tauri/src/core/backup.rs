@@ -277,20 +277,22 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
     let file = AsyncHandler::spawn_blocking(move || std::fs::File::create(&value)).await??;
     let mut archive = BackupWriter::new(file)?;
 
-    if let Ok(mut entries) = fs::read_dir(dirs::app_profiles_dir()?).await {
-        while let Some(entry) = entries.next_entry().await? {
-            let path = entry.path();
-            if path.is_file() {
-                let file_name_os = entry.file_name();
-                let file_name = file_name_os
-                    .to_str()
-                    .ok_or_else(|| anyhow::Error::msg("Invalid file name encoding"))?;
-                let mut entry = archive.start_profile(file_name)?;
-                let file_content = fs::read(&path).await?;
-                entry.write_all(&file_content)?;
-            }
+    let profile_guard = crate::config::profile_storage::read().await?;
+    let mut entries = fs::read_dir(dirs::app_profiles_dir()?).await?;
+    while let Some(entry) = entries.next_entry().await? {
+        let path = entry.path();
+        if path.is_file() {
+            let file_name_os = entry.file_name();
+            let file_name = file_name_os
+                .to_str()
+                .ok_or_else(|| anyhow::Error::msg("Invalid file name encoding"))?;
+            let mut entry = archive.start_profile(file_name)?;
+            let file_content = fs::read(&path).await?;
+            entry.write_all(&file_content)?;
         }
     }
+    let profile_index = fs::read(dirs::profiles_path()?).await?;
+    drop(profile_guard);
 
     archive
         .start_file(dirs::CLASH_CONFIG)?
@@ -314,9 +316,7 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
             .write_all(&fs::read(&dns_config_path).await?)?;
     }
 
-    archive
-        .start_file(dirs::PROFILE_YAML)?
-        .write_all(&fs::read(dirs::profiles_path()?).await?)?;
+    archive.start_file(dirs::PROFILE_YAML)?.write_all(&profile_index)?;
     archive.finish()?;
     Ok((zip_file_name, zip_path))
 }

@@ -898,7 +898,6 @@ export interface TranslationResources {
             uninstallSuccess: string
           }
           updater: {
-            withClashProxyFailed: string
             withClashProxySuccess: string
           }
         }

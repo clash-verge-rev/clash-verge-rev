@@ -85,3 +85,6 @@ tray:
     systemProxy: Sistem Vekil'i
     tun: TUN
     profile: Profil
+profileRecovery:
+  named: “{name}” aboneliğinin kurtarılması gerekiyor. Ayrıntılar için uygulama günlüğüne bakın.
+  unknown: Kurtarılması gereken abonelik belirlenemedi. Ayrıntılar için uygulama günlüğüne bakın.

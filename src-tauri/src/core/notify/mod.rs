@@ -36,8 +36,6 @@ pub enum NoticeStatus {
     AppQuitCoreStopFailed,
     #[serde(rename = "update_with_clash_proxy")]
     UpdateWithClashProxy,
-    #[serde(rename = "update_failed_even_with_clash")]
-    UpdateFailedEvenWithClash,
     #[serde(rename = "reactivate_profiles::error")]
     ReactivateProfilesError,
     #[serde(rename = "update_failed")]
@@ -81,7 +79,7 @@ impl NoticeStatus {
     /// test both derive their variant list from here; expected strings stay
     /// hand-written in the test so renames cannot slip through.
     #[cfg(test)]
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 32] = [
         Self::ImportSubUrlOk,
         Self::ImportSubUrlError,
         Self::SetConfigError,
@@ -96,7 +94,6 @@ impl NoticeStatus {
         Self::AppRestartCoreStopFailed,
         Self::AppQuitCoreStopFailed,
         Self::UpdateWithClashProxy,
-        Self::UpdateFailedEvenWithClash,
         Self::ReactivateProfilesError,
         Self::UpdateFailed,
         Self::ConfigValidateBootError,
@@ -140,7 +137,6 @@ mod tests {
             "app_restart::core_stop_failed",
             "app_quit::core_stop_failed",
             "update_with_clash_proxy",
-            "update_failed_even_with_clash",
             "reactivate_profiles::error",
             "update_failed",
             "config_validate::boot_error",

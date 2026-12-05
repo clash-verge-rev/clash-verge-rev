@@ -85,3 +85,6 @@ tray:
     systemProxy: Proksi Sistem
     tun: TUN
     profile: Profil
+profileRecovery:
+  named: Langganan “{name}” perlu dipulihkan. Lihat log aplikasi untuk detailnya.
+  unknown: Langganan perlu dipulihkan, tetapi langganan yang terdampak tidak dapat diidentifikasi. Lihat log aplikasi untuk detailnya.

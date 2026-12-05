@@ -26,7 +26,6 @@ import { useNavigate } from 'react-router'
 
 import { useAppRefreshers } from '@/providers/app-data-context'
 import { updateProfile } from '@/services/cmds'
-import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import { isValidUrl } from '@/utils/network'
 import { openExternalUrl } from '@/utils/open-external-url'
@@ -279,19 +278,11 @@ export const HomeProfileCard = ({
 
     setUpdating(true)
     try {
-      await mutate(
-        () => updateProfile(current.uid!, current.option ?? undefined),
-        {
-          id: `update-profile:${current.uid}`,
-          errorNotice: false,
-        },
-      )
+      if (!(await updateProfile(current))) return
       onProfileUpdated?.()
 
       // 刷新首页数据
       refreshAll()
-    } catch (err) {
-      showNotice.error(err, 3000)
     } finally {
       setUpdating(false)
     }

@@ -701,8 +701,7 @@
         "uninstallSuccess": "Serviço Desinstalado com Sucesso"
       },
       "updater": {
-        "withClashProxySuccess": "Atualização com o proxy do Clash concluída com sucesso",
-        "withClashProxyFailed": "A atualização falhou mesmo com o proxy do Clash"
+        "withClashProxySuccess": "Atualização com o proxy do Clash concluída com sucesso"
       }
     }
   },

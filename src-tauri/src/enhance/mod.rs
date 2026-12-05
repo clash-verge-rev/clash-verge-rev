@@ -132,7 +132,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
 
 #[allow(clippy::cognitive_complexity)]
 async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
-    let current_profile_uid = match profiles.current.clone() {
+    let current_profile_uid = match profiles.current.as_deref() {
         Some(uid) => uid,
         None => return Ok(default_profile()),
     };
@@ -141,27 +141,18 @@ async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
         .await
         .with_context(|| format!("failed to read current profile \"{current_profile_uid}\""))?;
 
-    let current_item = match profiles.get_item(&current_profile_uid) {
+    let current_item = match profiles.get_item(current_profile_uid) {
         Ok(item) => item,
         Err(err) => {
             return Err(err).with_context(|| format!("failed to get current profile \"{current_profile_uid}\""));
         }
     };
 
-    let merge_uid = current_item.current_merge().cloned().unwrap_or_else(|| "Merge".into());
-    let script_uid = current_item
-        .current_script()
-        .cloned()
-        .unwrap_or_else(|| "Script".into());
-    let rules_uid = current_item.current_rules().cloned().unwrap_or_else(|| "Rules".into());
-    let proxies_uid = current_item
-        .current_proxies()
-        .cloned()
-        .unwrap_or_else(|| "Proxies".into());
-    let groups_uid = current_item
-        .current_groups()
-        .cloned()
-        .unwrap_or_else(|| "Groups".into());
+    let merge_uid = current_item.current_merge().map_or("Merge", String::as_str);
+    let script_uid = current_item.current_script().map_or("Script", String::as_str);
+    let rules_uid = current_item.current_rules().map_or("Rules", String::as_str);
+    let proxies_uid = current_item.current_proxies().map_or("Proxies", String::as_str);
+    let groups_uid = current_item.current_groups().map_or("Groups", String::as_str);
 
     let name = current_item.name.clone().unwrap_or_default();
 
@@ -177,11 +168,11 @@ async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
     } = default_profile();
 
     let (merge_item, script_item, rules_item, proxies_item, groups_item, global_merge, global_script) = tokio::join!(
-        chain_item_or_default(profiles.get_item(&merge_uid).ok(), || default_merge,),
-        chain_item_or_default(profiles.get_item(&script_uid).ok(), || default_script,),
-        chain_item_or_default(profiles.get_item(&rules_uid).ok(), || default_rules,),
-        chain_item_or_default(profiles.get_item(&proxies_uid).ok(), || default_proxies,),
-        chain_item_or_default(profiles.get_item(&groups_uid).ok(), || default_groups,),
+        chain_item_or_default(profiles.get_item(merge_uid).ok(), || default_merge,),
+        chain_item_or_default(profiles.get_item(script_uid).ok(), || default_script,),
+        chain_item_or_default(profiles.get_item(rules_uid).ok(), || default_rules,),
+        chain_item_or_default(profiles.get_item(proxies_uid).ok(), || default_proxies,),
+        chain_item_or_default(profiles.get_item(groups_uid).ok(), || default_groups,),
         chain_item_or_default(profiles.get_item("Merge").ok(), || default_global_merge,),
         chain_item_or_default(profiles.get_item("Script").ok(), || default_global_script,),
     );
@@ -244,10 +235,14 @@ async fn read_dns_settings(enabled: bool) -> Option<Mapping> {
     serde_yaml_ng::from_str(&yaml).ok()
 }
 
-/// Returns the enhanced profile, its original keys, script logs, and DNS override decision.
-pub async fn render_runtime_config(
-    profiles: &IProfiles,
-) -> Result<(Mapping, HashSet<String>, HashMap<String, ResultLog>, DnsOverrideState)> {
+pub(crate) struct ProfileRenderInputs {
+    profile: RenderProfile,
+    settings: RenderSettings,
+    dns_config: Option<Mapping>,
+    dns_override: DnsOverrideState,
+}
+
+pub(crate) async fn collect_render_inputs(profiles: &IProfiles) -> Result<ProfileRenderInputs> {
     let profile_uid = profiles.current.as_deref().unwrap_or_default();
     let settings = get_config_values(profile_uid).await;
     let profile = collect_profile_items(profiles).await?;
@@ -258,19 +253,30 @@ pub async fn render_runtime_config(
         settings.dns_override_confirmation,
     );
     let dns_config = read_dns_settings(dns_override.enabled).await;
+    Ok(ProfileRenderInputs {
+        profile,
+        settings: settings.render,
+        dns_config,
+        dns_override,
+    })
+}
+
+/// Returns the enhanced profile, its original keys, script logs, and DNS override decision.
+pub(crate) async fn render_runtime_config(
+    inputs: ProfileRenderInputs,
+) -> (Mapping, HashSet<String>, HashMap<String, ResultLog>, DnsOverrideState) {
     let RenderedConfig {
         config,
         exists_keys,
         logs,
         discarded_keys,
     } = render(
-        profile,
-        settings.render,
-        dns_config,
+        inputs.profile,
+        inputs.settings,
+        inputs.dns_config,
         clash_verge_profile_script::execute,
     )
     .await;
     notify_discarded_keys(discarded_keys);
-
-    Ok((config, exists_keys, logs, dns_override))
+    (config, exists_keys, logs, inputs.dns_override)
 }
