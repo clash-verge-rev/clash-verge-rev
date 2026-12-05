@@ -6,9 +6,10 @@ use std::{
     mem::DropGuard,
     sync::LazyLock,
     sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
 };
 use tauri::Manager as _;
-use tauri_plugin_shell::ShellExt as _;
+use tauri_plugin_shell::{ShellExt as _, process::Command};
 use tokio::fs;
 use tristr::alias::String;
 
@@ -19,8 +20,8 @@ use crate::utils::{dirs, help};
 use clash_verge_logging::{Type, logging};
 use clash_verge_profile_script::MainDeclaration;
 
-const SYNTAX_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-const CORE_VALIDATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+const SYNTAX_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+const CORE_VALIDATION_TIMEOUT: Duration = Duration::from_secs(30);
 
 static LAST_VALIDATED: LazyLock<parking_lot::Mutex<Option<u64>>> = LazyLock::new(|| parking_lot::Mutex::new(None));
 
@@ -352,11 +353,21 @@ impl CoreConfigValidator {
         let command = app_handle.shell().sidecar(clash_core.as_str()).map_err(|error| {
             anyhow::anyhow!("failed to build validation command for core {clash_core:?}: {error:#}")
         })?;
-        let command = command
-            .args(["-t", "-d", app_dir_str, "-f", config_path])
-            .kill_on_drop(true);
-        let Ok(output) = tokio::time::timeout(CORE_VALIDATION_TIMEOUT, command.output()).await else {
-            let seconds = CORE_VALIDATION_TIMEOUT.as_secs();
+        let command = command.args(["-t", "-d", app_dir_str, "-f", config_path]);
+        Self::run_core_validation(command, CORE_VALIDATION_TIMEOUT, config_path)
+            .await
+            .map_err(|error| {
+                anyhow::anyhow!(
+                    "failed to run validation core {clash_core:?} for config {config_path:?} in data directory {}: {error:#}",
+                    app_dir.display()
+                )
+            })
+    }
+
+    async fn run_core_validation(command: Command, timeout: Duration, config_path: &str) -> Result<ValidationOutcome> {
+        let command = command.kill_on_drop(true);
+        let Ok(output) = tokio::time::timeout(timeout, command.output()).await else {
+            let seconds = timeout.as_secs();
             logging!(
                 warn,
                 Type::Validate,
@@ -367,12 +378,7 @@ impl CoreConfigValidator {
                 format!("Mihomo configuration validation timed out after {seconds} seconds. Please retry."),
             ));
         };
-        let output = output.map_err(|error| {
-            anyhow::anyhow!(
-                "failed to run validation core {clash_core:?} for config {config_path:?} in data directory {}: {error:#}",
-                app_dir.display()
-            )
-        })?;
+        let output = output?;
 
         let status = &output.status;
         let stderr = &output.stderr;
@@ -468,3 +474,84 @@ fn contains_any_keyword<'a>(buf: &'a [u8], keywords: &'a [&str]) -> bool {
 }
 
 singleton!(CoreConfigValidator, CORECONFIGVALIDATOR);
+
+#[cfg(all(test, windows, feature = "clippy"))]
+mod tests {
+    use super::{CoreConfigValidator, ValidationErrorKind, ValidationOutcome};
+    use anyhow::{Result, bail};
+    use std::{
+        io,
+        os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle},
+        path::PathBuf,
+        time::Duration,
+    };
+    use tauri_plugin_shell::ShellExt as _;
+    use tokio::{io::AsyncReadExt as _, net::TcpListener};
+    use windows_sys::Win32::{
+        Foundation::WAIT_OBJECT_0,
+        Storage::FileSystem::SYNCHRONIZE,
+        System::Threading::{OpenProcess, WaitForSingleObject},
+    };
+
+    #[tokio::test]
+    async fn timed_out_core_validation_terminates_the_child() -> Result<()> {
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_shell::init())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))?;
+        let powershell =
+            PathBuf::from(std::env::var("SystemRoot")?).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+        // Keep the child blocked until it is killed or the test closes the socket.
+        let script = r"
+            $ErrorActionPreference = 'Stop'
+            $client = [System.Net.Sockets.TcpClient]::new('127.0.0.1', [int]$env:CVR_VALIDATOR_TEST_PORT)
+            $stream = $client.GetStream()
+            $bytes = [BitConverter]::GetBytes([uint32]$PID)
+            $stream.Write($bytes, 0, $bytes.Length)
+            $null = $stream.ReadByte()
+        ";
+        let command = app
+            .shell()
+            .command(powershell)
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .env("CVR_VALIDATOR_TEST_PORT", listener.local_addr()?.port().to_string());
+
+        let timeout = Duration::from_secs(10);
+        let validation = CoreConfigValidator::run_core_validation(command, timeout, "hanging-validator.yaml");
+        tokio::pin!(validation);
+        let (socket, pid) = tokio::select! {
+            result = &mut validation => bail!("validation finished before the child was ready: {result:?}"),
+            child = async {
+                let (mut socket, _) = listener.accept().await?;
+                let pid = socket.read_u32_le().await?;
+                Ok::<_, io::Error>((socket, pid))
+            } => child?,
+        };
+        let process = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
+        if process.is_null() {
+            return Err(io::Error::last_os_error().into());
+        }
+        let process = unsafe { OwnedHandle::from_raw_handle(process) };
+
+        tokio::time::pause();
+        tokio::time::advance(timeout).await;
+        let outcome = validation.await?;
+        assert!(
+            matches!(
+                outcome,
+                ValidationOutcome::Invalid {
+                    kind: ValidationErrorKind::Timeout,
+                    ..
+                }
+            ),
+            "expected a validation timeout, got {outcome:?}"
+        );
+        let exit = unsafe { WaitForSingleObject(process.as_raw_handle(), 2_000) };
+        drop(socket);
+        assert_eq!(
+            exit, WAIT_OBJECT_0,
+            "validator process {pid} did not exit after timeout"
+        );
+        Ok(())
+    }
+}
