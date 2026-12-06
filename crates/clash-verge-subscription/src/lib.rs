@@ -198,6 +198,27 @@ mod tests {
         Ok(())
     }
 
+    // Fractional upload/download values used to parse as 0 (#8850).
+    #[test]
+    fn parses_fractional_usage_values() -> Result<(), Box<dyn std::error::Error>> {
+        let url = Url::parse("https://example.com/sub.yaml")?;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "subscription-userinfo",
+            HeaderValue::from_static(
+                "upload=21679083060.1; download=5684389285.4; total=85899345920; expire=1800801383",
+            ),
+        );
+
+        let document = decode_subscription(&url, &headers, "proxies: []")?;
+        let usage = document.usage.ok_or("missing subscription usage")?;
+        assert_eq!(
+            (usage.upload, usage.download, usage.total, usage.expire),
+            (21679083060, 5684389285, 85899345920, 1800801383)
+        );
+        Ok(())
+    }
+
     #[test]
     fn falls_back_when_suggested_filename_is_invalid_or_empty() -> Result<(), Box<dyn std::error::Error>> {
         let url = Url::parse("https://example.com/url.yaml?token=value")?;
