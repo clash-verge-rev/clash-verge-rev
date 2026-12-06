@@ -87,11 +87,25 @@ mod tests {
         let release = package_url(false, "v1.19.30").unwrap();
         let alpha = package_url(true, "alpha-c0e43eb").unwrap();
         assert!(release.contains("/releases/download/v1.19.30/"), "{release}");
-        assert!(
-            release.ends_with("-v1.19.30.gz") || release.ends_with("-v1.19.30.zip"),
-            "{release}"
-        );
+        let extension = if cfg!(windows) { "zip" } else { "gz" };
+        assert!(release.ends_with(&format!("-v1.19.30.{extension}")), "{release}");
         assert!(alpha.contains("/Prerelease-Alpha/"), "{alpha}");
+    }
+
+    #[test]
+    fn a_package_url_names_the_asset_of_this_platform() {
+        for alpha in [false, true] {
+            // A host without a release asset has no package to compare.
+            let Ok(asset) = asset_base_name_for(std::env::consts::OS, std::env::consts::ARCH, alpha) else {
+                return;
+            };
+            let package = package_url(alpha, "v1.19.30").unwrap();
+            let extension = if cfg!(windows) { "zip" } else { "gz" };
+            assert!(
+                package.ends_with(&format!("/{asset}-v1.19.30.{extension}")),
+                "{package}"
+            );
+        }
     }
 
     #[test]
@@ -138,5 +152,27 @@ mod tests {
             asset_base_name_for("macos", "s390x", false).unwrap_err().to_string(),
             "no mihomo release asset for macos-s390x"
         );
+    }
+
+    #[test]
+    fn any_other_os_uses_the_linux_table() {
+        assert_eq!(
+            asset_base_name_for("freebsd", "x86_64", false).unwrap(),
+            "mihomo-linux-amd64-v2"
+        );
+        assert_eq!(
+            asset_base_name_for("android", "aarch64", true).unwrap(),
+            "mihomo-linux-arm64"
+        );
+    }
+
+    #[test]
+    fn every_table_reports_a_cpu_it_has_no_asset_for() {
+        for os in ["windows", "macos", "linux"] {
+            assert_eq!(
+                asset_base_name_for(os, "s390x", false).unwrap_err().to_string(),
+                format!("no mihomo release asset for {os}-s390x")
+            );
+        }
     }
 }
