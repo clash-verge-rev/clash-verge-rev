@@ -111,6 +111,19 @@ mod tests {
     }
 
     #[test]
+    fn a_short_host_still_masks_the_first_path_segment() {
+        assert_eq!(mask_url("https://ab/abcdefghijklmnopqrs"), "https://ab/***");
+        assert_eq!(
+            mask_url("://a.io/abcdefghijklmnopqrs?token=abc"),
+            "://a.io/***?token=***"
+        );
+        assert_eq!(
+            mask_url("https://abcdefghijklmnopqrst.example.com/x"),
+            "https://abcdefghijklmnopqrst.example.com/x"
+        );
+    }
+
+    #[test]
     fn every_embedded_url_is_masked_and_the_rest_is_kept() {
         assert_eq!(
             mask_err("download failed: https://example.com/abcdefghijklmnopqrs?token=abc (500)"),
@@ -123,6 +136,18 @@ mod tests {
         assert_eq!(
             mask_err("got \"https://b.io/abcdefghijklmnopqrs?k=v\""),
             "got \"https://b.io/***?k=***\""
+        );
+    }
+
+    #[test]
+    fn an_http_url_followed_by_an_https_url_is_masked_too() {
+        assert_eq!(
+            mask_err("http://a.io/abcdefghijklmnopqrs then https://b.io/x"),
+            "http://a.io/*** then https://b.io/x"
+        );
+        assert_eq!(
+            mask_err("https://a.io/abcdefghijklmnopqrs then http://b.io/x"),
+            "https://a.io/*** then http://b.io/x"
         );
     }
 
