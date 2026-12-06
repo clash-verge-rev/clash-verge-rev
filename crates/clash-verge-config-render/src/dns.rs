@@ -120,4 +120,13 @@ mod tests {
             "tun: {enable: true}\ndns: {enable: false, enhanced-mode: fake-ip}"
         )));
     }
+
+    #[test]
+    fn override_source_accepts_a_string_field_only_when_it_has_content() -> Result<(), serde_json::Error> {
+        let config = mapping("dns: {proxy-server-nameserver: '  1.1.1.1  '}");
+        assert!(override_source("profile", &config)?.is_some());
+        let config = mapping("dns: {nameserver-policy: '  '}");
+        assert!(override_source("profile", &config)?.is_none());
+        Ok(())
+    }
 }
