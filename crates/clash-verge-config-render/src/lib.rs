@@ -1,11 +1,15 @@
+mod dns;
 mod field;
 mod merge;
 mod script;
 mod seq;
 mod tun;
+mod tunnels;
 mod yaml;
 
+pub use dns::{needs_public_dns, override_source};
 pub use seq::SeqMap;
+pub use tunnels::sanitize_tunnels_proxy;
 pub use yaml::{parse_short_id_safe, serialize_for_export};
 
 use self::{

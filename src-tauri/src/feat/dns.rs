@@ -1,5 +1,6 @@
 use crate::core::notify::{Refresh, announce};
 use anyhow::{Result, ensure};
+use clash_verge_config_render::override_source;
 use clash_verge_draft::DraftTransaction;
 use serde::Serialize;
 use tristr::alias::String;
@@ -7,7 +8,7 @@ use tristr::alias::String;
 use crate::{
     config::{
         Config,
-        dns::{ProfileDnsSettings, dns_override_source},
+        dns::ProfileDnsSettings,
         profiles::{PROFILE_WRITE_LOCK, current_mapping},
     },
     constants::files::DNS_CONFIG,
@@ -34,7 +35,7 @@ pub async fn set_dns_override(
         profiles.current.as_ref() == Some(&profile_uid),
         "The active profile changed; retry the DNS setting"
     );
-    let source = dns_override_source(
+    let source = override_source(
         profiles.current.as_deref().unwrap_or_default(),
         &current_mapping(&profiles).await?,
     )?;

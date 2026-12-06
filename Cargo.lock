@@ -1152,7 +1152,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
- "sha2 0.11.2",
  "socket2",
  "specta",
  "specta-typescript",
@@ -1207,6 +1206,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "sha2 0.11.2",
  "tokio",
  "tristr",
 ]
