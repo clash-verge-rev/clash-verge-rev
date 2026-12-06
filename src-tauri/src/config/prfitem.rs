@@ -11,11 +11,9 @@ use crate::{
 use anyhow::{Context as _, Result, bail};
 use clash_verge_subscription::decode_subscription;
 use std::time::Duration;
+use tauri::Url;
 use tokio::fs;
 use tristr::alias::String;
-// TODO, use other re-export
-use reqwest_dav::re_exports::url::form_urlencoded;
-use tauri::Url;
 
 /// Builds an item from a partial value that must include `itype`.
 pub(super) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> Result<PrfItem> {
@@ -177,7 +175,7 @@ pub(crate) async fn download_subscription(
     let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
     let user_agent = option.and_then(|o| o.user_agent.clone());
     let timeout = option.and_then(|o| o.timeout_seconds).unwrap_or(20);
-    let url = fix_dirty_url(url)?;
+    let url = clash_verge_subscription::fix_dirty_url(url)?;
 
     let resp = match NetworkManager::new()
         .get(url.as_str(), proxy, Some(timeout), user_agent, accept_invalid_certs)
@@ -296,35 +294,6 @@ pub(crate) async fn read_profile_item_file(file: Option<&str>) -> Result<String>
         .await
         .with_context(|| format!("failed to read the file \"{}\"", path.display()))?;
     Ok(content.into())
-}
-
-/// Fix URLs where query parameters are incorrectly appended to the path segment
-///
-/// Incorrect Example: https://example.com/path&param1=value1
-fn fix_dirty_url(input: &str) -> Result<Url> {
-    let mut url = match Url::parse(input) {
-        Ok(u) => u,
-        Err(e) => {
-            return Err(anyhow::anyhow!(
-                "failed to parse subscription URL: {:?}, input: {}",
-                e,
-                help::mask_url(input)
-            ));
-        }
-    };
-
-    if url.query().is_none() && url.path().contains('&') {
-        let path = url.path().to_string();
-
-        if let Some((clean_path, dirty_params)) = path.split_once('&') {
-            url.set_path(clean_path);
-
-            url.query_pairs_mut()
-                .extend_pairs(form_urlencoded::parse(dirty_params.as_bytes()));
-        }
-    }
-
-    Ok(url)
 }
 
 #[cfg(test)]

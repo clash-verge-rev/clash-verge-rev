@@ -1,5 +1,6 @@
 mod deep_link;
 mod error;
+pub mod redact;
 
 pub use deep_link::{SubscriptionLink, decode_subscription_link};
 pub use error::SubscriptionError;
@@ -142,6 +143,34 @@ pub fn normalize_profile_home_url(raw: &str) -> Option<String> {
     Some(url.as_str().into())
 }
 
+/// Fix URLs where query parameters are incorrectly appended to the path segment
+///
+/// Incorrect Example: https://example.com/path&param1=value1
+pub fn fix_dirty_url(input: &str) -> Result<Url, SubscriptionError> {
+    let mut url = match Url::parse(input) {
+        Ok(u) => u,
+        Err(e) => {
+            return Err(SubscriptionError::InvalidSubscriptionUrl {
+                parse_error: e,
+                masked_input: redact::mask_url(input),
+            });
+        }
+    };
+
+    if url.query().is_none() && url.path().contains('&') {
+        let path = url.path().to_string();
+
+        if let Some((clean_path, dirty_params)) = path.split_once('&') {
+            url.set_path(clean_path);
+
+            url.query_pairs_mut()
+                .extend_pairs(url::form_urlencoded::parse(dirty_params.as_bytes()));
+        }
+    }
+
+    Ok(url)
+}
+
 fn find_field<'a, T>(target: &'a str, key: &str, mut parse: impl FnMut(&'a str) -> Option<T>) -> Option<T> {
     target.split(';').map(str::trim).find_map(|s| {
         let (name, value) = s.split_once('=')?;
@@ -240,5 +269,42 @@ mod tests {
         assert_eq!(document.update_interval_minutes, None);
         assert_eq!(document.filename.as_deref(), Some("My Profile.yaml"));
         Ok(())
+    }
+
+    #[test]
+    fn a_query_glued_to_the_path_is_moved_into_the_query() {
+        assert_eq!(
+            fix_dirty_url("https://example.com/path&param1=value1")
+                .unwrap()
+                .as_str(),
+            "https://example.com/path?param1=value1"
+        );
+        assert_eq!(
+            fix_dirty_url("https://example.com/path?param1=value1")
+                .unwrap()
+                .as_str(),
+            "https://example.com/path?param1=value1"
+        );
+        assert_eq!(
+            fix_dirty_url("https://example.com/a&b=1?x=2").unwrap().as_str(),
+            "https://example.com/a&b=1?x=2"
+        );
+    }
+
+    #[test]
+    fn an_unparsable_url_is_reported_masked() {
+        let error = fix_dirty_url("not a url").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "failed to parse subscription URL: RelativeUrlWithoutBase, input: not a url"
+        );
+        assert!(std::error::Error::source(&error).is_none());
+
+        let error = fix_dirty_url("https://ex ample/abcdefghijklmnopqrs?token=abc").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "failed to parse subscription URL: IdnaError, input: https://ex ample/***?token=***"
+        );
+        assert!(std::error::Error::source(&error).is_none());
     }
 }
