@@ -1,8 +1,11 @@
 #!/bin/bash
 
 case "$1" in
-    upgrade|failed-upgrade|abort-upgrade|deconfigure|1)
+    upgrade|failed-upgrade|abort-upgrade|deconfigure)
         # Package upgrades must keep the installed service registered.
+        ;;
+    [1-9]*)
+        # rpm %preun: $1 is the number of instances left; 1 or more means upgrade.
         ;;
     *)
         /usr/bin/clash-verge-service-uninstall
