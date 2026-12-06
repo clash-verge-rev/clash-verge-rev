@@ -3,8 +3,10 @@ mod merge;
 mod script;
 mod seq;
 mod tun;
+mod yaml;
 
 pub use seq::SeqMap;
+pub use yaml::{parse_short_id_safe, serialize_for_export};
 
 use self::{
     field::{lowercase_config_keys, use_lowercase, use_sort},

@@ -1,4 +1,4 @@
-use super::{IClashTemp, IProfiles, IVerge, MixedPort, mihomo_yaml};
+use super::{IClashTemp, IProfiles, IVerge, MixedPort};
 use crate::core::notify::NoticeStatus;
 use crate::{
     config::{
@@ -230,7 +230,7 @@ impl Config {
             {
                 return Ok(std::sync::Arc::clone(cached));
             }
-            let yaml_str = std::sync::Arc::new(mihomo_yaml::serialize(config)?);
+            let yaml_str = std::sync::Arc::new(serde_yaml_ng::to_string(config)?);
             *RUNTIME_YAML_CACHE.lock() = Some((key, std::sync::Arc::clone(&yaml_str)));
             Ok(yaml_str)
         })

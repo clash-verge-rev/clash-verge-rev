@@ -2,7 +2,7 @@ use super::{CoreManager, PROFILE_SELECTIONS_PENDING_COMMIT, RunningMode};
 use crate::core::notify::NoticeStatus;
 use crate::core::service::StageRequest;
 use crate::{
-    config::{Config, IProfiles, mihomo_yaml, profiles::save_profiles, runtime::IRuntime},
+    config::{Config, IProfiles, profiles::save_profiles, runtime::IRuntime},
     constants::timing,
     core::{
         handle,
@@ -170,7 +170,7 @@ impl CoreManager {
             }
         });
 
-        let yaml = mihomo_yaml::serialize(clash_config)?;
+        let yaml = serde_yaml_ng::to_string(clash_config)?;
         help::save_yaml_str(&runtime_path, &yaml, Some("# Clash Verge Runtime")).await?;
         handle::Handle::notice(status, message);
         Ok(())
