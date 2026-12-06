@@ -44,8 +44,8 @@ pub fn decode_subscription<'a>(
 
         let value = value.to_str().unwrap_or("");
         Some(SubscriptionUsage {
-            upload: find_field(value, "upload", |field| field.parse().ok()).unwrap_or(0),
-            download: find_field(value, "download", |field| field.parse().ok()).unwrap_or(0),
+            upload: find_field(value, "upload", parse_usage_value).unwrap_or(0),
+            download: find_field(value, "download", parse_usage_value).unwrap_or(0),
             total: find_field(value, "total", |field| field.parse().ok()).unwrap_or(0),
             expire: find_field(value, "expire", |field| field.parse().ok()).unwrap_or(0),
         })
@@ -150,6 +150,16 @@ fn find_field<'a, T>(target: &'a str, key: &str, mut parse: impl FnMut(&'a str) 
         }
 
         parse(value)
+    })
+}
+
+fn parse_usage_value(field: &str) -> Option<u64> {
+    field.parse::<u64>().ok().or_else(|| {
+        field
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.is_finite() && *value >= 0.0 && *value < u64::MAX as f64)
+            .map(|value| value as u64)
     })
 }
 
