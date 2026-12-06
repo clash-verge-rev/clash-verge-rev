@@ -869,12 +869,18 @@ mod tests {
                 .and_then(|failed| steps.iter().position(|step| *step == failed).map(|index| index + 1))
                 .unwrap_or(steps.len());
             assert_eq!(&*calls.lock(), &steps[..expected_len]);
-            match (fail_at, result) {
-                (None, Ok(()))
-                | (Some("uninstall"), Err(super::UninstallFailure::Maintenance(_)))
-                | (Some("prepare-sidecar" | "start-sidecar"), Err(super::UninstallFailure::Sidecar(_))) => {}
-                _ => panic!("wrong uninstall outcome for {fail_at:?}"),
-            }
+            assert!(
+                matches!(
+                    (fail_at, result),
+                    (None, Ok(()))
+                        | (Some("uninstall"), Err(super::UninstallFailure::Maintenance(_)))
+                        | (
+                            Some("prepare-sidecar" | "start-sidecar"),
+                            Err(super::UninstallFailure::Sidecar(_))
+                        )
+                ),
+                "wrong uninstall outcome for {fail_at:?}"
+            );
         }
     }
 
