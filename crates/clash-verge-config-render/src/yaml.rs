@@ -193,6 +193,19 @@ note: |
     }
 
     #[test]
+    fn quoting_a_key_that_only_ends_in_short_id_is_dropped() {
+        let profile = "\
+proxies:
+  - name: a
+    short-id: 1234e123
+    other-short-id: 1
+";
+        let today = serde_yaml_ng::from_str::<Value>(profile).expect("profile should parse");
+        let value = parse_short_id_safe(profile, Path::new("profile.yaml")).expect("profile should parse");
+        assert_eq!(value, today);
+    }
+
+    #[test]
     fn numeric_short_ids_parse_as_text() {
         let value =
             parse_short_id_safe("tunnels: [{short-id: 1234e123}, {short-id: 0e5}]", Path::new("p.yaml")).expect("yaml");
