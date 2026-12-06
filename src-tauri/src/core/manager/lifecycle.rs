@@ -463,7 +463,13 @@ impl CoreManager {
     pub(crate) async fn maintain_service(&self, status: ServiceStatus) -> Result<()> {
         let mode = *self.get_running_mode();
         let uninstall = matches!(status, ServiceStatus::UninstallRequired);
-        let legacy = (uninstall || mode == RunningMode::Service) && crate::core::service::has_epoch_two_service().await;
+        let legacy = (uninstall || mode == RunningMode::Service)
+            && matches!(
+                tokio::time::timeout(std::time::Duration::from_secs(2), clash_verge_service_ipc::get_version()).await,
+                Ok(Ok(reply)) if reply.code == 0 && reply.data.as_ref().is_some_and(|info| {
+                    info.protocol.epoch == 2 && info.protocol.revision > 0 && !info.build_version.is_empty()
+                })
+            );
         if legacy && mode == RunningMode::Service {
             // The helper stops the old daemon and checks its child under the service owner lock.
             #[cfg(target_os = "macos")]
