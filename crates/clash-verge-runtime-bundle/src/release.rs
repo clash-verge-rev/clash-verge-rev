@@ -69,6 +69,7 @@ mod tests {
     fn only_plain_version_tokens_reach_the_package_url() {
         assert!(is_usable_version("v1.19.30"));
         assert!(is_usable_version("alpha-c0e43eb"));
+        assert!(is_usable_version(&"v".repeat(64)));
         for rejected in [
             "",
             ".",
@@ -76,6 +77,12 @@ mod tests {
             "/etc/passwd",
             "v1.19.30 extra",
             "<html>nope</html>",
+            "v1/19.30",
+            "v1\\19.30",
+            "v1.19.30?x=1",
+            "v1.19.30#rc",
+            "v1.19.30%2f",
+            "v1:19.30",
             &"v".repeat(65),
         ] {
             assert!(!is_usable_version(rejected), "accepted {rejected:?}");
