@@ -17,6 +17,7 @@ use crate::core::handle;
 use crate::singleton;
 use crate::utils::{dirs, help};
 use clash_verge_logging::{Type, logging};
+use clash_verge_profile_script::MainDeclaration;
 
 const SYNTAX_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -33,7 +34,7 @@ async fn validation_fingerprint(yaml: &str) -> u64 {
         .into_iter();
     // The test run reads geo databases from the app dir; a geo update must revalidate.
     let geo = dirs::app_home_dir().into_iter().flat_map(|dir| {
-        super::runtime_bundle::GEO_ASSETS
+        clash_verge_runtime_bundle::GEO_ASSETS
             .iter()
             .map(move |asset| dir.join(asset))
     });
@@ -257,22 +258,8 @@ impl CoreConfigValidator {
         };
 
         logging!(debug, Type::Validate, "验证脚本文件: {}", path);
-        let has_main =
-            content.contains("function main") || content.contains("const main") || content.contains("let main");
-
-        // Boa parsing is pure CPU; keep it off the async worker, with a timeout.
-        let syntax = crate::process::AsyncHandler::spawn_blocking(move || {
-            use boa_engine::{Context, Source};
-
-            let mut context = Context::default();
-            let _ = context.eval(Source::from_bytes(
-                "var console = Object.freeze({log(...data){},info(...data){},error(...data){},debug(...data){}});",
-            ));
-            context
-                .eval(Source::from_bytes(&content))
-                .map(|_| ())
-                .map_err(|err| err.to_string())
-        });
+        let syntax =
+            crate::process::AsyncHandler::spawn_blocking(move || clash_verge_profile_script::validate(&content));
         let result = match tokio::time::timeout(SYNTAX_CHECK_TIMEOUT, syntax).await {
             Ok(Ok(evaluated)) => evaluated,
             Ok(Err(join_err)) => Err(format!("syntax check task failed: {join_err}")),
@@ -280,10 +267,10 @@ impl CoreConfigValidator {
         };
 
         match result {
-            Ok(()) => {
+            Ok(main) => {
                 logging!(debug, Type::Validate, "脚本语法验证通过: {}", path);
 
-                if !has_main {
+                if main == MainDeclaration::Missing {
                     let error_msg = "Script must contain a main function";
                     logging!(warn, Type::Validate, "脚本缺少main函数: {}", path);
                     return Ok(ValidationOutcome::invalid_from_message(error_msg));

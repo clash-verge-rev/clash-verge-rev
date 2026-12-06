@@ -1,4 +1,4 @@
-use super::{IClashTemp, IProfiles, IVerge, MixedPort};
+use super::{IClashTemp, IProfiles, IVerge, MixedPort, mihomo_yaml};
 use crate::core::notify::NoticeStatus;
 use crate::{
     config::{
@@ -11,7 +11,6 @@ use crate::{
         CoreManager,
         handle::{self, Handle},
         listener::MIXED_PORT_KEY,
-        runtime_bundle::resolve_provider_path_conflicts,
         tray,
         validate::CoreConfigValidator,
     },
@@ -23,6 +22,7 @@ use anyhow::{Result, anyhow};
 use backon::{ExponentialBuilder, Retryable as _};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging, logging_error};
+use clash_verge_runtime_bundle::resolve_provider_path_conflicts;
 use serde_yaml_ng::{Mapping, Value};
 use std::{collections::HashSet, path::PathBuf};
 use tokio::sync::{Mutex, MutexGuard, OnceCell};
@@ -230,7 +230,7 @@ impl Config {
             {
                 return Ok(std::sync::Arc::clone(cached));
             }
-            let yaml_str = std::sync::Arc::new(serde_yaml_ng::to_string(config)?);
+            let yaml_str = std::sync::Arc::new(mihomo_yaml::serialize(config)?);
             *RUNTIME_YAML_CACHE.lock() = Some((key, std::sync::Arc::clone(&yaml_str)));
             Ok(yaml_str)
         })
@@ -250,7 +250,7 @@ impl Config {
     }
 
     pub(crate) async fn generate_with_profiles(profiles: &IProfiles) -> Result<()> {
-        let (mut config, exists_keys, logs, dns_override) = enhance::enhance(profiles).await?;
+        let (mut config, exists_keys, logs, dns_override) = enhance::render_runtime_config(profiles).await?;
 
         resolve_provider_path_conflicts(&mut config, &dirs::app_home_dir()?)?;
         sanitize_tunnels_proxy(&mut config);

@@ -18,19 +18,21 @@ pub const HANDLE_FIELDS: [&str; 12] = [
 
 pub const DEFAULT_FIELDS: [&str; 5] = ["proxies", "proxy-providers", "proxy-groups", "rule-providers", "rules"];
 
-fn lowercase_key(key: &str) -> Value {
-    let mut key = String::from(key);
-    key.make_ascii_lowercase();
-    Value::from(key.as_str())
-}
-
 pub fn use_lowercase(config: Mapping) -> Mapping {
     let mut lowercased = Mapping::new();
 
     for (key, value) in config {
-        if let Some(key_str) = key.as_str() {
-            lowercased.insert(lowercase_key(key_str), value);
-        }
+        let mut key = match key {
+            Value::String(key) => key,
+            key => {
+                let Some(key) = key.as_str() else {
+                    continue;
+                };
+                key.to_owned()
+            }
+        };
+        key.make_ascii_lowercase();
+        lowercased.insert(Value::String(key), value);
     }
     lowercased
 }
@@ -39,7 +41,7 @@ pub fn use_sort(mut config: Mapping) -> Mapping {
     let mut sorted = Mapping::new();
     HANDLE_FIELDS.into_iter().for_each(|key| {
         let key = Value::from(key);
-        if let Some(value) = config.remove(&key) {
+        if let Some(value) = config.shift_remove(&key) {
             sorted.insert(key, value);
         }
     });
@@ -66,8 +68,8 @@ pub fn use_sort(mut config: Mapping) -> Mapping {
 }
 
 #[inline]
-pub fn use_keys<'a>(config: &'a Mapping) -> impl Iterator<Item = String> + 'a {
-    config.iter().filter_map(|(key, _)| key.as_str()).map(|s: &str| {
+pub(super) fn lowercase_config_keys(config: &Mapping) -> impl Iterator<Item = String> {
+    config.keys().filter_map(Value::as_str).map(|s: &str| {
         let mut s: String = s.into();
         s.make_ascii_lowercase();
         s

@@ -1,7 +1,7 @@
 use crate::core::notify::NoticeStatus;
 use crate::utils::dirs;
 use crate::{
-    config::{Config, runtime::IRuntime},
+    config::{Config, mihomo_yaml, runtime::IRuntime},
     constants,
     core::{
         CoreManager,
@@ -13,7 +13,6 @@ use crate::{
             CORE_REJECTED_PREFIX, OwnerRecoveryReason, OwnerSample, OwnerStep, OwnerWatch, PendingAction, RUN_STATE,
             ReadyWaitError, RunState, RunStateEnv, RunStateStore, ServiceHealth,
         },
-        runtime_bundle::{GEO_ASSETS, RemoteProviderRef, collect_runtime_bundle, remote_providers_of},
         tray::Tray,
     },
     process::AsyncHandler,
@@ -21,10 +20,11 @@ use crate::{
 use anyhow::{Context as _, Result, anyhow, bail};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging};
+use clash_verge_runtime_bundle::{GEO_ASSETS, RemoteProviderRef, collect_runtime_bundle, remote_providers_of};
 use clash_verge_service_ipc::{
     MacosProxyConfig, OwnerCredentials, OwnerIdentity, OwnerSessionProof, ProtocolInfo, ProxyApplyOutcome,
-    RuntimeBundle, RuntimeFileOutcome, RuntimeFileRequest, ServiceErrorCode, ServiceStatusSnapshot,
-    StageRuntimeOutcome, StartClashRequest, WriterConfig,
+    RemoteProvider, RuntimeAsset, RuntimeBundle, RuntimeFileOutcome, RuntimeFileRequest, ServiceErrorCode,
+    ServiceStatusSnapshot, StageRuntimeOutcome, StartClashRequest, WriterConfig,
 };
 use clash_verge_task::scheduled_task::{self, Mailbox, Next, ScheduledTask};
 use clash_verge_task::watch_task;
@@ -611,7 +611,27 @@ async fn collect_service_runtime_bundle(config_file: &Path) -> Result<RuntimeBun
 
     let bin_ext = if cfg!(windows) { ".exe" } else { "" };
     let bin_path = service_core_path(&clash_core, bin_ext)?;
-    collect_runtime_bundle(config_file, &bin_path).await
+    let plan = collect_runtime_bundle(config_file).await?;
+    Ok(RuntimeBundle {
+        yaml: mihomo_yaml::serialize(&plan.config).context("failed to serialize service runtime config")?,
+        assets: plan
+            .assets
+            .into_iter()
+            .map(|asset| RuntimeAsset {
+                source: asset.source,
+                destination: asset.destination.into(),
+            })
+            .collect(),
+        remote_providers: plan
+            .remote_providers
+            .into_iter()
+            .map(|provider| RemoteProvider {
+                destination: provider.destination.into(),
+                url: provider.url,
+            })
+            .collect(),
+        core_path: bin_path.to_string_lossy().into_owned(),
+    })
 }
 
 /// A staging response whose refusal code tells callers whether a fresh start can help.
@@ -948,7 +968,7 @@ async fn sync_runtime_providers_by_service() -> Result<ProviderSync> {
     let loaded_before = provider_load_times().await;
     let mut fetched = Vec::new();
     for declared in applied_remote_providers(&runtime, &app_dir)? {
-        let (temp, file) = match create_sync_temp(&app_dir.join(&declared.provider.destination)).await {
+        let (temp, file) = match create_sync_temp(&app_dir.join(declared.destination.as_str())).await {
             Ok(created) => created,
             Err(error) => {
                 logging!(warn, Type::Service, "{error:#}");
@@ -956,7 +976,7 @@ async fn sync_runtime_providers_by_service() -> Result<ProviderSync> {
                 continue;
             }
         };
-        match fetch_runtime_file(&credentials, &session, &declared.provider.destination, file).await {
+        match fetch_runtime_file(&credentials, &session, &declared.destination, file).await {
             Ok(Fetch::Complete { len, mtime_ns }) => fetched.push(FetchedCache {
                 declared,
                 temp,
@@ -977,7 +997,7 @@ async fn sync_runtime_providers_by_service() -> Result<ProviderSync> {
                     warn,
                     Type::Service,
                     "failed to read provider cache {} into {}: {error:#}",
-                    declared.provider.destination,
+                    declared.destination,
                     temp.display()
                 );
                 outcome.pending += 1;
@@ -1088,7 +1108,7 @@ async fn sync_runtime_geo(
 fn applied_remote_providers(runtime: &Draft<IRuntime>, app_dir: &Path) -> Result<Vec<RemoteProviderRef>> {
     let applied = runtime.data_arc();
     match applied.config.as_ref() {
-        Some(config) => remote_providers_of(config, app_dir),
+        Some(config) => remote_providers_of(config, app_dir).map_err(Into::into),
         None => Ok(Vec::new()),
     }
 }
@@ -1117,7 +1137,7 @@ async fn publish_fetched(
     };
     let mut synced = 0;
     for cache in fetched {
-        let target = app_dir.join(&cache.declared.provider.destination);
+        let target = app_dir.join(cache.declared.destination.as_str());
         if !declared.contains(&cache.declared) || same_contents(&cache.temp, &target).await {
             remove_temp(&cache.temp).await;
             continue;
@@ -1194,7 +1214,7 @@ async fn recheck_identity(
     cache: &FetchedCache,
 ) -> Result<Fetch> {
     let request = RuntimeFileRequest {
-        destination: cache.declared.provider.destination.to_owned(),
+        destination: cache.declared.destination.as_str().to_owned(),
         offset: cache.len,
     };
     Ok(match read_chunk(credentials, session, &request).await? {
