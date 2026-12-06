@@ -44,8 +44,8 @@ pub fn decode_subscription<'a>(
 
         let value = value.to_str().unwrap_or("");
         Some(SubscriptionUsage {
-            upload: find_field(value, "upload", |field| field.parse().ok()).unwrap_or(0),
-            download: find_field(value, "download", |field| field.parse().ok()).unwrap_or(0),
+            upload: find_field(value, "upload", parse_usage_value).unwrap_or(0),
+            download: find_field(value, "download", parse_usage_value).unwrap_or(0),
             total: find_field(value, "total", |field| field.parse().ok()).unwrap_or(0),
             expire: find_field(value, "expire", |field| field.parse().ok()).unwrap_or(0),
         })
@@ -153,6 +153,16 @@ fn find_field<'a, T>(target: &'a str, key: &str, mut parse: impl FnMut(&'a str) 
     })
 }
 
+fn parse_usage_value(field: &str) -> Option<u64> {
+    field.parse::<u64>().ok().or_else(|| {
+        field
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.is_finite() && *value >= 0.0 && *value < u64::MAX as f64)
+            .map(|value| value as u64)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,6 +195,27 @@ mod tests {
         assert_eq!(document.home.as_deref(), Some("https://example.com/"));
         let usage = document.usage.ok_or("missing subscription usage")?;
         assert_eq!((usage.upload, usage.download, usage.total, usage.expire), (1, 2, 3, 4));
+        Ok(())
+    }
+
+    // Fractional upload/download values used to parse as 0 (#8850).
+    #[test]
+    fn parses_fractional_usage_values() -> Result<(), Box<dyn std::error::Error>> {
+        let url = Url::parse("https://example.com/sub.yaml")?;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "subscription-userinfo",
+            HeaderValue::from_static(
+                "upload=21679083060.1; download=5684389285.4; total=85899345920; expire=1800801383",
+            ),
+        );
+
+        let document = decode_subscription(&url, &headers, "proxies: []")?;
+        let usage = document.usage.ok_or("missing subscription usage")?;
+        assert_eq!(
+            (usage.upload, usage.download, usage.total, usage.expire),
+            (21679083060, 5684389285, 85899345920, 1800801383)
+        );
         Ok(())
     }
 
