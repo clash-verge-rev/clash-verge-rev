@@ -266,11 +266,16 @@ where
     restore_proxy().await
 }
 
+enum UninstallFailure {
+    Maintenance(anyhow::Error),
+    Sidecar(anyhow::Error),
+}
+
 async fn run_uninstall_transition<Uninstall, UninstallFuture, Prepare, PrepareFuture, Start, StartFuture>(
     uninstall: Uninstall,
     prepare_sidecar: Prepare,
     start_sidecar: Start,
-) -> Result<()>
+) -> Result<(), UninstallFailure>
 where
     Uninstall: FnOnce() -> UninstallFuture,
     UninstallFuture: std::future::Future<Output = Result<()>>,
@@ -279,9 +284,9 @@ where
     Start: FnOnce() -> StartFuture,
     StartFuture: std::future::Future<Output = Result<()>>,
 {
-    uninstall().await?;
-    prepare_sidecar().await?;
-    start_sidecar().await
+    uninstall().await.map_err(UninstallFailure::Maintenance)?;
+    prepare_sidecar().await.map_err(UninstallFailure::Sidecar)?;
+    start_sidecar().await.map_err(UninstallFailure::Sidecar)
 }
 
 fn report_sidecar_failure(error: anyhow::Error) -> anyhow::Error {
@@ -412,15 +417,8 @@ impl CoreManager {
         let _config_write = Config::lock_config_write().await;
         let _life = self.lifecycle_lock.lock().await;
 
-        self.controlled_stop_core_inner().await?;
-        crate::core::service::release_service_core_for_sidecar().await?;
-
         let result = run_uninstall_transition(
-            || async {
-                SERVICE_MANAGER
-                    .handle_service_status(ServiceStatus::UninstallRequired)
-                    .await
-            },
+            || self.maintain_service(ServiceStatus::UninstallRequired),
             || async {
                 // Must be asked after the uninstall: until then the Service still makes TUN capable.
                 let tun_enabled = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
@@ -446,12 +444,49 @@ impl CoreManager {
         )
         .await;
 
-        if let Err(error) = result {
-            if let Err(cleanup_error) = self.rollback_failed_sidecar_transition().await {
-                return Err(proxy_control::rollback_failure(error, cleanup_error)
-                    .context("failed to clear the proxy before rolling back"));
+        match result {
+            Ok(()) => Ok(()),
+            Err(UninstallFailure::Maintenance(error)) => Err(error),
+            Err(UninstallFailure::Sidecar(error)) => {
+                let error = match self.rollback_failed_sidecar_transition().await {
+                    Ok(()) => error,
+                    Err(cleanup) => proxy_control::rollback_failure(error, cleanup),
+                };
+                let error = report_sidecar_failure(error.context("Service uninstalled; Sidecar startup failed"));
+                logging!(warn, Type::Core, "{error:#}");
+                Ok(())
             }
-            return Err(error);
+        }
+    }
+
+    /// The caller holds the lifecycle lock across both preparation and the privileged operation.
+    pub(crate) async fn maintain_service(&self, status: ServiceStatus) -> Result<()> {
+        let mode = *self.get_running_mode();
+        let uninstall = matches!(status, ServiceStatus::UninstallRequired);
+        let legacy = (uninstall || mode == RunningMode::Service) && crate::core::service::has_epoch_two_service().await;
+        if legacy && mode == RunningMode::Service {
+            // The helper stops the old daemon and checks its child under the service owner lock.
+            #[cfg(target_os = "macos")]
+            warn_if_guard_lingers(proxy_control::stop_guard().await);
+            #[cfg(not(target_os = "macos"))]
+            proxy_control::clear().await?;
+        } else {
+            self.controlled_stop_core_inner().await?;
+        }
+        if uninstall && !legacy {
+            crate::core::service::release_service_core_for_sidecar().await?;
+        }
+        SERVICE_MANAGER.handle_service_status(status).await?;
+        if legacy {
+            crate::core::service::discard_replaced_service_session();
+            if mode == RunningMode::Service {
+                // A repaired daemon can restore its core; this GUI must acquire a fresh session.
+                self.core_stopped();
+                #[cfg(target_os = "macos")]
+                if uninstall {
+                    crate::utils::resolve::dns::sync_public_dns().await;
+                }
+            }
         }
         Ok(())
     }
@@ -834,7 +869,12 @@ mod tests {
                 .and_then(|failed| steps.iter().position(|step| *step == failed).map(|index| index + 1))
                 .unwrap_or(steps.len());
             assert_eq!(&*calls.lock(), &steps[..expected_len]);
-            assert_eq!(result.is_err(), fail_at.is_some());
+            match (fail_at, result) {
+                (None, Ok(()))
+                | (Some("uninstall"), Err(super::UninstallFailure::Maintenance(_)))
+                | (Some("prepare-sidecar" | "start-sidecar"), Err(super::UninstallFailure::Sidecar(_))) => {}
+                _ => panic!("wrong uninstall outcome for {fail_at:?}"),
+            }
         }
     }
 

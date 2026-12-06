@@ -632,6 +632,27 @@ fn record_service_start_refusal<E: RunStateEnv>(
     refusal.into()
 }
 
+pub(super) async fn has_epoch_two_service() -> bool {
+    let Ok(Ok(response)) = tokio::time::timeout(Duration::from_secs(2), clash_verge_service_ipc::get_version()).await
+    else {
+        return false;
+    };
+    is_epoch_two_service(response.code, response.data.as_ref())
+}
+
+fn is_epoch_two_service(code: u16, info: Option<&clash_verge_service_ipc::ProtocolInfo>) -> bool {
+    code == 0
+        && info.is_some_and(|info| {
+            info.protocol.epoch == 2 && info.protocol.revision > 0 && !info.build_version.is_empty()
+        })
+}
+
+pub(super) fn discard_replaced_service_session() {
+    cancel_owner_monitors();
+    PENDING_SERVICE_START.lock().take();
+    clear_active_service_session();
+}
+
 pub(super) fn require_service_core_released() -> Result<()> {
     anyhow::ensure!(
         PENDING_SERVICE_START.lock().is_none() && ACTIVE_SERVICE_SESSION.lock().is_none(),
@@ -1990,6 +2011,21 @@ mod tests {
 
     async fn status_of_settled(store: &RunStateStore<FakeEnv>) -> ServiceStatus {
         ServiceStatus::from_run_state(&store.settled().await)
+    }
+
+    #[test]
+    fn maintenance_requires_an_affirmative_old_version_reply() {
+        use clash_verge_service_ipc::ProtocolInfo;
+
+        let mut info = ProtocolInfo::current();
+        assert!(!super::is_epoch_two_service(0, Some(&info)));
+        assert!(!super::is_epoch_two_service(0, None));
+        info.protocol.epoch = 2;
+        info.protocol.revision = 6;
+        assert!(super::is_epoch_two_service(0, Some(&info)));
+        assert!(!super::is_epoch_two_service(1007, Some(&info)));
+        info.protocol.epoch = 1;
+        assert!(!super::is_epoch_two_service(0, Some(&info)));
     }
 
     #[test]

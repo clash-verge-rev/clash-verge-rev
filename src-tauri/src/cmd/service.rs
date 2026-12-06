@@ -16,12 +16,10 @@ async fn execute_service_operation_sync(status: ServiceStatus, error_code: &str)
             &status,
             ServiceStatus::ReinstallRequired | ServiceStatus::ForceReinstallRequired
         ) {
-            manager
-                .controlled_stop_core_inner()
-                .await
-                .map_err(|error| proxy_aware_coded_error(&error, error_code))?;
+            manager.maintain_service(status).await
+        } else {
+            SERVICE_MANAGER.handle_service_status(status).await
         }
-        SERVICE_MANAGER.handle_service_status(status).await
     };
     result.map_err(|error| proxy_aware_coded_error(&error, error_code))
 }
