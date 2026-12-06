@@ -280,6 +280,12 @@ mod tests {
             "https://example.com/path?param1=value1"
         );
         assert_eq!(
+            fix_dirty_url("https://example.com/path&param1=value1&param2=value2")
+                .unwrap()
+                .as_str(),
+            "https://example.com/path?param1=value1&param2=value2"
+        );
+        assert_eq!(
             fix_dirty_url("https://example.com/path?param1=value1")
                 .unwrap()
                 .as_str(),
