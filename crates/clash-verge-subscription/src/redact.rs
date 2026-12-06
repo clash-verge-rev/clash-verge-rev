@@ -14,29 +14,37 @@ pub fn mask_url(url: &str) -> String {
         })
         .unwrap_or(path_part.len());
 
-    let scheme_and_host = &path_part[..host_end];
+    // The result can outgrow the input only by two characters per empty query value.
+    let mut result = String::with_capacity(url.len() + 16);
+    result.push_str(&path_part[..host_end]);
     let path = &path_part[host_end..]; // starts with '/' or empty
 
-    let mut result = scheme_and_host.to_owned();
-
     if !path.is_empty() {
-        let masked: Vec<&str> = path
-            .split('/')
-            .map(|seg| if seg.len() > 16 { "***" } else { seg })
-            .collect();
-        result.push_str(&masked.join("/"));
+        for (index, seg) in path.split('/').enumerate() {
+            if index > 0 {
+                result.push('/');
+            }
+            if seg.len() > 16 {
+                result.push_str("***");
+            } else {
+                result.push_str(seg);
+            }
+        }
     }
 
     if let Some(query) = query_part {
         result.push('?');
-        let masked_query: Vec<String> = query
-            .split('&')
-            .map(|param| match param.find('=') {
-                Some(eq) => format!("{}=***", &param[..eq]),
-                None => param.to_owned(),
-            })
-            .collect();
-        result.push_str(&masked_query.join("&"));
+        for (index, param) in query.split('&').enumerate() {
+            if index > 0 {
+                result.push('&');
+            }
+            if let Some(eq) = param.find('=') {
+                result.push_str(&param[..eq]);
+                result.push_str("=***");
+            } else {
+                result.push_str(param);
+            }
+        }
     }
 
     result
