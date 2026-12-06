@@ -32,7 +32,7 @@ pub fn use_merge(merge: Mapping, mut config: Mapping) -> Mapping {
 }
 
 #[test]
-fn test_merge() -> anyhow::Result<()> {
+fn test_merge() -> Result<(), serde_yaml_ng::Error> {
     let merge = r"
     prepend-rules:
       - prepend

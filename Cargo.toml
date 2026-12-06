@@ -9,6 +9,13 @@ members = [
   "crates/tauri-plugin-clash-verge-sysinfo",
   "crates/clash-verge-i18n",
   "crates/clash-verge-limiter",
+  "crates/clash-verge-subscription",
+  "crates/clash-verge-runtime-bundle",
+  "crates/clash-verge-config-render",
+  "crates/clash-verge-profile-script",
+  "crates/clash-verge-proxy-view",
+  "crates/clash-verge-profile",
+  "crates/clash-verge-backup-archive",
 ]
 resolver = "2"
 
@@ -50,8 +57,11 @@ split-debuginfo = "unpacked"
 [patch.crates-io]
 # Backport Windows menu command ID recycling on the muda 0.20 compatibility branch.
 muda = { git = "https://github.com/wonfen/muda.git", rev = "547de49352791653fbdfa785f20f3c7ece8468e2" }
+tauri-plugin-wdio-webdriver = { git = "https://github.com/Tunglies/desktop-mobile.git", rev = "2745082c7f487c5e0c9568000b5a7ac24234d6e4" }
 
 [workspace.dependencies]
+clash-verge-config-render = { path = "crates/clash-verge-config-render" }
+clash-verge-profile-script = { path = "crates/clash-verge-profile-script" }
 clash-verge-draft = { path = "crates/clash-verge-draft" }
 clash-verge-task = { path = "crates/clash-verge-task" }
 clash-verge-media-unlock = { path = "crates/clash-verge-media-unlock" }
@@ -59,15 +69,26 @@ clash-verge-logging = { path = "crates/clash-verge-logging" }
 clash-verge-signal = { path = "crates/clash-verge-signal" }
 clash-verge-i18n = { path = "crates/clash-verge-i18n" }
 clash-verge-limiter = { path = "crates/clash-verge-limiter" }
+clash-verge-subscription = { path = "crates/clash-verge-subscription" }
+clash-verge-runtime-bundle = { path = "crates/clash-verge-runtime-bundle" }
+clash-verge-proxy-view = { path = "crates/clash-verge-proxy-view" }
+clash-verge-profile = { path = "crates/clash-verge-profile" }
+clash-verge-backup-archive = { path = "crates/clash-verge-backup-archive" }
+clash_verge_service_ipc = { git = "https://github.com/clash-verge-rev/clash-verge-service-ipc.git", branch = "main", version = "2.8.2", default-features = false }
 tracing-estuary = { git = "https://github.com/Tunglies/tracing-estuary.git", branch = "main" }
 tauri-plugin-clash-verge-sysinfo = { path = "crates/tauri-plugin-clash-verge-sysinfo" }
 tracing = "0.1.44"
 
-tauri = { version = "2.12.7" }
+tauri = { version = "2.13.0" }
 tauri-plugin-clipboard-manager = "2.5.0"
 parking_lot = "0.13.0"
 anyhow = "1.0.105"
+thiserror = "2.0.20"
+zip = "9.9.0"
+boa_engine = "0.22.0"
 futures = "0.3.34"
+loom = "0.7.3"
+proptest = "1.12.0"
 chrono = "0.4.45"
 criterion = { version = "0.8.2", features = ["async_tokio"] }
 tokio = { version = "1.54.1", features = [
@@ -91,11 +112,13 @@ serde = { version = "1.0.229" }
 tristr = { git = "https://github.com/Tunglies/tristr", rev = "d849e5cff47a570849c2e1bada0a2b6481cf3378", default-features = false, features = ["serde", "specta"] }
 serde_json = { version = "1.0.154" }
 serde_yaml_ng = { version = "0.10.0" }
+sha2 = "0.11.2"
+specta = "=2.0.0-rc.26"
 socket2 = "0.6.5"
 
 # *** For Windows platform only ***
 deelevate = "0.2.0"
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { version = "0.101.0", features = [
   "Win32_Foundation",
   "Win32_NetworkManagement_IpHelper",
   "Win32_Networking_WinSock",
@@ -107,6 +130,9 @@ windows-sys = { version = "0.61.2", features = [
   "Win32_System_JobObjects",
 ] }
 # *********************************
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
 
 [workspace.lints.clippy]
 # fallible_impl_from = "deny" // 过于激进，暂时不开启
@@ -124,7 +150,6 @@ copy_iterator = "deny"
 correctness = { level = "deny", priority = -1 }
 dbg_macro = "warn"
 equatable_if_let = "deny"
-expect_used = "warn"
 expl_impl_clone_on_copy = "deny"
 future_not_send = "deny"
 iter_on_empty_collections = "deny"
@@ -163,7 +188,6 @@ unnecessary_self_imports = "deny"
 unnecessary_wraps = "deny"
 unused_async = "deny"
 unused_trait_names = "deny"
-unwrap_used = "warn"
 use_self = "deny"
 useless_let_if_seq = "deny"
 wildcard_imports = "deny"

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useReducer } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
+import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useProfiles } from '@/hooks/use-profiles'
 
 import { ProxySortType } from './use-filter-sort'
@@ -16,9 +17,13 @@ export interface HeadState {
   testUrl: string
 }
 
-type HeadStateStorage = Record<string, Record<string, HeadState>>
+type ProfileHeadState = Record<string, HeadState>
+type HeadStateStorage = Record<string, ProfileHeadState>
 
 const HEAD_STATE_KEY = 'proxy-head-state'
+const EMPTY_STORAGE: HeadStateStorage = {}
+const EMPTY_PROFILE: ProfileHeadState = {}
+
 export const DEFAULT_STATE: HeadState = {
   open: false,
   showType: true,
@@ -31,77 +36,65 @@ export const DEFAULT_STATE: HeadState = {
   testUrl: '',
 }
 
-type HeadStateAction =
-  | { type: 'reset' }
-  | { type: 'replace'; payload: Record<string, HeadState> }
-  | { type: 'update'; groupName: string; patch: Partial<HeadState> }
+const parseStorage = (raw: string): HeadStateStorage => {
+  const value = JSON.parse(raw) as HeadStateStorage | null
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value
+    : EMPTY_STORAGE
+}
 
-function headStateReducer(
-  state: Record<string, HeadState>,
-  action: HeadStateAction,
-): Record<string, HeadState> {
-  switch (action.type) {
-    case 'reset':
-      return {}
-    case 'replace':
-      return action.payload
-    case 'update': {
-      const prev = state[action.groupName] || DEFAULT_STATE
-      return { ...state, [action.groupName]: { ...prev, ...action.patch } }
-    }
-    default:
-      return state
-  }
+const getProfileState = (storage: HeadStateStorage, profile: string) => {
+  const state = storage[profile]
+  return state && typeof state === 'object' && !Array.isArray(state)
+    ? state
+    : EMPTY_PROFILE
 }
 
 export function useHeadStateNew() {
   const { profiles } = useProfiles()
   const current = profiles?.current || ''
 
-  const [state, dispatch] = useReducer(headStateReducer, {})
+  const [storage, setStorage] = useLocalStorage(
+    HEAD_STATE_KEY,
+    EMPTY_STORAGE,
+    parseStorage,
+  )
+  const saved = getProfileState(storage, current)
+  // The active profile owns its live state even if persistence fails.
+  const [state, setState] = useState(() => ({
+    profile: { id: current, initialGroups: saved },
+    groups: saved,
+  }))
+  const { profile, groups } = state
+  if (profile.id !== current) {
+    setState({ profile: { id: current, initialGroups: saved }, groups: saved })
+  }
 
   useEffect(() => {
-    try {
-      const data = JSON.parse(
-        localStorage.getItem(HEAD_STATE_KEY)!,
-      ) as HeadStateStorage
-
-      const value = data[current] || {}
-
-      if (value && typeof value === 'object') {
-        dispatch({ type: 'replace', payload: value })
-      } else {
-        dispatch({ type: 'reset' })
-      }
-    } catch {
-      dispatch({ type: 'reset' })
-    }
-  }, [current])
-
-  useEffect(() => {
+    if (groups === profile.initialGroups) return
     const timer = setTimeout(() => {
-      try {
-        const item = localStorage.getItem(HEAD_STATE_KEY)
-
-        let data = (item ? JSON.parse(item) : {}) as HeadStateStorage
-
-        if (!data || typeof data !== 'object') data = {}
-
-        data[current] = state
-
-        localStorage.setItem(HEAD_STATE_KEY, JSON.stringify(data))
-      } catch {}
+      setStorage((previous) => ({
+        ...previous,
+        [profile.id]: groups,
+      }))
     })
 
     return () => clearTimeout(timer)
-  }, [state, current])
+  }, [groups, profile, setStorage])
 
   const setHeadState = useCallback(
-    (groupName: string, obj: Partial<HeadState>) => {
-      dispatch({ type: 'update', groupName, patch: obj })
+    (groupName: string, patch: Partial<HeadState>) => {
+      setState((previous) => {
+        if (previous.profile !== profile) return previous
+        const group = previous.groups[groupName] ?? DEFAULT_STATE
+        return {
+          profile,
+          groups: { ...previous.groups, [groupName]: { ...group, ...patch } },
+        }
+      })
     },
-    [],
+    [profile],
   )
 
-  return [state, setHeadState] as const
+  return [groups, setHeadState] as const
 }

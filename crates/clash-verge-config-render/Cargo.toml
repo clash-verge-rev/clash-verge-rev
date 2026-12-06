@@ -1,0 +1,18 @@
+[package]
+name = "clash-verge-config-render"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+clash-verge-logging = { workspace = true }
+log = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+serde_yaml_ng = { workspace = true }
+tristr = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+
+[lints]
+workspace = true

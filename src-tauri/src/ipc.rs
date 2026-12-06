@@ -165,12 +165,6 @@ impl From<network_interface::NetworkInterface> for NetworkInterfaceView {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize, specta::Type)]
-pub struct DelayHistory {
-    pub time: String,
-    pub delay: u16,
-}
-
 fn platform_types() -> specta::Types {
     use specta::datatype::{DataType, Fields};
     let mut types = specta::Types::default().register::<crate::config::IVerge>();

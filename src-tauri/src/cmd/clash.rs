@@ -1,10 +1,10 @@
 use super::{CmdResult, CommandFailure, WithErrorCode as _, proxy_aware_coded_error, proxy_aware_error};
 use crate::core::notify::NoticeStatus;
 use crate::feat;
-use crate::utils::{dirs, yaml_emitter};
+use crate::utils::dirs;
 use crate::{
     cmd::StringifyErr as _,
-    config::{ClashInfo, Config, profiles::profiles_save_file_safe},
+    config::{ClashInfo, Config, mihomo_yaml, profiles::save_committed_profiles},
     constants,
     core::{
         CoreManager, handle,
@@ -59,7 +59,7 @@ pub async fn change_clash_core(clash_core: std::string::String) -> CmdResult<Opt
 
     match CoreManager::global().change_core(&clash_core).await {
         Ok(_) => {
-            logging_error!(Type::Core, profiles_save_file_safe().await);
+            logging_error!(Type::Core, save_committed_profiles().await);
 
             match CoreManager::global().restart_core().await {
                 Ok(_) => {
@@ -88,7 +88,7 @@ pub async fn change_clash_core(clash_core: std::string::String) -> CmdResult<Opt
 #[tauri::command]
 #[specta::specta]
 pub async fn restart_core() -> CmdResult {
-    logging_error!(Type::Core, profiles_save_file_safe().await);
+    logging_error!(Type::Core, save_committed_profiles().await);
     let result = CoreManager::global()
         .restart_core()
         .await
@@ -132,7 +132,7 @@ pub async fn save_dns_config(dns_config: crate::ipc::YamlMapping) -> CmdResult {
 
     let dns_path = dirs::app_home_dir().stringify_err()?.join(constants::files::DNS_CONFIG);
 
-    let yaml_str = yaml_emitter::to_mihomo_config_string(&dns_config.0).stringify_err()?;
+    let yaml_str = mihomo_yaml::serialize_for_export(&dns_config.0).stringify_err()?;
     fs::write(&dns_path, yaml_str).await.stringify_err()?;
     logging!(info, Type::Config, "DNS config saved to {dns_path:?}");
 

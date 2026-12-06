@@ -9,6 +9,8 @@ mod icon;
 mod listener;
 mod profile;
 mod proxy;
+pub(crate) mod proxy_view;
+mod subscription;
 mod tun;
 mod window;
 
@@ -22,5 +24,6 @@ pub use icon::*;
 pub use listener::*;
 pub use profile::*;
 pub use proxy::*;
+pub use subscription::update_profile;
 pub use tun::*;
 pub use window::*;

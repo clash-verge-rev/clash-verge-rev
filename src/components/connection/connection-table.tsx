@@ -1,5 +1,4 @@
 import { useTheme } from '@mui/material/styles'
-import { useLocalStorage } from 'foxact/use-local-storage'
 import {
   memo,
   useCallback,
@@ -12,6 +11,8 @@ import {
   type UIEvent as ReactUIEvent,
 } from 'react'
 import { useTranslation } from 'react-i18next'
+
+import { useLocalStorage } from '@/hooks/use-local-storage'
 
 import {
   ConnectionColumnManager,
@@ -61,6 +62,19 @@ type ColumnField =
 
 type ColumnSizingState = Record<string, number>
 type VisibilityState = Record<string, boolean>
+
+const EMPTY_RECORD = {}
+const EMPTY_COLUMN_ORDER: string[] = []
+
+const parseColumnVisibility = (value: string): VisibilityState => {
+  const parsed = JSON.parse(value)
+  return parsed && typeof parsed === 'object' ? parsed : EMPTY_RECORD
+}
+
+const parseColumnOrder = (value: string): string[] => {
+  const parsed = JSON.parse(value)
+  return Array.isArray(parsed) ? parsed : EMPTY_COLUMN_ORDER
+}
 
 interface BaseColumn {
   field: ColumnField
@@ -400,42 +414,20 @@ export const ConnectionTable = (props: Props) => {
   const theme = useTheme()
   const [columnWidths, setColumnWidths] = useLocalStorage<ColumnSizingState>(
     'connection-table-widths',
-    {},
+    EMPTY_RECORD,
   )
 
   const [columnVisibilityModel, setColumnVisibilityModel] =
     useLocalStorage<VisibilityState>(
       'connection-table-visibility',
-      {},
-      {
-        serializer: JSON.stringify,
-        deserializer: (value) => {
-          try {
-            const parsed = JSON.parse(value)
-            if (parsed && typeof parsed === 'object') return parsed
-          } catch (err) {
-            console.warn('Failed to parse connection-table-visibility', err)
-          }
-          return {}
-        },
-      },
+      EMPTY_RECORD,
+      parseColumnVisibility,
     )
 
   const [columnOrder, setColumnOrder] = useLocalStorage<string[]>(
     'connection-table-order',
-    [],
-    {
-      serializer: JSON.stringify,
-      deserializer: (value) => {
-        try {
-          const parsed = JSON.parse(value)
-          if (Array.isArray(parsed)) return parsed
-        } catch (err) {
-          console.warn('Failed to parse connection-table-order', err)
-        }
-        return []
-      },
-    },
+    EMPTY_COLUMN_ORDER,
+    parseColumnOrder,
   )
 
   const baseColumns = useMemo<BaseColumn[]>(() => {

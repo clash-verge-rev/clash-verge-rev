@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![deny(clippy::expect_used, clippy::unwrap_used)]
 
 use std::process::ExitCode;
 #[cfg(not(all(feature = "perf-harness", target_os = "macos")))]

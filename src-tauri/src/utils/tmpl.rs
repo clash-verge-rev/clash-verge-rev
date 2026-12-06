@@ -17,12 +17,7 @@ pub const ITEM_MERGE_EMPTY: &str = "# Profile Enhancement Merge Template for Cla
 
 ";
 
-pub const ITEM_SCRIPT: &str = "// Define main function (script entry)
-
-function main(config, profileName) {
-  return config;
-}
-";
+pub use clash_verge_config_render::ITEM_SCRIPT;
 
 pub const ITEM_RULES: &str = "# Profile Enhancement Rules Template for Clash Verge
 
