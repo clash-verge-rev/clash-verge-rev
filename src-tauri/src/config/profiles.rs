@@ -15,8 +15,10 @@ use anyhow::{Context as _, Result, bail};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging};
 use clash_verge_profile::selected_nodes::{
-    SelectedGroup, reconcile_selected_nodes, selected_nodes_need_confirmation, unsettled_selections,
+    SelectedGroup, reconcile_selected_nodes, remaining_activations, selected_nodes_need_confirmation,
+    unsettled_selections,
 };
+use clash_verge_profile::validate_profile_file;
 pub use clash_verge_profile::{IProfilePreview, IProfiles};
 use clash_verge_subscription::normalize_profile_home_url;
 use clash_verge_task::retry::{RetryError, RetryPolicy, retry, retry_with_state};
@@ -26,7 +28,6 @@ use std::num::NonZeroUsize;
 use std::{
     collections::HashMap,
     panic::AssertUnwindSafe,
-    path::{Component, Path},
     sync::OnceLock,
     time::{Duration, Instant},
 };
@@ -175,43 +176,6 @@ async fn patch_item(profiles: &mut IProfiles, uid: &str, item: &PrfItem) -> Resu
 
     profiles.items = Some(items);
     bail!("failed to find the profile item \"uid:{uid}\"")
-}
-
-fn validate_profile_file(file: &str) -> Result<()> {
-    let mut components = Path::new(file).components();
-    if file.is_empty()
-        || file.contains('/')
-        || file.contains('\\')
-        || !matches!(
-            (components.next(), components.next()),
-            (Some(Component::Normal(_)), None)
-        )
-    {
-        bail!("profile file must be a single filename");
-    }
-
-    Ok(())
-}
-
-/// Raise intervals below `min_minutes`. `None`/`0` mean "never auto-update", left alone.
-/// Returns how many changed so the caller can skip a pointless write.
-pub(crate) fn raise_short_update_intervals(profiles: &mut IProfiles, min_minutes: u64) -> usize {
-    let mut raised = 0;
-
-    for item in profiles.items.iter_mut().flatten() {
-        let Some(option) = item.option.as_mut() else {
-            continue;
-        };
-        if option
-            .update_interval
-            .is_some_and(|interval| (1..min_minutes).contains(&interval))
-        {
-            option.update_interval = Some(min_minutes);
-            raised += 1;
-        }
-    }
-
-    raised
 }
 
 pub(crate) async fn current_mapping(profiles: &IProfiles) -> Result<Mapping> {
@@ -416,17 +380,6 @@ async fn leave_default_global_exit_if(is_current: impl FnOnce() -> bool) -> Resu
     Ok(())
 }
 
-fn remaining_activations(
-    activations: &[(String, String)],
-    completed: &HashMap<String, String>,
-) -> Vec<(String, String)> {
-    activations
-        .iter()
-        .filter(|(group_name, node)| completed.get(group_name) != Some(node))
-        .cloned()
-        .collect()
-}
-
 async fn apply_activations(
     activations: &[(String, String)],
     completed: &mut HashMap<String, String>,
@@ -513,22 +466,8 @@ pub(crate) async fn record_selected_node(group_name: &str, node: &str) -> Result
         let Some(item) = current_item_mut(&mut profiles) else {
             return Ok((profiles, false));
         };
-
-        let selected = item.selected.get_or_insert_with(Vec::new);
-        match selected
-            .iter_mut()
-            .find(|entry| entry.name.as_deref() == Some(group_name))
-        {
-            Some(entry) => {
-                if entry.now.as_deref() == Some(node) {
-                    return Ok((profiles, false));
-                }
-                entry.now = Some(node.into());
-            }
-            None => selected.push(PrfSelected {
-                name: Some(group_name.into()),
-                now: Some(node.into()),
-            }),
+        if !item.record_selection(group_name, node) {
+            return Ok((profiles, false));
         }
         save_profiles(&profiles).await?;
         Ok((profiles, true))
@@ -536,28 +475,13 @@ pub(crate) async fn record_selected_node(group_name: &str, node: &str) -> Result
     .await
 }
 
-fn remove_selected_node(selected: &mut Vec<PrfSelected>, group_name: &str) -> bool {
-    let original_len = selected.len();
-    selected.retain(|entry| entry.name.as_deref() != Some(group_name));
-    selected.len() != original_len
-}
-
 pub(crate) async fn forget_selected_node(group_name: &str) -> Result<()> {
     persist_selected_update(true, move |mut profiles| async move {
         let Some(item) = current_item_mut(&mut profiles) else {
             return Ok((profiles, false));
         };
-
-        let Some(mut selected) = item.selected.take() else {
+        if !item.forget_selection(group_name) {
             return Ok((profiles, false));
-        };
-        if !remove_selected_node(&mut selected, group_name) {
-            item.selected = Some(selected);
-            return Ok((profiles, false));
-        }
-
-        if !selected.is_empty() {
-            item.selected = Some(selected);
         }
         save_profiles(&profiles).await?;
         Ok((profiles, true))
@@ -859,81 +783,6 @@ mod tests {
     use super::*;
     use tauri_plugin_mihomo::models::Proxy;
 
-    fn interval_item(uid: &str, update_interval: Option<u64>) -> PrfItem {
-        PrfItem {
-            uid: Some(uid.into()),
-            itype: Some("remote".into()),
-            option: Some(PrfOption {
-                update_interval,
-                ..PrfOption::default()
-            }),
-            ..PrfItem::default()
-        }
-    }
-
-    #[test]
-    fn raising_intervals_only_touches_those_scheduled_too_often() {
-        let mut profiles = IProfiles {
-            current: None,
-            items: Some(vec![
-                interval_item("too-often", Some(60)),
-                interval_item("just-under", Some(1439)),
-                interval_item("at-floor", Some(1440)),
-                interval_item("relaxed", Some(4320)),
-                // raising these would switch auto-update on
-                interval_item("disabled-by-zero", Some(0)),
-                interval_item("disabled-by-absence", None),
-                PrfItem {
-                    uid: Some("no-option".into()),
-                    option: None,
-                    ..PrfItem::default()
-                },
-            ]),
-        };
-
-        assert_eq!(raise_short_update_intervals(&mut profiles, 1440), 2);
-
-        let intervals: Vec<Option<u64>> = profiles
-            .items
-            .iter()
-            .flatten()
-            .map(|item| item.option.as_ref().and_then(|o| o.update_interval))
-            .collect();
-        assert_eq!(
-            intervals,
-            vec![Some(1440), Some(1440), Some(1440), Some(4320), Some(0), None, None]
-        );
-
-        assert_eq!(
-            raise_short_update_intervals(&mut profiles, 1440),
-            0,
-            "a second pass must be a no-op, so re-running the migration cannot churn the file"
-        );
-    }
-
-    fn selected(group: &str, node: &str) -> PrfSelected {
-        PrfSelected {
-            name: Some(group.into()),
-            now: Some(node.into()),
-        }
-    }
-
-    #[test]
-    fn removes_only_the_requested_group_selection() {
-        let mut selections = vec![selected("Proxy", "Node A"), selected("Fallback", "Node B")];
-
-        assert!(remove_selected_node(&mut selections, "Proxy"));
-        assert_eq!(selections, vec![selected("Fallback", "Node B")]);
-    }
-
-    #[test]
-    fn removing_a_missing_group_is_idempotent() {
-        let mut selections = vec![selected("Proxy", "Node A")];
-
-        assert!(!remove_selected_node(&mut selections, "Missing"));
-        assert_eq!(selections, vec![selected("Proxy", "Node A")]);
-    }
-
     fn proxies(groups: Vec<(&str, &[&str], Option<&str>)>) -> Proxies {
         Proxies {
             proxies: groups
@@ -955,102 +804,6 @@ mod tests {
     }
 
     #[test]
-    fn a_group_the_core_has_not_loaded_is_still_unsettled() {
-        // The regression this pins. A provider-backed group is present but empty until its
-        // provider loads, which on a cold start is exactly when restoring runs. Reconciling
-        // produces no activation for it, so a restore that stopped after one re-check reported
-        // success having left the group on the first entry of its `proxies:` list.
-        let saved = vec![selected("provider-group", "saved")];
-        let unloaded = proxies(vec![("provider-group", &[], None)]);
-
-        assert!(
-            reconcile_selected_nodes(&saved, Some(&unloaded), &unloaded, selected_group)
-                .activations
-                .is_empty(),
-            "nothing can be activated while the group is empty"
-        );
-        assert_eq!(
-            unsettled_selections(&saved, &unloaded, selected_group),
-            vec![String::from("provider-group")],
-            "so the restore must keep looking rather than call it done"
-        );
-    }
-
-    #[test]
-    fn a_group_the_core_is_already_on_is_settled() {
-        let saved = vec![selected("Proxy", "Node A")];
-        let loaded = proxies(vec![("Proxy", &["Node A", "Node B"], Some("Node A"))]);
-
-        assert!(
-            unsettled_selections(&saved, &loaded, selected_group).is_empty(),
-            "a group already on its node needs nothing, even though it produces no activation"
-        );
-    }
-
-    #[test]
-    fn a_group_on_the_wrong_node_is_unsettled() {
-        // Covers a `select` that failed transiently: the group is loaded, the node exists, and
-        // the core is simply not on it. Retrying is the only thing that fixes that.
-        let saved = vec![selected("Proxy", "Node A")];
-        let wrong = proxies(vec![("Proxy", &["Node A", "Node B"], Some("Node B"))]);
-
-        assert_eq!(
-            unsettled_selections(&saved, &wrong, selected_group),
-            vec![String::from("Proxy")]
-        );
-    }
-
-    #[test]
-    fn a_record_without_a_group_or_node_is_not_waited_on() {
-        // A malformed record cannot be satisfied by waiting, and holding the settle loop open
-        // for it would delay giving up on everything else.
-        let malformed = vec![
-            PrfSelected {
-                name: Some("Proxy".into()),
-                now: None,
-            },
-            PrfSelected {
-                name: None,
-                now: Some("Node A".into()),
-            },
-        ];
-
-        assert!(unsettled_selections(&malformed, &proxies(vec![]), selected_group).is_empty());
-    }
-
-    #[test]
-    fn a_group_missing_from_both_snapshots_is_dropped_from_the_records() {
-        // This is the pruning a profile switch wants and a core start must not do: the record is
-        // gone from the plan, and `persist_reconciled_selected` writes the plan back. Pinned here
-        // because it is why `ActivationRequest` distinguishes these cases — the predicate is right, the question is
-        // only who is entitled to act on it.
-        let saved = vec![selected("provider-group", "saved")];
-        let empty = proxies(vec![]);
-
-        let plan = reconcile_selected_nodes(&saved, Some(&empty), &empty, selected_group);
-
-        assert!(
-            plan.selected.is_empty(),
-            "a group absent from both looks invalid, so the record is dropped"
-        );
-        assert_eq!(plan.repaired_count, 1, "and dropping it counts as a repair");
-    }
-
-    #[test]
-    fn a_group_missing_from_only_the_second_snapshot_is_kept() {
-        // Absent once is not evidence: only a group that was already absent when the first
-        // snapshot was taken is treated as gone.
-        let saved = vec![selected("provider-group", "saved")];
-        let had_it = proxies(vec![("provider-group", &["saved"], Some("saved"))]);
-        let lost_it = proxies(vec![]);
-
-        let plan = reconcile_selected_nodes(&saved, Some(&had_it), &lost_it, selected_group);
-
-        assert_eq!(plan.selected, saved);
-        assert_eq!(plan.repaired_count, 0);
-    }
-
-    #[test]
     fn replacement_releases_a_pending_first_pass_and_invalidates_its_generation() {
         let mut activation = SelectedActivation::default();
         let (first_pass, mut done) = oneshot::channel();
@@ -1064,169 +817,35 @@ mod tests {
     }
 
     #[test]
-    fn keeps_valid_selection_and_activates_when_needed() {
-        let saved = vec![selected("group", "saved")];
-        let plan = reconcile_selected_nodes(
-            &saved,
-            None,
-            &proxies(vec![("group", &["current", "saved"], Some("current"))]),
-            selected_group,
+    fn selected_group_follows_the_core_proxy_fields() {
+        let mut proxies = proxies(vec![("group", &["Node A"], Some("Node A"))]);
+        for selectable_type in [
+            ProxyType::Selector,
+            ProxyType::URLTest,
+            ProxyType::Fallback,
+            ProxyType::LoadBalance,
+        ] {
+            proxies.proxies.get_mut("group").unwrap().proxy_type = selectable_type;
+            assert!(selected_group(&proxies, "group").unwrap().selectable);
+        }
+        proxies.proxies.get_mut("group").unwrap().proxy_type = ProxyType::Direct;
+        assert!(
+            !selected_group(&proxies, "group").unwrap().selectable,
+            "a plain proxy is not a group"
         );
-
-        assert_eq!(plan.selected, saved);
-        assert_eq!(plan.activations, vec![("group".into(), "saved".into())]);
-        assert_eq!(plan.repaired_count, 0);
-    }
-
-    #[test]
-    fn replaces_missing_node_with_valid_current_node() {
-        let snapshot = proxies(vec![("group", &["current"], Some("current"))]);
-        let plan = reconcile_selected_nodes(
-            &[selected("group", "renamed-node")],
-            Some(&snapshot),
-            &snapshot,
-            selected_group,
+        let group = proxies.proxies.get("group").unwrap();
+        let selected = selected_group(&proxies, "group").unwrap();
+        assert_eq!(selected.members, group.all.as_deref());
+        assert_eq!(selected.current, group.now.as_deref());
+        proxies.proxies.insert(
+            "bare".to_owned(),
+            Proxy {
+                name: "bare".to_owned(),
+                ..Proxy::default()
+            },
         );
-
-        assert_eq!(plan.selected, vec![selected("group", "current")]);
-        assert!(plan.activations.is_empty());
-        assert_eq!(plan.repaired_count, 1);
-    }
-
-    #[test]
-    fn validates_membership_in_group_not_global_existence() {
-        let snapshot = proxies(vec![
-            ("group", &["current"], Some("current")),
-            ("other-node", &[], None),
-        ]);
-        let plan = reconcile_selected_nodes(
-            &[selected("group", "other-node")],
-            Some(&snapshot),
-            &snapshot,
-            selected_group,
-        );
-
-        assert_eq!(plan.selected, vec![selected("group", "current")]);
-        assert!(plan.activations.is_empty());
-        assert_eq!(plan.repaired_count, 1);
-    }
-
-    #[test]
-    fn does_not_activate_non_selectable_groups() {
-        let snapshot = Proxies {
-            proxies: HashMap::from([(
-                "group".to_owned(),
-                Proxy {
-                    name: "group".to_owned(),
-                    all: Some(vec!["current".to_owned(), "saved".to_owned()]),
-                    now: Some("current".to_owned()),
-                    proxy_type: ProxyType::Direct,
-                    ..Proxy::default()
-                },
-            )]),
-        };
-
-        let plan = reconcile_selected_nodes(&[selected("group", "saved")], None, &snapshot, selected_group);
-
-        assert_eq!(plan.selected, vec![selected("group", "current")]);
-        assert!(plan.activations.is_empty());
-        assert_eq!(plan.repaired_count, 1);
-    }
-
-    #[test]
-    fn removes_selection_when_group_or_fallback_is_invalid() {
-        let snapshot = proxies(vec![("group", &["valid"], Some("invalid-current"))]);
-        let plan = reconcile_selected_nodes(
-            &[
-                selected("missing-group", "node"),
-                selected("group", "missing-node"),
-                PrfSelected::default(),
-            ],
-            Some(&snapshot),
-            &snapshot,
-            selected_group,
-        );
-
-        assert!(plan.selected.is_empty());
-        assert!(plan.activations.is_empty());
-        assert_eq!(plan.repaired_count, 3);
-    }
-
-    #[test]
-    fn preserves_selection_until_missing_node_is_confirmed() {
-        let saved = vec![selected("group", "saved")];
-        let incomplete = proxies(vec![("group", &[], None)]);
-        let complete = proxies(vec![("group", &["current"], Some("current"))]);
-
-        let incomplete_plan = reconcile_selected_nodes(&saved, None, &incomplete, selected_group);
-        let one_snapshot_plan = reconcile_selected_nodes(&saved, None, &complete, selected_group);
-
-        assert_eq!(incomplete_plan.selected, saved);
-        assert_eq!(incomplete_plan.repaired_count, 0);
-        assert_eq!(one_snapshot_plan.selected, saved);
-        assert_eq!(one_snapshot_plan.repaired_count, 0);
-    }
-
-    #[test]
-    fn recovers_when_group_appears_in_second_snapshot() {
-        let saved = vec![selected("group", "saved")];
-        let incomplete = Proxies::default();
-        let complete = proxies(vec![("group", &["current", "saved"], Some("current"))]);
-
-        let plan = reconcile_selected_nodes(&saved, Some(&incomplete), &complete, selected_group);
-
-        assert_eq!(plan.selected, saved);
-        assert_eq!(plan.activations, vec![("group".into(), "saved".into())]);
-        assert_eq!(plan.repaired_count, 0);
-    }
-
-    #[test]
-    fn keeps_last_selection_for_duplicate_group_entries() {
-        let saved = vec![selected("group", "old"), selected("group", "new")];
-        let snapshot = proxies(vec![("group", &["old", "new"], Some("old"))]);
-
-        let plan = reconcile_selected_nodes(&saved, None, &snapshot, selected_group);
-
-        assert_eq!(plan.selected, vec![selected("group", "new")]);
-        assert_eq!(plan.activations, vec![("group".into(), "new".into())]);
-        assert_eq!(plan.repaired_count, 1);
-    }
-
-    #[test]
-    fn activates_valid_nodes_before_confirming_invalid_records() {
-        let saved = vec![selected("valid-group", "saved"), selected("stale-group", "missing")];
-        let first_snapshot = proxies(vec![
-            ("valid-group", &["current", "saved"], Some("current")),
-            ("stale-group", &["fallback"], Some("fallback")),
-        ]);
-
-        assert!(selected_nodes_need_confirmation(
-            &saved,
-            &first_snapshot,
-            selected_group
-        ));
-        let immediate_plan = reconcile_selected_nodes(&saved, None, &first_snapshot, selected_group);
-
-        assert_eq!(immediate_plan.selected, saved);
-        assert_eq!(immediate_plan.activations, vec![("valid-group".into(), "saved".into())]);
-        assert_eq!(immediate_plan.repaired_count, 0);
-    }
-
-    #[test]
-    fn skips_only_activations_that_already_succeeded() {
-        let activations = vec![
-            ("first-group".into(), "saved".into()),
-            ("second-group".into(), "new".into()),
-            ("first-group".into(), "replacement".into()),
-        ];
-        let completed = HashMap::from([("first-group".into(), "saved".into())]);
-
-        assert_eq!(
-            remaining_activations(&activations, &completed),
-            vec![
-                ("second-group".into(), "new".into()),
-                ("first-group".into(), "replacement".into()),
-            ]
-        );
+        let bare = selected_group(&proxies, "bare").unwrap();
+        assert_eq!((bare.members, bare.current), (None, None));
+        assert!(selected_group(&proxies, "missing").is_none());
     }
 }
