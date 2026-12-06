@@ -542,4 +542,39 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn confirmation_is_needed_only_for_a_node_its_group_no_longer_offers() {
+        let loaded = snapshot(vec![("Proxy", &["Node A", "Node B"], Some("Node A"))]);
+
+        assert!(
+            !selected_nodes_need_confirmation(&[selected("Proxy", "Node A")], &loaded, lookup),
+            "a saved node the group still offers needs no confirmation"
+        );
+        assert!(
+            selected_nodes_need_confirmation(&[selected("Proxy", "Gone")], &loaded, lookup),
+            "a saved node the group no longer offers needs confirmation"
+        );
+    }
+
+    #[test]
+    fn a_record_without_a_node_and_an_unrepairable_selection_count_as_repaired() {
+        let no_node = vec![PrfSelected {
+            name: Some("Proxy".into()),
+            now: None,
+        }];
+        let empty = snapshot(vec![]);
+
+        let plan = reconcile_selected_nodes(&no_node, None, &empty, lookup);
+        assert_eq!(plan.repaired_count, 1, "a record without a node is dropped and counted");
+        assert!(plan.selected.is_empty());
+
+        let auto = unselectable(snapshot(vec![("Auto", &["Node A"], None)]));
+        let plan = reconcile_selected_nodes(&[selected("Auto", "Gone")], Some(&auto), &auto, lookup);
+        assert_eq!(
+            plan.repaired_count, 1,
+            "a non-selectable group offers no fallback, so the stale selection is dropped and counted"
+        );
+        assert!(plan.selected.is_empty());
+    }
 }
