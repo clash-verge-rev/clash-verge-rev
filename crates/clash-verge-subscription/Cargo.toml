@@ -5,10 +5,10 @@ edition = "2024"
 
 [dependencies]
 thiserror = { workspace = true }
-http = "1"
+http = "1.6.0"
 percent-encoding = "2.3.2"
 serde_yaml_ng = { workspace = true }
-url = "2.5"
+url = "2.5.9"
 
 [lints]
 workspace = true
