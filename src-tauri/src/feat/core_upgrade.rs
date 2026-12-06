@@ -391,6 +391,29 @@ fn unpack(package: &[u8], out: &mut File) -> Result<()> {
     Ok(())
 }
 
+/// Windows reports a sharing violation while an indexer or an antivirus scanner holds the staged
+/// core open without `FILE_SHARE_DELETE`; the rename goes through once it closes (clash-verge-rev#8672).
+#[cfg(windows)]
+fn rename_outlasting_scanners(from: &Path, to: &Path) -> Result<()> {
+    use clash_verge_task::retry::{RetryError, RetryPolicy, retry_sync};
+
+    // Waiting is only worthwhile for a sharing violation: a running core denies the replacement
+    // outright, and retrying that would just delay the fallback below. The budget covers the
+    // 192 ms hold observed in clash-verge-rev#8672 without stalling an upgrade noticeably.
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    retry_sync(
+        RetryPolicy::fixed(
+            std::num::NonZeroUsize::MIN.saturating_add(20),
+            std::time::Duration::from_millis(50),
+        ),
+        |_| match std::fs::rename(from, to) {
+            Ok(()) => Ok(()),
+            Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => Err(RetryError::Retry(error.into())),
+            Err(error) => Err(RetryError::Stop(error.into())),
+        },
+    )
+}
+
 impl StagedCore {
     #[cfg(not(windows))]
     fn publish(self, target: &Path) -> Result<()> {
@@ -400,17 +423,17 @@ impl StagedCore {
 
     #[cfg(windows)]
     fn publish(self, target: &Path) -> Result<()> {
-        if std::fs::rename(&self.path, target).is_ok() {
+        if rename_outlasting_scanners(&self.path, target).is_ok() {
             return Ok(());
         }
 
         // A running executable cannot be replaced on Windows, but it can be moved aside.
         let displaced = target.with_extension("old");
         let _ = std::fs::remove_file(&displaced);
-        std::fs::rename(target, &displaced)
+        rename_outlasting_scanners(target, &displaced)
             .with_context(|| format!("failed to move the running core aside from {}", target.display()))?;
 
-        if let Err(error) = std::fs::rename(&self.path, target) {
+        if let Err(error) = rename_outlasting_scanners(&self.path, target) {
             // Say where the old core went when it cannot be put back either.
             return match std::fs::rename(&displaced, target) {
                 Ok(()) => Err(error).with_context(|| format!("failed to publish the core to {}", target.display())),
@@ -495,5 +518,93 @@ mod tests {
             "{release}"
         );
         assert!(alpha.contains("/Prerelease-Alpha/"), "{alpha}");
+    }
+}
+
+/// Windows-only, because only there a handle opened without `FILE_SHARE_DELETE` fails the rename
+/// (clash-verge-rev#8672).
+#[cfg(all(test, windows))]
+#[allow(clippy::expect_used)]
+mod windows_publish_tests {
+    use super::StagedCore;
+    use std::{
+        fs,
+        os::windows::fs::OpenOptionsExt as _,
+        path::{Path, PathBuf},
+        sync::mpsc::{self, Receiver, Sender},
+        thread,
+        time::Duration,
+    };
+
+    /// Simulates a scanner: reads the file with `FILE_SHARE_READ` only, which denies the delete a
+    /// rename needs. The hold lasts `release_after`, or until the test sends on the returned
+    /// sender when that is `None`.
+    fn hold_without_delete(
+        path: &Path,
+        release_after: Option<Duration>,
+    ) -> (thread::JoinHandle<()>, Receiver<()>, Sender<()>) {
+        let (locked_tx, locked_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let path = path.to_owned();
+        let holder = thread::spawn(move || {
+            let held = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0x1)
+                .open(&path)
+                .expect("the simulated scanner can read the staged core");
+            locked_tx.send(()).expect("the test waits for the lock");
+            match release_after {
+                Some(duration) => thread::sleep(duration),
+                None => release_rx.recv().expect("the test releases the lock"),
+            }
+            drop(held);
+        });
+        (holder, locked_rx, release_tx)
+    }
+
+    fn publish_fixture(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let directory = std::env::temp_dir().join(format!("clash-verge-publish-{name}-{}", std::process::id()));
+        fs::create_dir_all(&directory).expect("the test directory is writable");
+        let staged = directory.join("staged-core");
+        let target = directory.join("verge-mihomo.exe");
+        fs::write(&staged, b"new core").expect("the staged core is writable");
+        fs::write(&target, b"old core").expect("the installed core is writable");
+        (directory, staged, target)
+    }
+
+    #[test]
+    fn publish_survives_a_scanner_that_lets_go() {
+        let (directory, staged, target) = publish_fixture("release");
+        let (holder, ready, _release) = hold_without_delete(&staged, Some(Duration::from_millis(300)));
+        ready.recv().expect("the scanner holds the staged core");
+
+        let published = StagedCore { path: staged.clone() }.publish(&target);
+        holder.join().expect("the scanner exits");
+
+        published.expect("the publish outlasts a short scanner hold");
+        assert_eq!(fs::read(&target).expect("the published core is readable"), b"new core");
+        assert!(!staged.exists(), "the staged core was renamed away");
+        fs::remove_dir_all(&directory).expect("the test directory is removable");
+    }
+
+    #[test]
+    fn publish_gives_up_when_the_scanner_never_lets_go() {
+        let (directory, staged, target) = publish_fixture("budget");
+        let (holder, ready, release) = hold_without_delete(&staged, None);
+        ready.recv().expect("the scanner holds the staged core");
+
+        let published = StagedCore { path: staged.clone() }.publish(&target);
+
+        assert!(
+            published.is_err_and(|error| format!("{error:#}").contains("failed to publish the core")),
+            "a permanent hold must fail the publish"
+        );
+        assert_eq!(fs::read(&target).expect("the previous core is readable"), b"old core");
+        assert!(!target.with_extension("old").exists(), "the previous core was put back");
+
+        release.send(()).expect("the scanner is released");
+        holder.join().expect("the scanner exits");
+        let _ = fs::remove_file(&staged);
+        fs::remove_dir_all(&directory).expect("the test directory is removable");
     }
 }
