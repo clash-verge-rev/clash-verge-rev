@@ -14,7 +14,7 @@ pub fn mask_url(url: &str) -> String {
         })
         .unwrap_or(path_part.len());
 
-    // The result can outgrow the input only by two characters per empty query value.
+    // The result outgrows the input by at most three bytes per query value shorter than three bytes.
     let mut result = String::with_capacity(url.len() + 16);
     result.push_str(&path_part[..host_end]);
     let path = &path_part[host_end..]; // starts with '/' or empty

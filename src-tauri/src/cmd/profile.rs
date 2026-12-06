@@ -18,6 +18,7 @@ use crate::{
 };
 use clash_verge_draft::{Draft, SharedDraft};
 use clash_verge_logging::{Type, logging, logging_error};
+use clash_verge_subscription::redact::mask_url;
 use std::{
     mem::DropGuard,
     sync::atomic::{AtomicBool, Ordering},
@@ -68,7 +69,7 @@ pub async fn enhance_profiles() -> CmdResult<ValidationOutcome> {
 }
 
 #[tauri::command]
-#[tracing::instrument(skip_all, level = "info", fields(url = %clash_verge_subscription::redact::mask_url(&url), uid = tracing::field::Empty))]
+#[tracing::instrument(skip_all, level = "info", fields(url = %mask_url(&url), uid = tracing::field::Empty))]
 #[specta::specta]
 pub async fn import_profile(url: std::string::String, option: Option<PrfOption>) -> CmdResult {
     let item = &mut match build_remote_profile(&url, None, None, option.as_ref()).await {

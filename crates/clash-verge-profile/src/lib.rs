@@ -431,11 +431,8 @@ items:
             "a.yaml/",
             "C:\\a.yaml",
         ] {
-            assert_eq!(
-                validate_profile_file(file).unwrap_err().to_string(),
-                "profile file must be a single filename",
-                "accepted {file:?}"
-            );
+            assert!(validate_profile_file(file).is_err(), "accepted {file:?}");
         }
+        assert_eq!(InvalidProfileFile.to_string(), "profile file must be a single filename");
     }
 }

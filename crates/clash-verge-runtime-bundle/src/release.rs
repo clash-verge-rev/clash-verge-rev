@@ -1,11 +1,11 @@
-use crate::RuntimeBundleError;
+use crate::{Result, RuntimeBundleError};
 
 pub const RELEASE_VERSION_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt";
 pub const ALPHA_BASE_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha";
-pub const RELEASE_DOWNLOAD_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/download";
+const RELEASE_DOWNLOAD_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/download";
 
 /// Pins the package to the resolved version, so a release moving on mid-upgrade cannot 404.
-pub fn package_url(alpha: bool, version: &str) -> Result<std::string::String, RuntimeBundleError> {
+pub fn package_url(alpha: bool, version: &str) -> Result<String> {
     let asset = asset_base_name(alpha)?;
     let extension = if cfg!(windows) { "zip" } else { "gz" };
     Ok(if alpha {
@@ -15,13 +15,13 @@ pub fn package_url(alpha: bool, version: &str) -> Result<std::string::String, Ru
     })
 }
 
-/// Mirrors the asset map in `scripts/prebuild.mjs` so an upgrade keeps the build variant
-/// the bundled sidecar was taken from.
-fn asset_base_name(alpha: bool) -> Result<&'static str, RuntimeBundleError> {
+fn asset_base_name(alpha: bool) -> Result<&'static str> {
     asset_base_name_for(std::env::consts::OS, std::env::consts::ARCH, alpha)
 }
 
-fn asset_base_name_for(os: &'static str, arch: &'static str, alpha: bool) -> Result<&'static str, RuntimeBundleError> {
+/// Mirrors the asset map in `scripts/prebuild.mjs` so an upgrade keeps the build variant
+/// the bundled sidecar was taken from.
+fn asset_base_name_for(os: &'static str, arch: &'static str, alpha: bool) -> Result<&'static str> {
     let unsupported = || RuntimeBundleError::UnsupportedPlatform { os, arch };
 
     let name = if os == "windows" {
@@ -94,6 +94,8 @@ mod tests {
 
     #[test]
     fn a_package_url_names_the_asset_of_this_platform() {
+        // The expectation comes from the table rather than the wrapper: comparing the package with
+        // `asset_base_name`'s own result would be tautological.
         for alpha in [false, true] {
             // A host without a release asset has no package to compare.
             let Ok(asset) = asset_base_name_for(std::env::consts::OS, std::env::consts::ARCH, alpha) else {
@@ -110,48 +112,32 @@ mod tests {
 
     #[test]
     fn every_supported_platform_names_its_asset() {
-        assert_eq!(
-            asset_base_name_for("windows", "x86_64", false).unwrap(),
-            "mihomo-windows-amd64-v2"
-        );
-        assert_eq!(
-            asset_base_name_for("windows", "x86", true).unwrap(),
-            "mihomo-windows-386"
-        );
-        assert_eq!(
-            asset_base_name_for("windows", "aarch64", false).unwrap(),
-            "mihomo-windows-arm64"
-        );
-        assert_eq!(
-            asset_base_name_for("macos", "x86_64", true).unwrap(),
-            "mihomo-darwin-amd64-v1-go122"
-        );
-        assert_eq!(
-            asset_base_name_for("macos", "x86_64", false).unwrap(),
-            "mihomo-darwin-amd64-v2-go122"
-        );
-        assert_eq!(
-            asset_base_name_for("macos", "aarch64", true).unwrap(),
-            "mihomo-darwin-arm64-go122"
-        );
-        for (arch, asset) in [
-            ("x86_64", "mihomo-linux-amd64-v2"),
-            ("x86", "mihomo-linux-386"),
-            ("aarch64", "mihomo-linux-arm64"),
-            ("arm", "mihomo-linux-armv7"),
-            ("riscv64", "mihomo-linux-riscv64"),
-            ("loongarch64", "mihomo-linux-loong64"),
+        for (os, arch, alpha, asset) in [
+            ("windows", "x86_64", false, "mihomo-windows-amd64-v2"),
+            ("windows", "x86", true, "mihomo-windows-386"),
+            ("windows", "aarch64", false, "mihomo-windows-arm64"),
+            ("macos", "x86_64", true, "mihomo-darwin-amd64-v1-go122"),
+            ("macos", "x86_64", false, "mihomo-darwin-amd64-v2-go122"),
+            ("macos", "aarch64", true, "mihomo-darwin-arm64-go122"),
+            ("linux", "x86_64", false, "mihomo-linux-amd64-v2"),
+            ("linux", "x86", false, "mihomo-linux-386"),
+            ("linux", "aarch64", false, "mihomo-linux-arm64"),
+            ("linux", "arm", false, "mihomo-linux-armv7"),
+            ("linux", "riscv64", false, "mihomo-linux-riscv64"),
+            ("linux", "loongarch64", false, "mihomo-linux-loong64"),
         ] {
-            assert_eq!(asset_base_name_for("linux", arch, false).unwrap(), asset, "{arch}");
+            assert_eq!(asset_base_name_for(os, arch, alpha).unwrap(), asset, "{os}-{arch}");
         }
     }
 
     #[test]
     fn an_unsupported_platform_names_itself_in_the_error() {
-        assert_eq!(
-            asset_base_name_for("macos", "s390x", false).unwrap_err().to_string(),
-            "no mihomo release asset for macos-s390x"
-        );
+        for os in ["windows", "macos", "linux"] {
+            assert_eq!(
+                asset_base_name_for(os, "s390x", false).unwrap_err().to_string(),
+                format!("no mihomo release asset for {os}-s390x")
+            );
+        }
     }
 
     #[test]
@@ -164,15 +150,5 @@ mod tests {
             asset_base_name_for("android", "aarch64", true).unwrap(),
             "mihomo-linux-arm64"
         );
-    }
-
-    #[test]
-    fn every_table_reports_a_cpu_it_has_no_asset_for() {
-        for os in ["windows", "macos", "linux"] {
-            assert_eq!(
-                asset_base_name_for(os, "s390x", false).unwrap_err().to_string(),
-                format!("no mihomo release asset for {os}-s390x")
-            );
-        }
     }
 }

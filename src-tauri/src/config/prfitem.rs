@@ -9,7 +9,7 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result, bail};
-use clash_verge_subscription::decode_subscription;
+use clash_verge_subscription::{decode_subscription, fix_dirty_url};
 use std::time::Duration;
 use tauri::Url;
 use tokio::fs;
@@ -175,7 +175,7 @@ pub(crate) async fn download_subscription(
     let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
     let user_agent = option.and_then(|o| o.user_agent.clone());
     let timeout = option.and_then(|o| o.timeout_seconds).unwrap_or(20);
-    let url = clash_verge_subscription::fix_dirty_url(url)?;
+    let url = fix_dirty_url(url)?;
 
     let resp = match NetworkManager::new()
         .get(url.as_str(), proxy, Some(timeout), user_agent, accept_invalid_certs)

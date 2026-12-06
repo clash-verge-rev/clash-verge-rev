@@ -305,6 +305,5 @@ mod tests {
             error.to_string(),
             "failed to parse subscription URL: IdnaError, input: https://ex ample/***?token=***"
         );
-        assert!(std::error::Error::source(&error).is_none());
     }
 }

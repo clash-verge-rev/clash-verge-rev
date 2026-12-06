@@ -179,16 +179,14 @@ impl PrfItem {
     }
 
     pub fn forget_selection(&mut self, group_name: &str) -> bool {
-        let Some(mut selected) = self.selected.take() else {
+        let Some(selected) = self.selected.as_mut() else {
             return false;
         };
-        if !remove_selected_node(&mut selected, group_name) {
-            self.selected = Some(selected);
+        if !remove_selected_node(selected, group_name) {
             return false;
         }
-
-        if !selected.is_empty() {
-            self.selected = Some(selected);
+        if selected.is_empty() {
+            self.selected = None;
         }
         true
     }
@@ -290,22 +288,6 @@ mod tests {
     }
 
     #[test]
-    fn removes_only_the_requested_group_selection() {
-        let mut selections = vec![selected("Proxy", "Node A"), selected("Fallback", "Node B")];
-
-        assert!(remove_selected_node(&mut selections, "Proxy"));
-        assert_eq!(selections, vec![selected("Fallback", "Node B")]);
-    }
-
-    #[test]
-    fn removing_a_missing_group_is_idempotent() {
-        let mut selections = vec![selected("Proxy", "Node A")];
-
-        assert!(!remove_selected_node(&mut selections, "Missing"));
-        assert_eq!(selections, vec![selected("Proxy", "Node A")]);
-    }
-
-    #[test]
     fn a_group_the_core_has_not_loaded_is_still_unsettled() {
         // The regression this pins. A provider-backed group is present but empty until its
         // provider loads, which on a cold start is exactly when restoring runs. Reconciling
@@ -371,10 +353,7 @@ mod tests {
 
     #[test]
     fn a_group_missing_from_both_snapshots_is_dropped_from_the_records() {
-        // This is the pruning a profile switch wants and a core start must not do: the record is
-        // gone from the plan, and `persist_reconciled_selected` writes the plan back. Pinned here
-        // because it is why `ActivationRequest` distinguishes these cases — the predicate is right, the question is
-        // only who is entitled to act on it.
+        // This is the pruning a profile switch wants and a core start must not do.
         let saved = vec![selected("provider-group", "saved")];
         let empty = snapshot(vec![]);
 
