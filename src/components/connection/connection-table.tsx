@@ -1,5 +1,4 @@
 import { useTheme } from '@mui/material/styles'
-import { useLocalStorage } from 'foxact/use-local-storage'
 import {
   memo,
   useCallback,
@@ -12,6 +11,8 @@ import {
   type UIEvent as ReactUIEvent,
 } from 'react'
 import { useTranslation } from 'react-i18next'
+
+import { useLocalStorage } from '@/hooks/use-local-storage'
 
 import {
   ConnectionColumnManager,
@@ -61,6 +62,19 @@ type ColumnField =
 
 type ColumnSizingState = Record<string, number>
 type VisibilityState = Record<string, boolean>
+
+const EMPTY_RECORD = {}
+const EMPTY_COLUMN_ORDER: string[] = []
+
+const parseColumnVisibility = (value: string): VisibilityState => {
+  const parsed = JSON.parse(value)
+  return parsed && typeof parsed === 'object' ? parsed : EMPTY_RECORD
+}
+
+const parseColumnOrder = (value: string): string[] => {
+  const parsed = JSON.parse(value)
+  return Array.isArray(parsed) ? parsed : EMPTY_COLUMN_ORDER
+}
 
 interface BaseColumn {
   field: ColumnField
@@ -218,11 +232,51 @@ const getConnectionCellValue = (
   }
 }
 
-const compareConnectionCellValue = (
-  field: ColumnField,
+type TrafficSortField = 'download' | 'upload' | 'dlSpeed' | 'ulSpeed'
+type DisplaySortField = Exclude<ColumnField, TrafficSortField>
+
+const connectionSortKey = (field: DisplaySortField, row: IConnectionsItem) => {
+  switch (field) {
+    case 'host':
+      return getConnectionHost(row)
+    case 'process':
+      return getConnectionProcess(row)
+    case 'source':
+      return getConnectionSource(row)
+    case 'remoteDestination':
+      return getConnectionDestination(row)
+    case 'chains':
+      return formatConnectionChains(row.chains)
+    case 'rule':
+      return getConnectionRule(row)
+    case 'type':
+      return getConnectionTypeLabel(row)
+    case 'time':
+      return getConnectionStartTime(row)
+  }
+}
+
+const sortByConnectionKey = (
+  connections: IConnectionsItem[],
+  field: DisplaySortField,
+  direction: number,
+) => {
+  return connections
+    .map((row) => ({ row, key: connectionSortKey(field, row) }))
+    .sort((a, b) => {
+      const order =
+        typeof a.key === 'number'
+          ? (Number(a.key) || 0) - (Number(b.key) || 0)
+          : String(a.key).localeCompare(String(b.key))
+      return order * direction
+    })
+    .map(({ row }) => row)
+}
+
+const compareConnectionTraffic = (
+  field: TrafficSortField,
   left: IConnectionsItem,
   right: IConnectionsItem,
-  getSnapshot: (row: IConnectionsItem) => TableRowSnapshot,
 ) => {
   switch (field) {
     case 'download':
@@ -234,14 +288,6 @@ const compareConnectionCellValue = (
     case 'ulSpeed':
       return (left.curUpload ?? 0) - (right.curUpload ?? 0)
   }
-  const leftValue = getConnectionCellValue(field, getSnapshot(left))
-  const rightValue = getConnectionCellValue(field, getSnapshot(right))
-
-  if (typeof leftValue === 'number' || typeof rightValue === 'number') {
-    return (Number(leftValue) || 0) - (Number(rightValue) || 0)
-  }
-
-  return String(leftValue ?? '').localeCompare(String(rightValue ?? ''))
 }
 
 const renderCell = (
@@ -368,42 +414,20 @@ export const ConnectionTable = (props: Props) => {
   const theme = useTheme()
   const [columnWidths, setColumnWidths] = useLocalStorage<ColumnSizingState>(
     'connection-table-widths',
-    {},
+    EMPTY_RECORD,
   )
 
   const [columnVisibilityModel, setColumnVisibilityModel] =
     useLocalStorage<VisibilityState>(
       'connection-table-visibility',
-      {},
-      {
-        serializer: JSON.stringify,
-        deserializer: (value) => {
-          try {
-            const parsed = JSON.parse(value)
-            if (parsed && typeof parsed === 'object') return parsed
-          } catch (err) {
-            console.warn('Failed to parse connection-table-visibility', err)
-          }
-          return {}
-        },
-      },
+      EMPTY_RECORD,
+      parseColumnVisibility,
     )
 
   const [columnOrder, setColumnOrder] = useLocalStorage<string[]>(
     'connection-table-order',
-    [],
-    {
-      serializer: JSON.stringify,
-      deserializer: (value) => {
-        try {
-          const parsed = JSON.parse(value)
-          if (Array.isArray(parsed)) return parsed
-        } catch (err) {
-          console.warn('Failed to parse connection-table-order', err)
-        }
-        return []
-      },
-    },
+    EMPTY_COLUMN_ORDER,
+    parseColumnOrder,
   )
 
   const baseColumns = useMemo<BaseColumn[]>(() => {
@@ -597,13 +621,21 @@ export const ConnectionTable = (props: Props) => {
   const sortedConnections = useMemo(() => {
     if (!sorting) return connections
 
-    const direction = sorting.desc ? -1 : 1
-    return [...connections].sort(
-      (left, right) =>
-        compareConnectionCellValue(sorting.id, left, right, getRowSnapshot) *
-        direction,
-    )
-  }, [connections, sorting, getRowSnapshot])
+    const { id, desc } = sorting
+    const direction = desc ? -1 : 1
+    if (
+      id === 'download' ||
+      id === 'upload' ||
+      id === 'dlSpeed' ||
+      id === 'ulSpeed'
+    ) {
+      return [...connections].sort(
+        (left, right) => compareConnectionTraffic(id, left, right) * direction,
+      )
+    }
+
+    return sortByConnectionKey(connections, id, direction)
+  }, [connections, sorting])
 
   const tableWidth = useMemo(
     () => visibleColumns.reduce((total, column) => total + column.size, 0),

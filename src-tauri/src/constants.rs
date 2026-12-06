@@ -42,12 +42,6 @@ pub mod timing {
     #[cfg(target_os = "windows")]
     pub const SERVICE_WAIT_INTERVAL: Duration = Duration::from_millis(200);
 
-    // 回退 sidecar 后继续等待服务就绪并尝试交接。
-    #[cfg(target_os = "windows")]
-    pub const SERVICE_HANDOFF_WINDOW: Duration = Duration::from_secs(120);
-    #[cfg(target_os = "windows")]
-    pub const SERVICE_HANDOFF_INTERVAL: Duration = Duration::from_secs(2);
-
     // 交接时等待 sidecar 释放 ext-controller 通道。
     #[cfg(target_os = "windows")]
     pub const SERVICE_START_RETRIES: usize = 5;
@@ -70,22 +64,5 @@ pub mod files {
 pub mod tun {
     pub const DEFAULT_STACK: &str = "mips";
 
-    pub const DEFAULT_MTU: u16 = 1500;
-
     pub const DNS_HIJACK: &[&str] = &["any:53"];
-
-    /// Saved dialog fields; `enable` belongs to the verge switch.
-    pub const GUI_KEYS: &[&str] = &[
-        "stack",
-        "device",
-        "auto-route",
-        "route-exclude-address",
-        #[cfg(target_os = "linux")]
-        "auto-redirect",
-        "auto-detect-interface",
-        "dns-hijack",
-        "dns-mode",
-        "strict-route",
-        "mtu",
-    ];
 }

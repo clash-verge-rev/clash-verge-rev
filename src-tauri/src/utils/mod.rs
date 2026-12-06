@@ -11,7 +11,6 @@ pub(crate) mod network;
 pub use crate::core::notify::desktop as notification;
 pub mod port;
 pub mod resolve;
-pub mod retry;
 #[cfg(target_os = "windows")]
 pub mod schtasks;
 pub mod server;
@@ -22,4 +21,3 @@ pub mod tmpl;
 #[cfg(target_os = "macos")]
 pub mod tray_speed;
 pub mod window_manager;
-pub mod yaml_emitter;

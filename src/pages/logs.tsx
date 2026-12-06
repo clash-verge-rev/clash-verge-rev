@@ -52,21 +52,16 @@ const LogPage = () => {
     })
   }, [logData, logState, match, searchState.text])
 
-  const filteredLogs = useMemo(
-    () => (isDescending ? [...filterLogs].reverse() : filterLogs),
-    [filterLogs, isDescending],
-  )
-
   const scrollRef = useRef({ isNearBottom: true })
   const virtuosoRef = useRef<VirtualListHandle>(null)
 
   useEffect(() => {
     if (!isDescending && scrollRef.current.isNearBottom) {
-      virtuosoRef.current?.scrollToIndex(filteredLogs.length - 1, {
+      virtuosoRef.current?.scrollToIndex(filterLogs.length - 1, {
         behavior: 'smooth',
       })
     }
-  }, [isDescending, filteredLogs.length])
+  }, [isDescending, filterLogs.length])
 
   const handleLogLevelChange = (newLevel: LogFilter) => {
     setClashLog((pre) => ({ ...pre!, logFilter: newLevel }))
@@ -176,13 +171,16 @@ const LogPage = () => {
         />
       </Box>
 
-      {filteredLogs.length > 0 ? (
+      {filterLogs.length > 0 ? (
         <VirtualList
           ref={virtuosoRef}
-          count={filteredLogs.length}
+          count={filterLogs.length}
           estimateSize={50}
           renderItem={(i) => (
-            <LogItem value={filteredLogs[i]} searchState={searchState} />
+            <LogItem
+              value={filterLogs[isDescending ? filterLogs.length - 1 - i : i]}
+              searchState={searchState}
+            />
           )}
           onScroll={(event) => {
             const element = event.currentTarget as HTMLDivElement

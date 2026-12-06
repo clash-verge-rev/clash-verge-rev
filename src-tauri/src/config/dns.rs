@@ -2,14 +2,19 @@ use crate::core::notify::NoticeStatus;
 use crate::utils::help;
 use anyhow::Result;
 use clash_verge_draft::DraftTransaction;
+use clash_verge_logging::{Type, logging, logging_error};
+use clash_verge_task::scheduled_task::{self, CoalescingJob};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::{Mapping, Value};
 use sha2::{Digest as _, Sha256};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    LazyLock,
+    atomic::{AtomicBool, Ordering},
+};
 use tristr::alias::String;
 
 use super::{Config, IVerge};
-use crate::core::handle::Handle;
+use crate::{core::handle::Handle, process::AsyncHandler};
 
 static PENDING_DNS_OVERRIDE_NOTICE: AtomicBool = AtomicBool::new(false);
 
@@ -124,7 +129,18 @@ impl IVerge {
     }
 }
 
+static DNS_OVERRIDE_SYNC: LazyLock<CoalescingJob> = LazyLock::new(|| {
+    AsyncHandler::start_driver(scheduled_task::coalescing(
+        || async { logging_error!(Type::Config, Config::sync_dns_override().await) },
+        || logging!(error, Type::Config, "DNS override synchronization panicked"),
+    ))
+});
+
 impl Config {
+    pub(crate) fn request_dns_override_sync() {
+        DNS_OVERRIDE_SYNC.request();
+    }
+
     pub(crate) async fn sync_dns_override() -> Result<()> {
         let _config_write = Self::lock_config_write().await;
         let state = Self::runtime().await.data_arc().dns_override.clone();

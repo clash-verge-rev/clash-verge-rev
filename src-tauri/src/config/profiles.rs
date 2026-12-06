@@ -1,11 +1,11 @@
 use super::{
-    PrfOption, patch_opt_field,
-    prfitem::{PrfItem, PrfSelected, normalize_profile_home_url},
+    PrfItem, PrfOption, PrfSelected, patch_opt_field,
+    prfitem::{RemoteProfileRefresh, build_profile},
 };
 use crate::core::notify::{Refresh, announce};
-use crate::utils::retry::{RetryError, RetryPolicy, retry, retry_with_state};
 use crate::{
     core::{handle, tray::Tray},
+    process::AsyncHandler,
     utils::{
         dirs::{self, PathBufExec as _},
         help,
@@ -14,27 +14,32 @@ use crate::{
 use anyhow::{Context as _, Result, bail};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging};
-use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
+use clash_verge_profile::selected_nodes::{
+    SelectedGroup, reconcile_selected_nodes, selected_nodes_need_confirmation, unsettled_selections,
+};
+pub use clash_verge_profile::{IProfilePreview, IProfiles};
+use clash_verge_subscription::normalize_profile_home_url;
+use clash_verge_task::retry::{RetryError, RetryPolicy, retry, retry_with_state};
+use futures::FutureExt as _;
 use serde_yaml_ng::Mapping;
 use std::num::NonZeroUsize;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
+    panic::AssertUnwindSafe,
     path::{Component, Path},
-    sync::{
-        LazyLock,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::OnceLock,
     time::{Duration, Instant},
 };
 use tauri_plugin_mihomo::models::{Proxies, ProxyType};
-use tokio::{fs, task::JoinHandle};
+use tokio::{
+    fs,
+    sync::{oneshot, watch},
+};
 use tristr::alias::String;
 
 pub(crate) static PROFILE_WRITE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-static ACTIVATE_SELECTED_TASK: LazyLock<Mutex<Option<JoinHandle<()>>>> = LazyLock::new(|| Mutex::new(None));
-static ACTIVATE_SELECTED_GENERATION: AtomicU64 = AtomicU64::new(0);
+static SELECTED_ACTIVATION: OnceLock<watch::Sender<SelectedActivation>> = OnceLock::new();
 
 // The plugin already limits the request/response phase to 5 seconds. This outer timeout also covers
 // lock acquisition, connection-pool waiting, and local-socket connection establishment.
@@ -47,368 +52,190 @@ const SELECTED_NODES_SETTLE_INTERVAL: Duration = Duration::from_secs(1);
 /// Bounds startup waiting; remaining selections continue restoring in the background.
 const SELECTED_NODES_FIRST_PASS_BUDGET: Duration = Duration::from_secs(3);
 
-/// Define the `profiles.yaml` schema
-#[derive(Default, Debug, Clone, Deserialize, Serialize, specta::Type)]
-#[serde(default)]
-pub struct IProfiles {
-    pub current: Option<String>,
-
-    pub items: Option<Vec<PrfItem>>,
-}
-
-pub struct IProfilePreview<'a> {
-    pub uid: &'a String,
-    pub name: &'a String,
-    pub is_current: bool,
-}
-
-pub(crate) struct ProfileDeletePlan {
-    files: Vec<String>,
-}
-
-impl ProfileDeletePlan {
-    pub(crate) async fn cleanup(self) {
-        let Ok(dir) = dirs::app_profiles_dir() else {
-            return;
-        };
-        for file in self.files {
-            let path = dir.join(file.as_str());
-            if let Err(error) = path.remove_if_exists().await {
-                logging!(
-                    warn,
-                    Type::Config,
-                    "Failed to remove deleted profile file {}: {error:#}",
-                    path.display()
-                );
-            }
+pub(crate) async fn cleanup_profile_files(files: Vec<String>) {
+    let Ok(dir) = dirs::app_profiles_dir() else {
+        return;
+    };
+    for file in files {
+        let path = dir.join(file.as_str());
+        if let Err(error) = path.remove_if_exists().await {
+            logging!(
+                warn,
+                Type::Config,
+                "Failed to remove deleted profile file {}: {error:#}",
+                path.display()
+            );
         }
     }
 }
 
-impl IProfiles {
-    fn take_item_file_by_uid(items: &mut Vec<PrfItem>, target_uid: Option<&str>) -> Option<String> {
-        let index = items.iter().position(|item| item.uid.as_deref() == target_uid)?;
-        items.remove(index).file
-    }
+pub(crate) async fn load_profiles() -> IProfiles {
+    let path = match dirs::profiles_path() {
+        Ok(p) => p,
+        Err(err) => {
+            logging!(error, Type::Config, "failed to get profiles path: {err:#}");
+            return IProfiles::default();
+        }
+    };
 
-    pub async fn new() -> Self {
-        let path = match dirs::profiles_path() {
-            Ok(p) => p,
-            Err(err) => {
-                logging!(error, Type::Config, "failed to get profiles path: {err:#}");
-                return Self::default();
-            }
-        };
-
-        match help::read_yaml::<Self>(&path).await {
-            Ok(mut profiles) => {
-                let items = profiles.items.get_or_insert_with(Vec::new);
-                let mut home_changed = false;
-                for item in items.iter_mut() {
-                    if item.uid.is_none() {
-                        item.uid = Some(help::get_uid("d").into());
-                    }
-                    if item.itype.as_deref() == Some("remote") {
-                        item.option
-                            .get_or_insert_with(PrfOption::default)
-                            .allow_auto_update
-                            .get_or_insert(true);
-                    }
-
-                    if item
-                        .home
-                        .as_deref()
-                        .is_some_and(|home| normalize_profile_home_url(home).is_none())
-                    {
-                        item.home = None;
-                        home_changed = true;
-                    }
+    match help::read_yaml::<IProfiles>(&path).await {
+        Ok(mut profiles) => {
+            let items = profiles.items.get_or_insert_with(Vec::new);
+            let mut home_changed = false;
+            for item in items.iter_mut() {
+                if item.uid.is_none() {
+                    item.uid = Some(help::get_uid("d").into());
+                }
+                if item.itype.as_deref() == Some("remote") {
+                    item.option
+                        .get_or_insert_with(PrfOption::default)
+                        .allow_auto_update
+                        .get_or_insert(true);
                 }
 
-                if home_changed && let Err(err) = profiles.save_file().await {
-                    logging!(error, Type::Config, "无法保存已清理的 profiles.yaml: {err:#}");
-                }
-                profiles
-            }
-            Err(err) => {
-                logging!(error, Type::Config, "failed to read profiles.yaml: {err:#}");
-                Self::default()
-            }
-        }
-    }
-
-    pub async fn save_file(&self) -> Result<()> {
-        help::save_yaml(&dirs::profiles_path()?, self, Some("# Profiles Config for Clash Verge")).await
-    }
-
-    /// 只修改current，valid和chain
-    pub fn patch_config(&mut self, patch: &Self) {
-        if self.items.is_none() {
-            self.items = Some(vec![]);
-        }
-
-        if let Some(current) = &patch.current
-            && let Some(items) = self.items.as_ref()
-        {
-            let some_uid = Some(current);
-            if items.iter().any(|e| e.uid.as_ref() == some_uid) {
-                self.current = some_uid.cloned();
-            }
-        }
-    }
-
-    pub fn get_item(&self, uid: impl AsRef<str>) -> Result<&PrfItem> {
-        let uid_str = uid.as_ref();
-
-        if let Some(items) = self.items.as_ref() {
-            for each in items.iter() {
-                if let Some(uid_val) = &each.uid
-                    && uid_val.as_str() == uid_str
+                if item
+                    .home
+                    .as_deref()
+                    .is_some_and(|home| normalize_profile_home_url(home).is_none())
                 {
-                    return Ok(each);
+                    item.home = None;
+                    home_changed = true;
                 }
             }
-        }
 
-        bail!("failed to get the profile item \"uid:{}\"", uid_str);
-    }
-
-    async fn append_item(&mut self, item: &mut PrfItem) -> Result<()> {
-        let uid = &item.uid;
-        if uid.is_none() {
-            bail!("the uid should not be null");
-        }
-
-        if let Some(file_data) = item.file_data.take() {
-            if item.file.is_none() {
-                bail!("the file should not be null");
+            if home_changed && let Err(err) = save_profiles(&profiles).await {
+                logging!(error, Type::Config, "无法保存已清理的 profiles.yaml: {err:#}");
             }
-
-            let file = item
-                .file
-                .clone()
-                .ok_or_else(|| anyhow::anyhow!("file field is required when file_data is provided"))?;
-            let path = dirs::app_profiles_dir()?.join(file.as_str());
-
-            fs::write(&path, file_data.as_bytes())
-                .await
-                .with_context(|| format!("failed to write to file \"{file}\""))?;
+            profiles
         }
-
-        if self.current.is_none() && (item.itype == Some("remote".into()) || item.itype == Some("local".into())) {
-            self.current = uid.to_owned();
+        Err(err) => {
+            logging!(error, Type::Config, "failed to read profiles.yaml: {err:#}");
+            IProfiles::default()
         }
+    }
+}
 
-        if self.items.is_none() {
-            self.items = Some(vec![]);
-        }
+pub(crate) async fn save_profiles(profiles: &IProfiles) -> Result<()> {
+    help::save_yaml(
+        &dirs::profiles_path()?,
+        profiles,
+        Some("# Profiles Config for Clash Verge"),
+    )
+    .await
+}
 
-        if let Some(items) = self.items.as_mut() {
-            items.push(item.to_owned());
-        }
-
-        Ok(())
+async fn append_item(profiles: &mut IProfiles, item: &mut PrfItem) -> Result<()> {
+    if item.uid.is_none() {
+        bail!("the uid should not be null");
     }
 
-    async fn reorder(&mut self, active_id: &str, over_id: &str) -> Result<()> {
+    if let Some(file_data) = item.file_data.take() {
+        if item.file.is_none() {
+            bail!("the file should not be null");
+        }
+
+        let file = item
+            .file
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("file field is required when file_data is provided"))?;
+        let path = dirs::app_profiles_dir()?.join(file.as_str());
+
+        fs::write(&path, file_data.as_bytes())
+            .await
+            .with_context(|| format!("failed to write to file \"{file}\""))?;
+    }
+
+    profiles.append_item(item);
+    Ok(())
+}
+
+async fn patch_item(profiles: &mut IProfiles, uid: &str, item: &PrfItem) -> Result<()> {
+    if let Some(file) = &item.file {
+        validate_profile_file(file)?;
+    }
+
+    let mut items = profiles.items.take().unwrap_or_default();
+
+    for each in items.iter_mut() {
+        if each.uid.as_deref() == Some(uid) {
+            patch_opt_field!(each, item, itype);
+            patch_opt_field!(each, item, name);
+            patch_opt_field!(each, item, desc);
+            patch_opt_field!(each, item, file);
+            patch_opt_field!(each, item, url);
+            patch_opt_field!(each, item, selected);
+            patch_opt_field!(each, item, extra);
+            patch_opt_field!(each, item, updated);
+            patch_opt_field!(each, item, option);
+
+            profiles.items = Some(items);
+            return save_profiles(profiles).await;
+        }
+    }
+
+    profiles.items = Some(items);
+    bail!("failed to find the profile item \"uid:{uid}\"")
+}
+
+fn validate_profile_file(file: &str) -> Result<()> {
+    let mut components = Path::new(file).components();
+    if file.is_empty()
+        || file.contains('/')
+        || file.contains('\\')
+        || !matches!(
+            (components.next(), components.next()),
+            (Some(Component::Normal(_)), None)
+        )
+    {
+        bail!("profile file must be a single filename");
+    }
+
+    Ok(())
+}
+
+/// Raise intervals below `min_minutes`. `None`/`0` mean "never auto-update", left alone.
+/// Returns how many changed so the caller can skip a pointless write.
+pub(crate) fn raise_short_update_intervals(profiles: &mut IProfiles, min_minutes: u64) -> usize {
+    let mut raised = 0;
+
+    for item in profiles.items.iter_mut().flatten() {
+        let Some(option) = item.option.as_mut() else {
+            continue;
+        };
+        if option
+            .update_interval
+            .is_some_and(|interval| (1..min_minutes).contains(&interval))
         {
-            let Some(items) = self.items.as_mut() else {
-                return Ok(());
-            };
-            let old_index = items.iter().rposition(|item| item.uid.as_deref() == Some(active_id));
-            let new_index = items.iter().rposition(|item| item.uid.as_deref() == Some(over_id));
-            let (Some(old_idx), Some(new_idx)) = (old_index, new_index) else {
-                return Ok(());
-            };
-            let item = items.remove(old_idx);
-            items.insert(new_idx, item);
+            option.update_interval = Some(min_minutes);
+            raised += 1;
         }
-        self.save_file().await
     }
 
-    async fn patch_item(&mut self, uid: &str, item: &PrfItem) -> Result<()> {
-        if let Some(file) = &item.file {
-            Self::validate_profile_file(file)?;
-        }
+    raised
+}
 
-        let mut items = self.items.take().unwrap_or_default();
-
-        for each in items.iter_mut() {
-            if each.uid.as_deref() == Some(uid) {
-                patch_opt_field!(each, item, itype);
-                patch_opt_field!(each, item, name);
-                patch_opt_field!(each, item, desc);
-                patch_opt_field!(each, item, file);
-                patch_opt_field!(each, item, url);
-                patch_opt_field!(each, item, selected);
-                patch_opt_field!(each, item, extra);
-                patch_opt_field!(each, item, updated);
-                patch_opt_field!(each, item, option);
-
-                self.items = Some(items);
-                return self.save_file().await;
+pub(crate) async fn current_mapping(profiles: &IProfiles) -> Result<Mapping> {
+    match (profiles.current.as_ref(), profiles.items.as_ref()) {
+        (Some(current), Some(items)) => {
+            if let Some(item) = items.iter().find(|e| e.uid.as_ref() == Some(current)) {
+                let file_path = match item.file.as_ref() {
+                    Some(file) => dirs::app_profiles_dir()?.join(file.as_str()),
+                    None => bail!("failed to get the file field"),
+                };
+                return help::read_mapping(&file_path).await;
             }
+            bail!("failed to find the current profile \"uid:{current}\"");
         }
-
-        self.items = Some(items);
-        bail!("failed to find the profile item \"uid:{uid}\"")
-    }
-
-    fn validate_profile_file(file: &str) -> Result<()> {
-        let mut components = Path::new(file).components();
-        if file.is_empty()
-            || file.contains('/')
-            || file.contains('\\')
-            || !matches!(
-                (components.next(), components.next()),
-                (Some(Component::Normal(_)), None)
-            )
-        {
-            bail!("profile file must be a single filename");
-        }
-
-        Ok(())
-    }
-
-    /// Updates fields returned by a remote profile refresh.
-    async fn update_item(&mut self, uid: &str, item: &mut PrfItem) -> Result<()> {
-        if self.items.is_none() {
-            self.items = Some(vec![]);
-        }
-
-        let _ = self.get_item(uid)?;
-
-        if let Some(items) = self.items.as_mut() {
-            for each in items.iter_mut() {
-                if each.uid.as_deref() == Some(uid) {
-                    each.extra = item.extra;
-                    each.updated = item.updated;
-                    each.home = item.home.to_owned();
-                    each.option = PrfOption::merge(each.option.as_ref(), item.option.as_ref());
-                    if let Some(file_data) = item.file_data.take() {
-                        let file = each.file.take();
-                        let file =
-                            file.unwrap_or_else(|| item.file.take().unwrap_or_else(|| format!("{}.yaml", uid).into()));
-
-                        each.file = Some(file.clone());
-
-                        let path = dirs::app_profiles_dir()?.join(file.as_str());
-
-                        fs::write(&path, file_data.as_bytes())
-                            .await
-                            .with_context(|| format!("failed to write to file \"{file}\""))?;
-                    }
-
-                    break;
-                }
-            }
-        }
-
-        self.save_file().await
-    }
-
-    /// Raise intervals below `min_minutes`. `None`/`0` mean "never auto-update", left alone.
-    /// Returns how many changed so the caller can skip a pointless write.
-    pub fn raise_short_update_intervals(&mut self, min_minutes: u64) -> usize {
-        let mut raised = 0;
-
-        for item in self.items.iter_mut().flatten() {
-            let Some(option) = item.option.as_mut() else {
-                continue;
-            };
-            if option
-                .update_interval
-                .is_some_and(|interval| (1..min_minutes).contains(&interval))
-            {
-                option.update_interval = Some(min_minutes);
-                raised += 1;
-            }
-        }
-
-        raised
-    }
-
-    pub(crate) fn plan_delete_item(&mut self, uid: &str) -> Result<(bool, ProfileDeletePlan)> {
-        let deleting_current = self.current.as_deref().is_none_or(|current| current == uid);
-        let delete_uids = self.get_item(uid)?.option.as_ref().map_or_else(Vec::new, |op| {
-            [
-                op.merge.clone(),
-                op.script.clone(),
-                op.rules.clone(),
-                op.proxies.clone(),
-                op.groups.clone(),
-            ]
-            .into_iter()
-            .collect::<Vec<_>>()
-        });
-        let mut items = self.items.take().unwrap_or_default();
-        let mut files = Vec::new();
-
-        if let Some(file) = Self::take_item_file_by_uid(&mut items, Some(uid)) {
-            files.push(file);
-        }
-
-        for delete_uid in delete_uids {
-            if let Some(file) = Self::take_item_file_by_uid(&mut items, delete_uid.as_deref()) {
-                files.push(file);
-            }
-        }
-
-        if deleting_current {
-            self.current = None;
-            for item in items.iter() {
-                if item.itype == Some("remote".into()) || item.itype == Some("local".into()) {
-                    self.current = item.uid.clone();
-                    break;
-                }
-            }
-        }
-
-        self.items = Some(items);
-        Ok((deleting_current, ProfileDeletePlan { files }))
-    }
-
-    /// 获取current指向的订阅内容
-    pub async fn current_mapping(&self) -> Result<Mapping> {
-        match (self.current.as_ref(), self.items.as_ref()) {
-            (Some(current), Some(items)) => {
-                if let Some(item) = items.iter().find(|e| e.uid.as_ref() == Some(current)) {
-                    let file_path = match item.file.as_ref() {
-                        Some(file) => dirs::app_profiles_dir()?.join(file.as_str()),
-                        None => bail!("failed to get the file field"),
-                    };
-                    return help::read_mapping(&file_path).await;
-                }
-                bail!("failed to find the current profile \"uid:{current}\"");
-            }
-            _ => Ok(Mapping::new()),
-        }
-    }
-
-    pub fn profiles_preview(&self) -> Option<Vec<IProfilePreview<'_>>> {
-        self.items.as_ref().map(|items| {
-            items
-                .iter()
-                .filter_map(|e| {
-                    if let (Some(uid), Some(name)) = (e.uid.as_ref(), e.name.as_ref()) {
-                        let is_current = self.current.as_ref() == Some(uid);
-                        let preview = IProfilePreview { uid, name, is_current };
-                        Some(preview)
-                    } else {
-                        None
-                    }
-                })
-                .collect()
-        })
+        _ => Ok(Mapping::new()),
     }
 }
 
 // These helpers serialize asynchronous operations against committed profile data.
 use crate::config::Config;
 
-pub(crate) async fn profiles_append_item_with_filedata_safe(item: &PrfItem, file_data: Option<String>) -> Result<()> {
-    let item = &mut PrfItem::from(item, file_data).await?;
-    profiles_append_item_safe(item).await
+pub(crate) async fn create_profile(item: &PrfItem, file_data: Option<String>) -> Result<()> {
+    let item = &mut build_profile(item, file_data).await?;
+    append_profile(item).await
 }
 
 /// Applies `edit` to the committed profiles; commits only when the edit succeeds.
@@ -426,164 +253,89 @@ where
         .await
 }
 
-pub(crate) async fn profiles_append_item_safe(item: &mut PrfItem) -> Result<()> {
+pub(crate) async fn append_profile(item: &mut PrfItem) -> Result<()> {
     let profiles = Config::profiles().await;
-    profiles_append_item_to_safe(&profiles, item).await
+    append_to_profile_index(&profiles, item).await
 }
 
-pub(super) async fn profiles_append_item_to_safe(profiles: &Draft<IProfiles>, item: &mut PrfItem) -> Result<()> {
+pub(super) async fn append_to_profile_index(profiles: &Draft<IProfiles>, item: &mut PrfItem) -> Result<()> {
     profiles
         .with_data_modify(|mut profiles| async move {
-            profiles.append_item(item).await?;
+            append_item(&mut profiles, item).await?;
             Ok((profiles, ()))
         })
         .await
 }
 
-pub(crate) async fn profiles_patch_item_safe(index: &str, item: &PrfItem) -> Result<()> {
-    with_profiles_edit(|mut profiles| async move { profiles.patch_item(index, item).await.map(|_| profiles) }).await
-}
-
-pub(crate) async fn profiles_reorder_safe(active_id: &str, over_id: &str) -> Result<()> {
-    with_profiles_edit(|mut profiles| async move { profiles.reorder(active_id, over_id).await.map(|_| profiles) }).await
-}
-
-pub(crate) async fn profiles_save_file_safe() -> Result<()> {
-    with_profiles_edit(|profiles| async move { profiles.save_file().await.map(|_| profiles) }).await
-}
-
-pub(crate) async fn profiles_update_item_safe(index: &str, item: &mut PrfItem) -> Result<()> {
-    with_profiles_edit(|mut profiles| async move { profiles.update_item(index, item).await.map(|_| profiles) }).await
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct SelectedNodesPlan {
-    selected: Vec<PrfSelected>,
-    activations: Vec<(String, String)>,
-    repaired_count: usize,
-}
-
-fn node_is_available(available_nodes: &[std::string::String], node: &str) -> bool {
-    available_nodes.iter().any(|available| available == node)
-}
-
-fn selected_nodes_need_confirmation(selected: &[PrfSelected], proxies: &Proxies) -> bool {
-    selected.iter().any(|selected_item| {
-        let (Some(group_name), Some(node)) = (&selected_item.name, &selected_item.now) else {
-            return false;
-        };
-        let Some(group) = proxies.proxies.get(group_name.as_str()) else {
-            return true;
-        };
-        let Some(available_nodes) = group.all.as_deref().filter(|nodes| !nodes.is_empty()) else {
-            return true;
-        };
-        !node_is_available(available_nodes, node)
+pub(crate) async fn patch_profile_item(index: &str, item: &PrfItem) -> Result<()> {
+    with_profiles_edit(|mut profiles| async move {
+        patch_item(&mut profiles, index, item).await?;
+        Ok(profiles)
     })
+    .await
 }
 
-fn reconcile_selected_nodes(
-    selected: &[PrfSelected],
-    previous: Option<&Proxies>,
-    proxies: &Proxies,
-) -> SelectedNodesPlan {
-    let mut plan = SelectedNodesPlan {
-        selected: Vec::with_capacity(selected.len()),
-        activations: Vec::new(),
-        repaired_count: 0,
-    };
-    let mut seen_groups = HashSet::new();
-    let mut unique_selected = selected
-        .iter()
-        .rev()
-        .filter(|item| item.name.as_ref().is_some_and(|name| seen_groups.insert(name.clone())))
-        .collect::<Vec<_>>();
-    unique_selected.reverse();
-    plan.repaired_count += selected.len() - unique_selected.len();
+pub(crate) async fn reorder_profiles(active_id: &str, over_id: &str) -> Result<()> {
+    with_profiles_edit(|mut profiles| async move {
+        if profiles.reorder(active_id, over_id) {
+            save_profiles(&profiles).await?;
+        }
+        Ok(profiles)
+    })
+    .await
+}
 
-    for selected_item in unique_selected {
-        let (Some(group_name), Some(node)) = (&selected_item.name, &selected_item.now) else {
-            plan.repaired_count += 1;
-            continue;
-        };
-        let Some(group) = proxies.proxies.get(group_name.as_str()) else {
-            if previous.is_some_and(|snapshot| !snapshot.proxies.contains_key(group_name.as_str())) {
-                plan.repaired_count += 1;
-            } else {
-                plan.selected.push(selected_item.clone());
-            }
-            continue;
-        };
-        let Some(available_nodes) = group.all.as_deref().filter(|nodes| !nodes.is_empty()) else {
-            // Provider-backed groups can be temporarily incomplete immediately after a reload.
-            plan.selected.push(selected_item.clone());
-            continue;
-        };
-        let is_selectable_group = matches!(
-            &group.proxy_type,
-            ProxyType::Selector | ProxyType::URLTest | ProxyType::Fallback | ProxyType::LoadBalance
+pub(crate) async fn save_committed_profiles() -> Result<()> {
+    with_profiles_edit(|profiles| async move { save_profiles(&profiles).await.map(|_| profiles) }).await
+}
+
+pub(crate) async fn save_remote_refresh(uid: &str, url: &str, refresh: RemoteProfileRefresh) -> Result<()> {
+    with_profiles_edit(|mut profiles| async move {
+        let profile = profiles.get_item_mut(uid)?;
+        anyhow::ensure!(
+            profile.itype.as_deref() == Some("remote") && profile.url.as_deref() == Some(url),
+            "profile source changed during refresh"
         );
-        if !is_selectable_group {
-            let preferred_node = group
-                .now
-                .as_deref()
-                .filter(|current| node_is_available(available_nodes, current))
-                .or_else(|| node_is_available(available_nodes, node).then_some(node.as_str()));
-            if let Some(preferred_node) = preferred_node {
-                if preferred_node != node.as_str() {
-                    plan.repaired_count += 1;
-                }
-                plan.selected.push(PrfSelected {
-                    name: Some(group_name.clone()),
-                    now: Some(preferred_node.into()),
-                });
-            } else {
-                plan.repaired_count += 1;
-            }
-            continue;
-        }
+        profile.extra = refresh.extra;
+        profile.updated = Some(refresh.updated);
+        profile.home = refresh.home;
+        profile.option = PrfOption::merge(profile.option.as_ref(), Some(&refresh.option));
+        let file = profile
+            .file
+            .get_or_insert_with(|| format!("{}.yaml", help::get_uid("R")).into());
+        let path = dirs::app_profiles_dir()?.join(file.as_str());
+        fs::write(&path, refresh.body.as_bytes())
+            .await
+            .with_context(|| format!("failed to write to file \"{file}\""))?;
+        save_profiles(&profiles).await?;
+        Ok(profiles)
+    })
+    .await
+}
 
-        if node_is_available(available_nodes, node) {
-            plan.selected.push(selected_item.clone());
-            if group.now.as_deref() != Some(node.as_str()) {
-                plan.activations.push((group_name.clone(), node.clone()));
-            }
-            continue;
-        }
-
-        let missing_was_confirmed = previous
-            .and_then(|snapshot| snapshot.proxies.get(group_name.as_str()))
-            .and_then(|group| group.all.as_deref())
-            .filter(|nodes| !nodes.is_empty())
-            .is_some_and(|nodes| !node_is_available(nodes, node));
-        if !missing_was_confirmed {
-            plan.selected.push(selected_item.clone());
-            continue;
-        }
-
-        plan.repaired_count += 1;
-        if let Some(current_node) = group
-            .now
-            .as_deref()
-            .filter(|current| node_is_available(available_nodes, current))
-        {
-            plan.selected.push(PrfSelected {
-                name: Some(group_name.clone()),
-                now: Some(current_node.into()),
-            });
-        }
-    }
-
-    plan
+fn selected_group<'a>(snapshot: &'a Proxies, name: &str) -> Option<SelectedGroup<'a>> {
+    let group = snapshot.proxies.get(name)?;
+    Some(SelectedGroup {
+        members: group.all.as_deref(),
+        current: group.now.as_deref(),
+        selectable: matches!(
+            group.proxy_type,
+            ProxyType::Selector | ProxyType::URLTest | ProxyType::Fallback | ProxyType::LoadBalance
+        ),
+    })
 }
 
 /// Cancels restoration so it cannot overwrite a newer selection or profile snapshot.
 pub(crate) fn supersede_selected_activation() {
-    ACTIVATE_SELECTED_GENERATION.fetch_add(1, Ordering::AcqRel);
+    if let Some(inbox) = SELECTED_ACTIVATION.get() {
+        inbox.send_modify(|state| state.replace(None));
+    }
 }
 
 fn is_activation_current(generation: u64) -> bool {
-    ACTIVATE_SELECTED_GENERATION.load(Ordering::Acquire) == generation
+    SELECTED_ACTIVATION
+        .get()
+        .is_some_and(|inbox| inbox.borrow().generation == generation)
 }
 
 async fn fetch_proxies_with_timeout() -> Result<Proxies> {
@@ -641,6 +393,10 @@ fn global_exit_target(proxies: &Proxies) -> Option<&str> {
 
 /// Moves GLOBAL off a built-in unless the profile records any GLOBAL choice.
 pub(crate) async fn leave_default_global_exit() -> Result<()> {
+    leave_default_global_exit_if(|| true).await
+}
+
+async fn leave_default_global_exit_if(is_current: impl FnOnce() -> bool) -> Result<()> {
     let profiles = Config::profiles().await.data_arc();
     let has_record = profiles
         .current
@@ -652,7 +408,7 @@ pub(crate) async fn leave_default_global_exit() -> Result<()> {
         return Ok(());
     }
     let snapshot = fetch_proxies_with_timeout().await?;
-    let Some(target) = global_exit_target(&snapshot) else {
+    let Some(target) = global_exit_target(&snapshot).filter(|_| is_current()) else {
         return Ok(());
     };
     select_node_with_timeout(&String::from("GLOBAL"), &String::from(target)).await?;
@@ -774,7 +530,7 @@ pub(crate) async fn record_selected_node(group_name: &str, node: &str) -> Result
                 now: Some(node.into()),
             }),
         }
-        profiles.save_file().await?;
+        save_profiles(&profiles).await?;
         Ok((profiles, true))
     })
     .await
@@ -803,7 +559,7 @@ pub(crate) async fn forget_selected_node(group_name: &str) -> Result<()> {
         if !selected.is_empty() {
             item.selected = Some(selected);
         }
-        profiles.save_file().await?;
+        save_profiles(&profiles).await?;
         Ok((profiles, true))
     })
     .await
@@ -834,26 +590,10 @@ async fn persist_reconciled_selected(
         }
 
         profile.selected = (!selected.is_empty()).then_some(selected);
-        profiles.save_file().await?;
+        save_profiles(&profiles).await?;
         Ok((profiles, true))
     })
     .await
-}
-
-/// Returns recorded selections whose groups have not reached the requested node.
-fn unsettled_selections(selected: &[PrfSelected], proxies: &Proxies) -> Vec<String> {
-    selected
-        .iter()
-        .filter_map(|item| {
-            let (Some(group_name), Some(node)) = (&item.name, &item.now) else {
-                return None;
-            };
-            match proxies.proxies.get(group_name.as_str()) {
-                Some(group) if group.now.as_deref() == Some(node.as_str()) => None,
-                _ => Some(group_name.clone()),
-            }
-        })
-        .collect()
 }
 
 /// Retries selections while provider-backed groups finish loading.
@@ -882,7 +622,7 @@ async fn settle_pending_selections(selected: &[PrfSelected], completed: &mut Has
                 if !is_activation_current(*generation) {
                     return Ok(());
                 }
-                let pending = unsettled_selections(selected, &snapshot);
+                let pending = unsettled_selections(selected, &snapshot, selected_group);
                 if pending.is_empty() {
                     return Ok(());
                 }
@@ -896,7 +636,7 @@ async fn settle_pending_selections(selected: &[PrfSelected], completed: &mut Has
                     );
                     return Ok(());
                 }
-                let plan = reconcile_selected_nodes(selected, None, &snapshot);
+                let plan = reconcile_selected_nodes(selected, None, &snapshot, selected_group);
                 if apply_activations(&plan.activations, completed, *generation)
                     .await
                     .is_none()
@@ -913,31 +653,19 @@ async fn settle_pending_selections(selected: &[PrfSelected], completed: &mut Has
     .await;
 }
 
-/// Releases the first-pass waiter even when restoration exits early.
-struct FirstPassSignal(Option<tokio::sync::oneshot::Sender<()>>);
-
-impl FirstPassSignal {
-    fn notify(&mut self) {
-        if let Some(sender) = self.0.take() {
-            let _ = sender.send(());
-        }
-    }
-}
-
 async fn activate_selected_nodes_worker(
     profile_uid: String,
     selected: Vec<PrfSelected>,
     generation: u64,
-    repair: SelectionRepair,
-    mut first_pass_done: FirstPassSignal,
+    request: ActivationRequest,
 ) -> Result<()> {
     let first_snapshot = fetch_proxies_with_timeout().await?;
     if !is_activation_current(generation) {
         return Ok(());
     }
 
-    let needs_confirmation = selected_nodes_need_confirmation(&selected, &first_snapshot);
-    let immediate_plan = reconcile_selected_nodes(&selected, None, &first_snapshot);
+    let needs_confirmation = selected_nodes_need_confirmation(&selected, &first_snapshot, selected_group);
+    let immediate_plan = reconcile_selected_nodes(&selected, None, &first_snapshot, selected_group);
     logging!(
         debug,
         Type::Config,
@@ -965,7 +693,8 @@ async fn activate_selected_nodes_worker(
         if !is_activation_current(generation) {
             return Ok(());
         }
-        let confirmed_plan = reconcile_selected_nodes(&selected, Some(&first_snapshot), &second_snapshot);
+        let confirmed_plan =
+            reconcile_selected_nodes(&selected, Some(&first_snapshot), &second_snapshot, selected_group);
         logging!(
             debug,
             Type::Config,
@@ -987,9 +716,9 @@ async fn activate_selected_nodes_worker(
         return Ok(());
     }
 
-    if repair == SelectionRepair::KeepRecords {
+    if let ActivationRequest::Restore(first_pass) = request {
         // Remaining selections depend on provider loading and continue in the background.
-        first_pass_done.notify();
+        let _ = first_pass.send(());
         settle_pending_selections(&selected, &mut completed_activations, generation).await;
         return Ok(());
     }
@@ -1007,25 +736,35 @@ async fn activate_selected_nodes_worker(
     Ok(())
 }
 
-/// Whether an activation may also prune the records it cannot match.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum SelectionRepair {
+enum ActivationRequest {
     /// Prune records after a fully loaded profile switch.
     Prune,
-    /// Preserve records during startup while provider-backed groups may still be absent.
-    KeepRecords,
+    /// Preserve records at startup and release the first-pass waiter on early exit.
+    Restore(oneshot::Sender<()>),
+}
+
+#[derive(Default)]
+struct SelectedActivation {
+    generation: u64,
+    pending: Option<ActivationRequest>,
+}
+
+impl SelectedActivation {
+    fn replace(&mut self, request: Option<ActivationRequest>) {
+        self.generation = self.generation.wrapping_add(1);
+        self.pending = request;
+    }
 }
 
 pub(crate) fn activate_selected_nodes() {
-    // The first-pass signal is for callers that wait; a profile switch does not, and dropping
-    // the receiver simply makes the send a no-op.
-    drop(activate_selected_nodes_with(SelectionRepair::Prune));
+    submit_selected_activation(ActivationRequest::Prune);
 }
 
 /// Restores available selections before the system proxy points at the core, then retries the rest.
 pub(crate) async fn restore_selected_nodes() {
-    let first_pass = activate_selected_nodes_with(SelectionRepair::KeepRecords);
-    if tokio::time::timeout(SELECTED_NODES_FIRST_PASS_BUDGET, first_pass)
+    let (first_pass, done) = oneshot::channel();
+    submit_selected_activation(ActivationRequest::Restore(first_pass));
+    if tokio::time::timeout(SELECTED_NODES_FIRST_PASS_BUDGET, done)
         .await
         .is_err()
     {
@@ -1037,82 +776,88 @@ pub(crate) async fn restore_selected_nodes() {
     }
 }
 
-fn activate_selected_nodes_with(repair: SelectionRepair) -> tokio::sync::oneshot::Receiver<()> {
+fn submit_selected_activation(request: ActivationRequest) {
     logging!(debug, Type::Config, "starting activating selected nodes");
-    let mut active_task = ACTIVATE_SELECTED_TASK.lock();
-    let generation = ACTIVATE_SELECTED_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
-    let previous_task = active_task.take();
-    let (first_pass_sender, first_pass_done) = tokio::sync::oneshot::channel();
-
-    let handle = tokio::spawn(async move {
-        // Dropping this releases the startup waiter on every early exit.
-        let first_pass = FirstPassSignal(Some(first_pass_sender));
-        if let Some(previous_task) = previous_task {
-            let _ = previous_task.await;
-        }
-        if !is_activation_current(generation) {
-            return;
-        }
-
-        let result = async {
-            // A draft may be a profile switch that has not passed validation yet.
-            let profiles = Config::profiles().await.data_arc();
-            let current = profiles.current.clone().context("no current profile running")?;
-            let selected = profiles
-                .get_item(&current)
-                .context("failed to get current profile")?
-                .selected
-                .clone()
-                .unwrap_or_default();
-
-            if Config::clash().await.latest_arc().get_mode().as_deref() == Some("global")
-                && let Err(err) = leave_default_global_exit().await
-            {
-                logging!(warn, Type::Config, "failed to move GLOBAL off its default: {err:#}");
-            }
-
-            if selected.is_empty() {
-                if is_activation_current(generation) {
-                    announce(Refresh::Clash);
-                }
-                return Ok(());
-            }
-            activate_selected_nodes_worker(current, selected, generation, repair, first_pass).await
-        }
-        .await;
-
-        if is_activation_current(generation) {
-            if let Err(err) = result {
-                logging!(error, Type::Config, "failed to activate selected nodes: {err:#}");
-                // The profile itself is already active even if node restoration failed.
-                announce(Refresh::Clash);
-            }
-            update_tray_after_activation(generation).await;
-            logging!(debug, Type::Config, "activating selected nodes done!");
-        }
+    let inbox = SELECTED_ACTIVATION.get_or_init(|| {
+        let (inbox, changes) = watch::channel(SelectedActivation::default());
+        let worker_inbox = inbox.clone();
+        AsyncHandler::spawn(move || run_selected_activation(worker_inbox, changes));
+        inbox
     });
-    *active_task = Some(handle);
-    drop(active_task);
-    first_pass_done
+    inbox.send_modify(|state| state.replace(Some(request)));
+}
+
+async fn run_selected_activation(
+    inbox: watch::Sender<SelectedActivation>,
+    mut changes: watch::Receiver<SelectedActivation>,
+) {
+    while changes.changed().await.is_ok() {
+        let mut activation = None;
+        inbox.send_if_modified(|state| {
+            activation = state.pending.take().map(|request| (state.generation, request));
+            // Taking the request leaves the active generation unchanged.
+            false
+        });
+        if let Some((generation, request)) = activation
+            && AssertUnwindSafe(activate_selected_request(generation, request))
+                .catch_unwind()
+                .await
+                .is_err()
+        {
+            logging!(error, Type::Config, "selected nodes activation panicked");
+        }
+    }
+}
+
+async fn activate_selected_request(generation: u64, request: ActivationRequest) {
+    if !is_activation_current(generation) {
+        return;
+    }
+
+    let result = async {
+        // A draft may be a profile switch that has not passed validation yet.
+        let profiles = Config::profiles().await.data_arc();
+        let current = profiles.current.clone().context("no current profile running")?;
+        let selected = profiles
+            .get_item(&current)
+            .context("failed to get current profile")?
+            .selected
+            .clone()
+            .unwrap_or_default();
+
+        if Config::clash().await.latest_arc().get_mode().as_deref() == Some("global")
+            && is_activation_current(generation)
+            && let Err(err) = leave_default_global_exit_if(|| is_activation_current(generation)).await
+        {
+            logging!(warn, Type::Config, "failed to move GLOBAL off its default: {err:#}");
+        }
+
+        if !is_activation_current(generation) {
+            return Ok(());
+        }
+        if selected.is_empty() {
+            announce(Refresh::Clash);
+            return Ok(());
+        }
+        activate_selected_nodes_worker(current, selected, generation, request).await
+    }
+    .await;
+
+    if is_activation_current(generation) {
+        if let Err(err) = result {
+            logging!(error, Type::Config, "failed to activate selected nodes: {err:#}");
+            // The profile itself is already active even if node restoration failed.
+            announce(Refresh::Clash);
+        }
+        update_tray_after_activation(generation).await;
+        logging!(debug, Type::Config, "activating selected nodes done!");
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use tauri_plugin_mihomo::models::Proxy;
-
-    fn deletion_item(uid: &str, kind: &str, file: &str, merge: Option<&str>) -> PrfItem {
-        PrfItem {
-            uid: Some(uid.into()),
-            itype: Some(kind.into()),
-            file: Some(file.into()),
-            option: merge.map(|uid| PrfOption {
-                merge: Some(uid.into()),
-                ..PrfOption::default()
-            }),
-            ..PrfItem::default()
-        }
-    }
 
     fn interval_item(uid: &str, update_interval: Option<u64>) -> PrfItem {
         PrfItem {
@@ -1124,43 +869,6 @@ mod tests {
             }),
             ..PrfItem::default()
         }
-    }
-
-    #[tokio::test]
-    async fn missing_reorder_ids_preserve_ordered_items() -> Result<()> {
-        let mut profiles = IProfiles {
-            current: Some("a".into()),
-            items: Some(vec![
-                PrfItem {
-                    uid: Some("a".into()),
-                    ..PrfItem::default()
-                },
-                PrfItem {
-                    uid: Some("b".into()),
-                    ..PrfItem::default()
-                },
-                PrfItem {
-                    uid: Some("c".into()),
-                    ..PrfItem::default()
-                },
-            ]),
-        };
-        let expected = Some(vec![Some("a"), Some("b"), Some("c")]);
-
-        profiles.reorder("missing", "b").await?;
-        let ordered_uids = profiles
-            .items
-            .as_ref()
-            .map(|items| items.iter().map(|item| item.uid.as_deref()).collect::<Vec<_>>());
-        assert_eq!(ordered_uids, expected);
-
-        profiles.reorder("a", "missing").await?;
-        let ordered_uids = profiles
-            .items
-            .as_ref()
-            .map(|items| items.iter().map(|item| item.uid.as_deref()).collect::<Vec<_>>());
-        assert_eq!(ordered_uids, expected);
-        Ok(())
     }
 
     #[test]
@@ -1183,7 +891,7 @@ mod tests {
             ]),
         };
 
-        assert_eq!(profiles.raise_short_update_intervals(1440), 2);
+        assert_eq!(raise_short_update_intervals(&mut profiles, 1440), 2);
 
         let intervals: Vec<Option<u64>> = profiles
             .items
@@ -1197,30 +905,10 @@ mod tests {
         );
 
         assert_eq!(
-            profiles.raise_short_update_intervals(1440),
+            raise_short_update_intervals(&mut profiles, 1440),
             0,
             "a second pass must be a no-op, so re-running the migration cannot churn the file"
         );
-    }
-
-    #[test]
-    fn delete_plan_defers_files_and_selects_replacement() -> Result<()> {
-        let mut profiles = IProfiles {
-            current: Some("a".into()),
-            items: Some(vec![
-                deletion_item("a", "remote", "a.yaml", Some("owned")),
-                deletion_item("owned", "merge", "owned.yaml", None),
-                deletion_item("b", "local", "b.yaml", None),
-            ]),
-        };
-
-        let (should_update, plan) = profiles.plan_delete_item("a")?;
-
-        assert!(should_update);
-        assert_eq!(profiles.current.as_deref(), Some("b"));
-        assert_eq!(plan.files, vec![String::from("a.yaml"), String::from("owned.yaml")]);
-        assert!(profiles.get_item("owned").is_err());
-        Ok(())
     }
 
     fn selected(group: &str, node: &str) -> PrfSelected {
@@ -1276,13 +964,13 @@ mod tests {
         let unloaded = proxies(vec![("provider-group", &[], None)]);
 
         assert!(
-            reconcile_selected_nodes(&saved, Some(&unloaded), &unloaded)
+            reconcile_selected_nodes(&saved, Some(&unloaded), &unloaded, selected_group)
                 .activations
                 .is_empty(),
             "nothing can be activated while the group is empty"
         );
         assert_eq!(
-            unsettled_selections(&saved, &unloaded),
+            unsettled_selections(&saved, &unloaded, selected_group),
             vec![String::from("provider-group")],
             "so the restore must keep looking rather than call it done"
         );
@@ -1294,7 +982,7 @@ mod tests {
         let loaded = proxies(vec![("Proxy", &["Node A", "Node B"], Some("Node A"))]);
 
         assert!(
-            unsettled_selections(&saved, &loaded).is_empty(),
+            unsettled_selections(&saved, &loaded, selected_group).is_empty(),
             "a group already on its node needs nothing, even though it produces no activation"
         );
     }
@@ -1306,7 +994,10 @@ mod tests {
         let saved = vec![selected("Proxy", "Node A")];
         let wrong = proxies(vec![("Proxy", &["Node A", "Node B"], Some("Node B"))]);
 
-        assert_eq!(unsettled_selections(&saved, &wrong), vec![String::from("Proxy")]);
+        assert_eq!(
+            unsettled_selections(&saved, &wrong, selected_group),
+            vec![String::from("Proxy")]
+        );
     }
 
     #[test]
@@ -1324,19 +1015,19 @@ mod tests {
             },
         ];
 
-        assert!(unsettled_selections(&malformed, &proxies(vec![])).is_empty());
+        assert!(unsettled_selections(&malformed, &proxies(vec![]), selected_group).is_empty());
     }
 
     #[test]
     fn a_group_missing_from_both_snapshots_is_dropped_from_the_records() {
         // This is the pruning a profile switch wants and a core start must not do: the record is
         // gone from the plan, and `persist_reconciled_selected` writes the plan back. Pinned here
-        // because it is why `SelectionRepair` exists — the predicate is right, the question is
+        // because it is why `ActivationRequest` distinguishes these cases — the predicate is right, the question is
         // only who is entitled to act on it.
         let saved = vec![selected("provider-group", "saved")];
         let empty = proxies(vec![]);
 
-        let plan = reconcile_selected_nodes(&saved, Some(&empty), &empty);
+        let plan = reconcile_selected_nodes(&saved, Some(&empty), &empty, selected_group);
 
         assert!(
             plan.selected.is_empty(),
@@ -1353,26 +1044,23 @@ mod tests {
         let had_it = proxies(vec![("provider-group", &["saved"], Some("saved"))]);
         let lost_it = proxies(vec![]);
 
-        let plan = reconcile_selected_nodes(&saved, Some(&had_it), &lost_it);
+        let plan = reconcile_selected_nodes(&saved, Some(&had_it), &lost_it, selected_group);
 
         assert_eq!(plan.selected, saved);
         assert_eq!(plan.repaired_count, 0);
     }
 
     #[test]
-    fn superseding_an_activation_makes_the_one_in_flight_stand_down() {
-        // What a selection made during a start relies on: the restore that is still polling the
-        // core has to notice it has been overtaken, or it will push the older node back.
-        let generation = ACTIVATE_SELECTED_GENERATION.load(Ordering::Acquire) + 1;
-        ACTIVATE_SELECTED_GENERATION.store(generation, Ordering::Release);
-        assert!(is_activation_current(generation));
+    fn replacement_releases_a_pending_first_pass_and_invalidates_its_generation() {
+        let mut activation = SelectedActivation::default();
+        let (first_pass, mut done) = oneshot::channel();
+        activation.replace(Some(ActivationRequest::Restore(first_pass)));
+        let generation = activation.generation;
 
-        supersede_selected_activation();
+        activation.replace(None);
 
-        assert!(
-            !is_activation_current(generation),
-            "an activation that has been overtaken must stop before it puts anything"
-        );
+        assert_ne!(activation.generation, generation);
+        assert!(matches!(done.try_recv(), Err(oneshot::error::TryRecvError::Closed)));
     }
 
     #[test]
@@ -1382,6 +1070,7 @@ mod tests {
             &saved,
             None,
             &proxies(vec![("group", &["current", "saved"], Some("current"))]),
+            selected_group,
         );
 
         assert_eq!(plan.selected, saved);
@@ -1392,7 +1081,12 @@ mod tests {
     #[test]
     fn replaces_missing_node_with_valid_current_node() {
         let snapshot = proxies(vec![("group", &["current"], Some("current"))]);
-        let plan = reconcile_selected_nodes(&[selected("group", "renamed-node")], Some(&snapshot), &snapshot);
+        let plan = reconcile_selected_nodes(
+            &[selected("group", "renamed-node")],
+            Some(&snapshot),
+            &snapshot,
+            selected_group,
+        );
 
         assert_eq!(plan.selected, vec![selected("group", "current")]);
         assert!(plan.activations.is_empty());
@@ -1405,7 +1099,12 @@ mod tests {
             ("group", &["current"], Some("current")),
             ("other-node", &[], None),
         ]);
-        let plan = reconcile_selected_nodes(&[selected("group", "other-node")], Some(&snapshot), &snapshot);
+        let plan = reconcile_selected_nodes(
+            &[selected("group", "other-node")],
+            Some(&snapshot),
+            &snapshot,
+            selected_group,
+        );
 
         assert_eq!(plan.selected, vec![selected("group", "current")]);
         assert!(plan.activations.is_empty());
@@ -1427,7 +1126,7 @@ mod tests {
             )]),
         };
 
-        let plan = reconcile_selected_nodes(&[selected("group", "saved")], None, &snapshot);
+        let plan = reconcile_selected_nodes(&[selected("group", "saved")], None, &snapshot, selected_group);
 
         assert_eq!(plan.selected, vec![selected("group", "current")]);
         assert!(plan.activations.is_empty());
@@ -1445,6 +1144,7 @@ mod tests {
             ],
             Some(&snapshot),
             &snapshot,
+            selected_group,
         );
 
         assert!(plan.selected.is_empty());
@@ -1458,8 +1158,8 @@ mod tests {
         let incomplete = proxies(vec![("group", &[], None)]);
         let complete = proxies(vec![("group", &["current"], Some("current"))]);
 
-        let incomplete_plan = reconcile_selected_nodes(&saved, None, &incomplete);
-        let one_snapshot_plan = reconcile_selected_nodes(&saved, None, &complete);
+        let incomplete_plan = reconcile_selected_nodes(&saved, None, &incomplete, selected_group);
+        let one_snapshot_plan = reconcile_selected_nodes(&saved, None, &complete, selected_group);
 
         assert_eq!(incomplete_plan.selected, saved);
         assert_eq!(incomplete_plan.repaired_count, 0);
@@ -1473,7 +1173,7 @@ mod tests {
         let incomplete = Proxies::default();
         let complete = proxies(vec![("group", &["current", "saved"], Some("current"))]);
 
-        let plan = reconcile_selected_nodes(&saved, Some(&incomplete), &complete);
+        let plan = reconcile_selected_nodes(&saved, Some(&incomplete), &complete, selected_group);
 
         assert_eq!(plan.selected, saved);
         assert_eq!(plan.activations, vec![("group".into(), "saved".into())]);
@@ -1485,7 +1185,7 @@ mod tests {
         let saved = vec![selected("group", "old"), selected("group", "new")];
         let snapshot = proxies(vec![("group", &["old", "new"], Some("old"))]);
 
-        let plan = reconcile_selected_nodes(&saved, None, &snapshot);
+        let plan = reconcile_selected_nodes(&saved, None, &snapshot, selected_group);
 
         assert_eq!(plan.selected, vec![selected("group", "new")]);
         assert_eq!(plan.activations, vec![("group".into(), "new".into())]);
@@ -1500,8 +1200,12 @@ mod tests {
             ("stale-group", &["fallback"], Some("fallback")),
         ]);
 
-        assert!(selected_nodes_need_confirmation(&saved, &first_snapshot));
-        let immediate_plan = reconcile_selected_nodes(&saved, None, &first_snapshot);
+        assert!(selected_nodes_need_confirmation(
+            &saved,
+            &first_snapshot,
+            selected_group
+        ));
+        let immediate_plan = reconcile_selected_nodes(&saved, None, &first_snapshot, selected_group);
 
         assert_eq!(immediate_plan.selected, saved);
         assert_eq!(immediate_plan.activations, vec![("valid-group".into(), "saved".into())]);

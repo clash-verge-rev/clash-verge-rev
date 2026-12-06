@@ -52,7 +52,7 @@ pub async fn check_singleton() -> Result<SingletonDisposition> {
         .context("failed to initialize singleton lock")?;
     if !try_lock_instance(&lock).context("failed to acquire singleton lock")? {
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
-        use crate::utils::retry::{RetryError, RetryPolicy, retry};
+        use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
         let secondary = retry(
             RetryPolicy::fixed(
                 std::num::NonZeroUsize::MIN.saturating_add(400),

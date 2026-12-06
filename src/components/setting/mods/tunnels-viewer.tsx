@@ -118,7 +118,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
     })
   }, [draftTunnels])
 
-  const { proxyView } = useProxiesData()
+  const { proxyView } = useProxiesData(open)
 
   const proxyGroups = useMemo(() => proxyView?.groups ?? [], [proxyView])
 

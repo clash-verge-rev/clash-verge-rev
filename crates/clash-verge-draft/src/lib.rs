@@ -1,3 +1,7 @@
+mod error;
+
+pub use error::{DraftBusy, DraftConflict};
+
 use parking_lot::Mutex;
 use std::sync::Arc;
 use std::sync::atomic::{
@@ -91,14 +95,16 @@ impl<T: Clone> Draft<T> {
     }
 
     /// Optimistically replaces committed data after an asynchronous edit.
+    /// The caller's error type carries both edit failures and publication conflicts.
     #[inline]
-    pub async fn with_data_modify<F, Fut, R>(&self, f: F) -> Result<R, anyhow::Error>
+    pub async fn with_data_modify<F, Fut, R, E>(&self, f: F) -> Result<R, E>
     where
         T: Send + Sync + 'static,
         F: FnOnce(T) -> Fut + Send,
-        Fut: std::future::Future<Output = Result<(T, R), anyhow::Error>> + Send,
+        Fut: std::future::Future<Output = Result<(T, R), E>> + Send,
+        E: From<DraftConflict>,
     {
-        let _permit = self.acquire_data_modify_permit().await;
+        let permit = self.acquire_data_modify_permit().await;
         let (local, original_arc) = {
             let guard = self.inner.data.lock();
             let arc = Arc::clone(&guard.0);
@@ -108,9 +114,9 @@ impl<T: Clone> Draft<T> {
         let (new_local, res) = f(local).await?;
         let mut guard = self.inner.data.lock();
         if !Arc::ptr_eq(&guard.0, &original_arc) {
-            return Err(anyhow::anyhow!(
-                "Optimistic lock failed: Committed data has changed during async operation"
-            ));
+            drop(guard);
+            drop(permit);
+            return Err(DraftConflict.into());
         }
         guard.0 = Arc::new(Box::new(new_local));
         drop(guard);
@@ -190,25 +196,6 @@ impl<T: Clone + Send + Sync> DraftLayer for Draft<T> {
         std::any::type_name::<T>()
     }
 }
-
-/// Another transaction is already staging a change to one of the layers asked for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DraftBusy {
-    /// The layer that was already claimed.
-    pub layer: &'static str,
-}
-
-impl std::fmt::Display for DraftBusy {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "configuration layer {} is being changed elsewhere",
-            self.layer
-        )
-    }
-}
-
-impl std::error::Error for DraftBusy {}
 
 /// Exclusively claims several draft layers and rolls them all back unless committed.
 ///

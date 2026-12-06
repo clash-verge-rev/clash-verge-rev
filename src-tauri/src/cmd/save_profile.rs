@@ -2,8 +2,8 @@ use super::CmdResult;
 use crate::{
     cmd::StringifyErr as _,
     cmd::validate::{ValidationNoticeTarget, handle_validation_notice},
-    config::{Config, IProfiles, PrfItem},
-    core::auto_backup::{AutoBackupManager, AutoBackupTrigger},
+    config::{Config, IProfiles, read_profile_item_file},
+    core::auto_backup::{self, AutoBackupTrigger},
     core::{
         CoreManager, handle,
         validate::{CoreConfigValidator, ValidationOutcome},
@@ -58,13 +58,7 @@ pub async fn save_profile_file(
         ))
     })?;
     let original_content = if original_existed {
-        PrfItem {
-            file: Some(rel_path.clone()),
-            ..Default::default()
-        }
-        .read_file()
-        .await
-        .stringify_err()?
+        read_profile_item_file(Some(rel_path.as_str())).await.stringify_err()?
     } else {
         String::new()
     };
@@ -86,7 +80,7 @@ pub async fn save_profile_file(
     if changes_applied.is_valid()
         && let Some(trigger) = backup_trigger
     {
-        AutoBackupManager::trigger_backup(trigger);
+        auto_backup::trigger_backup(trigger);
     }
 
     Ok(changes_applied)

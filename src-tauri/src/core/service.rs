@@ -1,7 +1,7 @@
 use crate::core::notify::NoticeStatus;
 use crate::utils::dirs;
 use crate::{
-    config::{Config, runtime::IRuntime},
+    config::{Config, mihomo_yaml, runtime::IRuntime},
     constants,
     core::{
         CoreManager,
@@ -13,7 +13,6 @@ use crate::{
             CORE_REJECTED_PREFIX, OwnerRecoveryReason, OwnerSample, OwnerStep, OwnerWatch, PendingAction, RUN_STATE,
             ReadyWaitError, RunState, RunStateEnv, RunStateStore, ServiceHealth,
         },
-        runtime_bundle::{GEO_ASSETS, RemoteProviderRef, collect_runtime_bundle, remote_providers_of},
         tray::Tray,
     },
     process::AsyncHandler,
@@ -21,14 +20,15 @@ use crate::{
 use anyhow::{Context as _, Result, anyhow, bail};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging};
+use clash_verge_runtime_bundle::{GEO_ASSETS, RemoteProviderRef, collect_runtime_bundle, remote_providers_of};
 use clash_verge_service_ipc::{
     MacosProxyConfig, OwnerCredentials, OwnerIdentity, OwnerSessionProof, ProtocolInfo, ProxyApplyOutcome,
-    RuntimeBundle, RuntimeFileOutcome, RuntimeFileRequest, ServiceErrorCode, ServiceStatusSnapshot,
-    StageRuntimeOutcome, StartClashRequest, WriterConfig,
+    RemoteProvider, RuntimeAsset, RuntimeBundle, RuntimeFileOutcome, RuntimeFileRequest, ServiceErrorCode,
+    ServiceStatusSnapshot, StageRuntimeOutcome, StartClashRequest, WriterConfig,
 };
+use clash_verge_task::scheduled_task::{self, Mailbox, Next, ScheduledTask};
+use clash_verge_task::watch_task;
 use parking_lot::Mutex;
-#[cfg(target_os = "macos")]
-use std::sync::LazyLock;
 use std::{
     collections::HashMap,
     env::current_exe,
@@ -36,11 +36,12 @@ use std::{
     path::{Path, PathBuf},
     process::Command as StdCommand,
     sync::{
-        Arc,
+        Arc, LazyLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use tokio::{sync::watch, time::Instant};
 
 static OWNER_MONITOR_GENERATION: AtomicU64 = AtomicU64::new(0);
 static ACTIVE_SERVICE_SESSION: Mutex<Option<ActiveServiceSession>> = Mutex::new(None);
@@ -610,7 +611,27 @@ async fn collect_service_runtime_bundle(config_file: &Path) -> Result<RuntimeBun
 
     let bin_ext = if cfg!(windows) { ".exe" } else { "" };
     let bin_path = service_core_path(&clash_core, bin_ext)?;
-    collect_runtime_bundle(config_file, &bin_path).await
+    let plan = collect_runtime_bundle(config_file).await?;
+    Ok(RuntimeBundle {
+        yaml: mihomo_yaml::serialize(&plan.config).context("failed to serialize service runtime config")?,
+        assets: plan
+            .assets
+            .into_iter()
+            .map(|asset| RuntimeAsset {
+                source: asset.source,
+                destination: asset.destination.into(),
+            })
+            .collect(),
+        remote_providers: plan
+            .remote_providers
+            .into_iter()
+            .map(|provider| RemoteProvider {
+                destination: provider.destination.into(),
+                url: provider.url,
+            })
+            .collect(),
+        core_path: bin_path.to_string_lossy().into_owned(),
+    })
 }
 
 /// A staging response whose refusal code tells callers whether a fresh start can help.
@@ -838,61 +859,83 @@ fn decode_hex(encoded: &str) -> Result<Vec<u8>> {
         .collect()
 }
 
-static PROVIDER_SYNC_QUEUED: AtomicBool = AtomicBool::new(false);
-// Serializing the whole read-and-publish pass prevents an older cache from replacing a newer one.
-static PROVIDER_SYNC_SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static PROVIDER_SYNC_REQUESTS: LazyLock<Arc<Mailbox<Option<Instant>>>> = LazyLock::new(|| {
+    AsyncHandler::start_driver(scheduled_task::new(ProviderSchedule::default(), |_| {
+        sync_runtime_providers_by_service()
+    }))
+});
 static SYNC_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const RUNTIME_PROVIDER_SYNC_ATTEMPTS: u32 = 4;
 const CONTENT_COMPARE_CHUNK: usize = 64 * 1024;
 
 pub(crate) fn request_runtime_provider_sync(delay: Duration) {
-    if PROVIDER_SYNC_QUEUED.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    AsyncHandler::spawn(move || async move {
-        tokio::time::sleep(delay).await;
-        use crate::utils::retry::{RetryError, RetryPolicy, retry};
-        let _ = retry(
-            RetryPolicy::fixed(
-                std::num::NonZeroUsize::MIN.saturating_add((RUNTIME_PROVIDER_SYNC_ATTEMPTS - 1) as usize),
-                constants::timing::RUNTIME_PROVIDER_SYNC_RETRY_DELAY,
-            ),
-            |index| async move {
-                let attempt = index as u32 + 1;
-                let outcome = {
-                    let _serial = PROVIDER_SYNC_SERIAL.lock().await;
-                    if attempt == 1 {
-                        PROVIDER_SYNC_QUEUED.store(false, Ordering::Release);
-                    }
-                    sync_runtime_providers_by_service().await
-                };
-                match outcome {
-                    Ok(ProviderSync { pending: 0, .. }) => Ok(()),
-                    Ok(ProviderSync { pending, .. }) if attempt < RUNTIME_PROVIDER_SYNC_ATTEMPTS => {
-                        logging!(
-                            info,
-                            Type::Service,
-                            "{pending} provider caches are not ready yet; retrying"
-                        );
-                        Err(RetryError::Retry(()))
-                    }
-                    Ok(ProviderSync { pending, .. }) => {
-                        logging!(warn, Type::Service, "{pending} provider caches were not synced");
-                        Ok(())
-                    }
-                    Err(error) => {
-                        logging!(
-                            warn,
-                            Type::Service,
-                            "failed to sync provider caches from the service: {error:#}"
-                        );
-                        Ok(())
-                    }
-                }
-            },
-        )
-        .await;
+    let due = Instant::now() + delay;
+    PROVIDER_SYNC_REQUESTS.update(|pending| {
+        if pending.is_some_and(|current| current <= due) {
+            return false;
+        }
+        *pending = Some(due);
+        true
     });
+}
+
+#[derive(Default)]
+struct ProviderSchedule {
+    requested: Option<Instant>,
+    retry: Option<(Instant, u32)>,
+}
+
+impl ScheduledTask for ProviderSchedule {
+    type Input = Option<Instant>;
+    type Work = u32;
+    type Output = Result<ProviderSync>;
+
+    fn on_input(&mut self, requested: Self::Input, _: Instant) {
+        if let Some(requested) = requested {
+            self.requested = Some(self.requested.map_or(requested, |current| current.min(requested)));
+        }
+    }
+
+    fn next(&mut self, now: Instant) -> Next<u32> {
+        let Some(due) = self.requested.into_iter().chain(self.retry.map(|(due, _)| due)).min() else {
+            return Next::Idle;
+        };
+        if due > now {
+            return Next::At(due);
+        }
+
+        let retry_attempt = self
+            .retry
+            .take_if(|(due, _)| *due <= now)
+            .map_or(1, |(_, attempt)| attempt);
+        let fresh_request = self.requested.take_if(|due| *due <= now).is_some();
+        Next::Run(if fresh_request { 1 } else { retry_attempt })
+    }
+
+    fn finished(&mut self, attempt: u32, result: std::thread::Result<Self::Output>, now: Instant) {
+        match result {
+            Ok(Ok(ProviderSync { pending: 0, .. })) => self.retry = None,
+            Ok(Ok(ProviderSync { pending, .. })) if attempt < RUNTIME_PROVIDER_SYNC_ATTEMPTS => {
+                logging!(
+                    info,
+                    Type::Service,
+                    "{pending} provider caches are not ready yet; retrying"
+                );
+                self.retry = Some((now + constants::timing::RUNTIME_PROVIDER_SYNC_RETRY_DELAY, attempt + 1));
+            }
+            Ok(Ok(ProviderSync { pending, .. })) => {
+                logging!(warn, Type::Service, "{pending} provider caches were not synced");
+            }
+            Ok(Err(error)) => {
+                logging!(
+                    warn,
+                    Type::Service,
+                    "failed to sync provider caches from the service: {error:#}"
+                );
+            }
+            Err(_) => logging!(error, Type::Service, "provider cache sync panicked"),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -925,7 +968,7 @@ async fn sync_runtime_providers_by_service() -> Result<ProviderSync> {
     let loaded_before = provider_load_times().await;
     let mut fetched = Vec::new();
     for declared in applied_remote_providers(&runtime, &app_dir)? {
-        let (temp, file) = match create_sync_temp(&app_dir.join(&declared.provider.destination)).await {
+        let (temp, file) = match create_sync_temp(&app_dir.join(declared.destination.as_str())).await {
             Ok(created) => created,
             Err(error) => {
                 logging!(warn, Type::Service, "{error:#}");
@@ -933,7 +976,7 @@ async fn sync_runtime_providers_by_service() -> Result<ProviderSync> {
                 continue;
             }
         };
-        match fetch_runtime_file(&credentials, &session, &declared.provider.destination, file).await {
+        match fetch_runtime_file(&credentials, &session, &declared.destination, file).await {
             Ok(Fetch::Complete { len, mtime_ns }) => fetched.push(FetchedCache {
                 declared,
                 temp,
@@ -954,7 +997,7 @@ async fn sync_runtime_providers_by_service() -> Result<ProviderSync> {
                     warn,
                     Type::Service,
                     "failed to read provider cache {} into {}: {error:#}",
-                    declared.provider.destination,
+                    declared.destination,
                     temp.display()
                 );
                 outcome.pending += 1;
@@ -1065,7 +1108,7 @@ async fn sync_runtime_geo(
 fn applied_remote_providers(runtime: &Draft<IRuntime>, app_dir: &Path) -> Result<Vec<RemoteProviderRef>> {
     let applied = runtime.data_arc();
     match applied.config.as_ref() {
-        Some(config) => remote_providers_of(config, app_dir),
+        Some(config) => remote_providers_of(config, app_dir).map_err(Into::into),
         None => Ok(Vec::new()),
     }
 }
@@ -1094,7 +1137,7 @@ async fn publish_fetched(
     };
     let mut synced = 0;
     for cache in fetched {
-        let target = app_dir.join(&cache.declared.provider.destination);
+        let target = app_dir.join(cache.declared.destination.as_str());
         if !declared.contains(&cache.declared) || same_contents(&cache.temp, &target).await {
             remove_temp(&cache.temp).await;
             continue;
@@ -1171,7 +1214,7 @@ async fn recheck_identity(
     cache: &FetchedCache,
 ) -> Result<Fetch> {
     let request = RuntimeFileRequest {
-        destination: cache.declared.provider.destination.to_owned(),
+        destination: cache.declared.destination.as_str().to_owned(),
         offset: cache.len,
     };
     Ok(match read_chunk(credentials, session, &request).await? {
@@ -1259,7 +1302,7 @@ async fn create_sync_temp(target: &Path) -> Result<(PathBuf, tokio::fs::File)> {
             .with_context(|| format!("failed to create provider cache directory {}", parent.display()))?;
     }
     let name = target.file_name().map_or_default(|name| name.to_string_lossy());
-    use crate::utils::retry::{RetryError, RetryPolicy, retry};
+    use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
     retry(
         RetryPolicy::fixed(std::num::NonZeroUsize::MIN.saturating_add(7), std::time::Duration::ZERO),
         |_| async {
@@ -1451,55 +1494,74 @@ const OWNER_MONITOR_INTERVAL: Duration = Duration::from_secs(5);
 /// Mirrors `OwnerWatch`'s tolerance, for the log line only.
 const SUSTAINED_OWNER_SAMPLES: u8 = 3;
 
-fn start_owner_monitor() {
-    let generation = OWNER_MONITOR_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
-    AsyncHandler::spawn(move || async move {
-        logging!(debug, Type::Service, "owner monitor started (generation {generation})");
-        let mut watch = OwnerWatch::new();
-        let mut core_restarts = None;
-        loop {
-            tokio::time::sleep(OWNER_MONITOR_INTERVAL).await;
-            if OWNER_MONITOR_GENERATION.load(Ordering::Acquire) != generation {
-                logging!(
-                    debug,
-                    Type::Service,
-                    "owner monitor superseded (generation {generation})"
-                );
-                break;
-            }
-            if !matches!(*CoreManager::global().get_running_mode(), RunningMode::Service) {
-                logging!(
-                    debug,
-                    Type::Service,
-                    "owner monitor stopped; core no longer in service mode (generation {generation})"
-                );
-                break;
-            }
-
-            let (sample, status) = read_owner_sample().await;
-            if let Some(status) = &status {
-                log_core_restarts(&mut core_restarts, status);
-            }
-            let mut step = watch.observe(sample);
-            if matches!(step, OwnerStep::VerifyTransport) {
-                if watch.just_became_sustained() {
-                    logging!(
-                        warn,
-                        Type::Service,
-                        "service owner status unavailable for {SUSTAINED_OWNER_SAMPLES} samples (generation {generation}); \
-                         preserving local proxy state while the core endpoint still answers"
-                    );
-                }
-                let owner_endpoint_available = Handle::mihomo().get_version().await.is_ok();
-                step = watch.resolve_transport(owner_endpoint_available);
-            }
-
-            if let OwnerStep::Recover(reason) = step {
-                recover_after_owner_loss(generation, reason, status.as_ref()).await;
-                break;
-            }
-        }
+static OWNER_MONITOR: LazyLock<watch::Sender<Option<u64>>> = LazyLock::new(|| {
+    let (sender, receiver) = watch::channel(None);
+    AsyncHandler::spawn(move || {
+        watch_task::run(receiver, monitor_owner, |generation| {
+            logging!(error, Type::Service, "owner monitor panicked (generation {generation})");
+        })
     });
+    sender
+});
+
+fn start_owner_monitor() {
+    OWNER_MONITOR.send_modify(|active| {
+        *active = Some(OWNER_MONITOR_GENERATION.fetch_add(1, Ordering::AcqRel).wrapping_add(1));
+    });
+}
+
+async fn monitor_owner(generation: u64, mut updates: watch::Receiver<Option<u64>>) {
+    logging!(debug, Type::Service, "owner monitor started (generation {generation})");
+    let mut watch = OwnerWatch::new();
+    let mut core_restarts = None;
+    loop {
+        let (step, status) = tokio::select! {
+            biased;
+            _ = updates.changed() => return,
+            result = async {
+                tokio::time::sleep(OWNER_MONITOR_INTERVAL).await;
+                if owner_monitor_generation() != generation
+                    || !matches!(*CoreManager::global().get_running_mode(), RunningMode::Service)
+                {
+                    return None;
+                }
+                Some(probe_owner(generation, &mut watch, &mut core_restarts).await)
+            } => match result {
+                Some(observation) => observation,
+                None => return,
+            }
+        };
+
+        if let OwnerStep::Recover(reason) = step {
+            recover_after_owner_loss(generation, reason, status.as_ref()).await;
+            return;
+        }
+    }
+}
+
+async fn probe_owner(
+    generation: u64,
+    watch: &mut OwnerWatch,
+    core_restarts: &mut Option<u32>,
+) -> (OwnerStep, Option<ServiceStatusSnapshot>) {
+    let (sample, status) = read_owner_sample().await;
+    if let Some(status) = &status {
+        log_core_restarts(core_restarts, status);
+    }
+    let mut step = watch.observe(sample);
+    if matches!(step, OwnerStep::VerifyTransport) {
+        if watch.just_became_sustained() {
+            logging!(
+                warn,
+                Type::Service,
+                "service owner status unavailable for {SUSTAINED_OWNER_SAMPLES} samples (generation {generation}); \
+                 preserving local proxy state while the core endpoint still answers"
+            );
+        }
+        let owner_endpoint_available = Handle::mihomo().get_version().await.is_ok();
+        step = watch.resolve_transport(owner_endpoint_available);
+    }
+    (step, status)
 }
 
 /// The Service logs its watchdog restarts where the app cannot read them.
@@ -1583,7 +1645,10 @@ fn session_matches_active_status(is_active: bool, active_generation: Option<u64>
 }
 
 fn cancel_owner_monitors() {
-    OWNER_MONITOR_GENERATION.fetch_add(1, Ordering::AcqRel);
+    OWNER_MONITOR.send_modify(|active| {
+        OWNER_MONITOR_GENERATION.fetch_add(1, Ordering::AcqRel);
+        *active = None;
+    });
 }
 
 pub(crate) fn owner_monitor_generation() -> u64 {
@@ -1654,7 +1719,7 @@ async fn recover_after_owner_loss_while_locked(reason: OwnerRecoveryReason) {
 }
 
 async fn clear_proxy_after_owner_loss() {
-    use crate::utils::retry::{RetryError, RetryPolicy, retry};
+    use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
     let result = retry(
         RetryPolicy::fixed(
             std::num::NonZeroUsize::MIN.saturating_add(2),

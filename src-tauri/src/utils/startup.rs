@@ -30,6 +30,29 @@ pub(crate) fn report_error(error: &anyhow::Error) {
         }
     };
 
+    show_error_dialog(&message);
+}
+
+#[cfg(target_os = "linux")]
+fn show_error_dialog(message: &str) {
+    use gtk::prelude::DialogExt as _;
+
+    // rfd's GTK3 MessageDialog waits indefinitely if its GTK worker fails to initialize.
+    if gtk::init().is_err() {
+        return;
+    }
+
+    gtk::MessageDialog::builder()
+        .message_type(gtk::MessageType::Error)
+        .title("Clash Verge startup failed")
+        .text(message)
+        .buttons(gtk::ButtonsType::Ok)
+        .build()
+        .run();
+}
+
+#[cfg(not(target_os = "linux"))]
+fn show_error_dialog(message: &str) {
     let _ = rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
         .set_title("Clash Verge startup failed")
