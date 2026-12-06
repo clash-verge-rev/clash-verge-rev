@@ -1343,7 +1343,7 @@ dependencies = [
 [[package]]
 name = "clash_verge_service_ipc"
 version = "2.8.3"
-source = "git+https://github.com/clash-verge-rev/clash-verge-service-ipc.git?rev=d022b3a0323a6b4f109f989bf88abf9b279bb6a5#d022b3a0323a6b4f109f989bf88abf9b279bb6a5"
+source = "git+https://github.com/clash-verge-rev/clash-verge-service-ipc.git?rev=8833e2e713796f91b9cb76dfec6d504d1e664c8d#8833e2e713796f91b9cb76dfec6d504d1e664c8d"
 dependencies = [
  "anyhow",
  "kode-bridge",
