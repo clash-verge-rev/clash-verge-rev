@@ -111,7 +111,8 @@ export const selectProfile = (
   current: string | null | undefined,
 ) => {
   const previous = snapshot
-  if (!force && (previous?.profile ?? current) === profile) return
+  if (previous ? previous.profile === profile : !force && current === profile)
+    return
 
   queued = { profile, force }
   if (previous?.profile !== profile) {
