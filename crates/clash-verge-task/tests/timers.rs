@@ -48,6 +48,10 @@ async fn queue_fires_at_the_remaining_time_then_waits_a_whole_interval() {
 
     tokio::time::advance(Duration::from_secs(120)).await;
     assert_eq!(take_expired(&mut timers).await.as_deref(), Some("remote"));
+    assert!(
+        timers.start(&"remote".to_owned()),
+        "a run that reported back is no longer in flight"
+    );
 }
 
 #[tokio::test(start_paused = true)]
