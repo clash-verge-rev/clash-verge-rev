@@ -120,7 +120,7 @@ async fn an_idle_timer_with_a_changed_interval_fires_after_the_new_first_delay()
     let mut timers = KeyedTimers::new();
     timers.apply(HashMap::from([("a".to_owned(), plan(60 * MINUTE, 60 * MINUTE))]));
     assert_eq!(
-        timers.apply(HashMap::from([("a".to_owned(), plan(MINUTE, MINUTE))])),
+        timers.apply(HashMap::from([("a".to_owned(), plan(MINUTE, 90 * MINUTE))])),
         vec![TimerChange::Updated("a".to_owned())]
     );
     assert!(nothing_due(&mut timers).await, "a changed timer does not fire at once");
