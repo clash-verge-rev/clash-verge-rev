@@ -59,7 +59,8 @@ impl<K: Eq + Hash + Clone> KeyedTimers<K> {
     }
 
     /// Replaces the schedule. Timers that stay keep their next fire unless their interval
-    /// changed; a changed interval restarts from the new plan's `first_delay`.
+    /// changed: an idle timer then restarts from the new plan's `first_delay`, while one whose
+    /// run is in flight is re-armed with the new interval by `finish`.
     pub fn apply(&mut self, schedule: HashMap<K, TimerPlan>) -> Vec<TimerChange<K>> {
         let Self { queue, tasks } = self;
         let mut changes = Vec::new();
@@ -128,6 +129,8 @@ impl<K: Eq + Hash + Clone> KeyedTimers<K> {
     }
 
     /// Marks the key running; `false` when the key is unknown or a run is already in flight.
+    /// Only a key that `next_expired` returned may be started: starting any other key forgets
+    /// its queue handle and leaves the entry armed.
     pub fn start(&mut self, key: &K) -> bool {
         let Some(state) = self.tasks.get_mut(key) else {
             return false;
@@ -161,8 +164,8 @@ impl<K: Eq + Hash + Clone> KeyedTimers<K> {
         false
     }
 
-    /// The interval of a timer still scheduled to run; `None` for an unknown or retired key.
-    /// Takes any borrowed form of the key, so a `&str` lookup needs no owned key.
+    /// The interval of a timer that is not retired, running or not; `None` for an unknown or
+    /// retired key. Takes any borrowed form of the key, so a `&str` lookup needs no owned key.
     pub fn interval<Q>(&self, key: &Q) -> Option<Duration>
     where
         K: Borrow<Q>,
