@@ -149,3 +149,7 @@ your own device. See the [Privacy Policy](./PRIVACY.md) for details.
 ## License
 
 GPL-3.0 License. See [License here](./LICENSE) for details.
+
+## Related MCP server
+
+- [RDAP Domain WHOIS Security MCP](https://mcpstamp.com/free-servers/rdap-domain-whois-security-mcp/) lets AI agents look up domain ownership, registrar status, and IP WHOIS records with no API key.
