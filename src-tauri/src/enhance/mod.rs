@@ -1,7 +1,7 @@
 mod chain;
 
 use self::chain::load_chain_item;
-use crate::config::dns::{DnsOverrideState, dns_override_source};
+use crate::config::dns::DnsOverrideState;
 use crate::core::handle::Handle;
 use crate::core::notify::NoticeStatus;
 use crate::utils::dirs;
@@ -12,7 +12,7 @@ use crate::{
 };
 use anyhow::{Context as _, Result};
 use clash_verge_config_render::{
-    ChainItem, ChainType, RenderProfile, RenderSettings, RenderedConfig, ResultLog, SeqMap, render,
+    ChainItem, ChainType, RenderProfile, RenderSettings, RenderedConfig, ResultLog, SeqMap, override_source, render,
 };
 use parking_lot::Mutex;
 use serde_yaml_ng::Mapping;
@@ -253,7 +253,7 @@ pub async fn render_runtime_config(
     let profile = collect_profile_items(profiles).await?;
     let dns_override = DnsOverrideState::new(
         profile_uid,
-        dns_override_source(profile_uid, &profile.config)?,
+        override_source(profile_uid, &profile.config)?,
         settings.enable_dns_settings,
         settings.dns_override_confirmation,
     );

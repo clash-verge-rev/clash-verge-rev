@@ -99,6 +99,7 @@ tokio = { version = "1.54.1", features = [
 ] }
 flexi_logger = "0.32.0"
 log = "0.4.35"
+tokio-util = { version = "0.7.20", features = ["time"] }
 reqwest = { version = "0.13.5", features = [
   "json",
   "cookies",

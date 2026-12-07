@@ -1,12 +1,9 @@
 use crate::core::notify::NoticeStatus;
-use crate::utils::help;
 use anyhow::Result;
 use clash_verge_draft::DraftTransaction;
 use clash_verge_logging::{Type, logging, logging_error};
 use clash_verge_task::scheduled_task::{self, CoalescingJob};
 use serde::{Deserialize, Serialize};
-use serde_yaml_ng::{Mapping, Value};
-use sha2::{Digest as _, Sha256};
 use std::sync::{
     LazyLock,
     atomic::{AtomicBool, Ordering},
@@ -20,42 +17,6 @@ static PENDING_DNS_OVERRIDE_NOTICE: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn take_dns_override_notice() -> bool {
     PENDING_DNS_OVERRIDE_NOTICE.swap(false, Ordering::Relaxed)
-}
-
-const PROVIDER_DNS_FIELDS: [&str; 3] = [
-    "proxy-server-nameserver",
-    "proxy-server-nameserver-policy",
-    "nameserver-policy",
-];
-
-pub(crate) fn dns_override_source(profile_uid: &str, config: &Mapping) -> Result<Option<String>> {
-    let Some(dns) = config.get("dns").and_then(Value::as_mapping) else {
-        return Ok(None);
-    };
-    let fields: Mapping = PROVIDER_DNS_FIELDS
-        .iter()
-        .filter_map(|key| {
-            let value = dns.get(*key)?;
-            let nonempty = match value {
-                Value::Sequence(values) => !values.is_empty(),
-                Value::Mapping(values) => !values.is_empty(),
-                Value::String(value) => !value.trim().is_empty(),
-                _ => false,
-            };
-            nonempty.then(|| (Value::from(*key), value.clone()))
-        })
-        .collect();
-    if fields.is_empty() {
-        return Ok(None);
-    }
-
-    let mut canonical = serde_json::to_value(fields)?;
-    canonical.sort_all_objects();
-    let mut digest = Sha256::new();
-    digest.update(profile_uid.as_bytes());
-    digest.update([0]);
-    digest.update(serde_json::to_vec(&canonical)?);
-    Ok(Some(help::hex_encode(&digest.finalize()).into()))
 }
 
 #[derive(Debug, Clone)]
@@ -167,9 +128,10 @@ impl Config {
 #[cfg(test)]
 #[allow(clippy::expect_used, reason = "tests assert by panicking")]
 mod tests {
-    use super::{DnsOverrideState, ProfileDnsSettings, dns_override_source};
+    use super::{DnsOverrideState, ProfileDnsSettings};
     use crate::config::IVerge;
     use anyhow::Result;
+    use clash_verge_config_render::override_source;
     use serde_yaml_ng::Mapping;
 
     fn mapping(yaml: &str) -> Mapping {
@@ -177,36 +139,16 @@ mod tests {
     }
 
     #[test]
-    fn dns_override_detects_each_original_field_but_not_empty_placeholders() -> Result<()> {
-        for field in [
-            "proxy-server-nameserver: [https://doh.pub/dns-query]",
-            "proxy-server-nameserver-policy: {'www.yournode.com': '114.114.114.114'}",
-            "nameserver-policy: {'+.quandao.com': ['https://doh.dohcore.com:2096/dns-query/#skip-cert-verify=true']}",
-        ] {
-            assert!(dns_override_source("profile", &mapping(&format!("dns: {{{field}}}")))?.is_some());
-            assert!(dns_override_source("profile", &mapping(field))?.is_none());
-        }
-        for yaml in [
-            "{}",
-            "dns: {nameserver: [1.1.1.1]}",
-            "dns: {proxy-server-nameserver: [], proxy-server-nameserver-policy: null, nameserver-policy: {}}",
-        ] {
-            assert!(dns_override_source("profile", &mapping(yaml))?.is_none());
-        }
-        Ok(())
-    }
-
-    #[test]
     fn dns_override_confirmation_survives_formatting_but_not_a_different_source() -> Result<()> {
         let original = mapping("dns: {nameserver-policy: {a.example: 1.1.1.1, b.example: [8.8.8.8]}}");
-        let source = dns_override_source("one", &original)?;
+        let source = override_source("one", &original)?;
         let reordered =
             mapping("dns:\n  nameserver-policy:\n    b.example: [8.8.8.8]\n    a.example: 1.1.1.1\nport: 7890");
-        assert_eq!(source, dns_override_source("one", &reordered)?);
+        assert_eq!(source, override_source("one", &reordered)?);
         assert!(DnsOverrideState::new("one", source.clone(), true, source.clone()).enabled);
-        assert!(!DnsOverrideState::new("two", dns_override_source("two", &original)?, true, source.clone()).enabled);
+        assert!(!DnsOverrideState::new("two", override_source("two", &original)?, true, source.clone()).enabled);
         let changed = mapping("dns: {nameserver-policy: {a.example: 9.9.9.9, b.example: [8.8.8.8]}}");
-        assert!(!DnsOverrideState::new("one", dns_override_source("one", &changed)?, true, source).enabled);
+        assert!(!DnsOverrideState::new("one", override_source("one", &changed)?, true, source).enabled);
         Ok(())
     }
 

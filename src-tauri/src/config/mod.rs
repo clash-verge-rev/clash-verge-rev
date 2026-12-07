@@ -3,7 +3,6 @@ mod clash;
 mod config;
 pub(crate) mod dns;
 mod encrypt;
-pub(crate) mod mihomo_yaml;
 mod mixed_port;
 mod port;
 mod prfitem;

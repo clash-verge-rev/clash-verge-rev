@@ -1,4 +1,4 @@
-use super::{IClashTemp, IProfiles, IVerge, MixedPort, mihomo_yaml};
+use super::{IClashTemp, IProfiles, IVerge, MixedPort};
 use crate::core::notify::NoticeStatus;
 use crate::{
     config::{
@@ -20,11 +20,11 @@ use crate::{
 };
 use anyhow::{Result, anyhow};
 use backon::{ExponentialBuilder, Retryable as _};
+use clash_verge_config_render::sanitize_tunnels_proxy;
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging, logging_error};
 use clash_verge_runtime_bundle::resolve_provider_path_conflicts;
-use serde_yaml_ng::{Mapping, Value};
-use std::{collections::HashSet, path::PathBuf};
+use std::path::PathBuf;
 use tokio::sync::{Mutex, MutexGuard, OnceCell};
 use tokio::time::sleep;
 use tristr::alias::String;
@@ -230,7 +230,7 @@ impl Config {
             {
                 return Ok(std::sync::Arc::clone(cached));
             }
-            let yaml_str = std::sync::Arc::new(mihomo_yaml::serialize(config)?);
+            let yaml_str = std::sync::Arc::new(serde_yaml_ng::to_string(config)?);
             *RUNTIME_YAML_CACHE.lock() = Some((key, std::sync::Arc::clone(&yaml_str)));
             Ok(yaml_str)
         })
@@ -319,68 +319,5 @@ impl Config {
 
         let _ = tokio::join!(save_clash_task, save_verge_task, save_profiles_task);
         logging!(info, Type::Config, "save all draft data finished");
-    }
-}
-
-fn sanitize_tunnels_proxy(config: &mut Mapping) {
-    if !config
-        .get("tunnels")
-        .and_then(|v| v.as_sequence())
-        .is_some_and(|t| tunnels_need_validation(t))
-    {
-        return;
-    }
-
-    let mut valid: HashSet<String> = HashSet::with_capacity(64);
-    collect_names(config, "proxies", &mut valid);
-    collect_names(config, "proxy-groups", &mut valid);
-
-    valid.insert("DIRECT".into());
-    valid.insert("REJECT".into());
-
-    let Some(tunnels) = config.get_mut("tunnels").and_then(|v| v.as_sequence_mut()) else {
-        return;
-    };
-
-    for item in tunnels {
-        let Some(tunnel) = item.as_mapping_mut() else { continue };
-
-        let Some(proxy_name) = tunnel.get("proxy").and_then(|v| v.as_str()) else {
-            continue;
-        };
-
-        if proxy_name == "DIRECT" || proxy_name == "REJECT" {
-            continue;
-        }
-
-        if !valid.contains(proxy_name) {
-            tunnel.remove("proxy");
-        }
-    }
-}
-
-fn tunnels_need_validation(tunnels: &[Value]) -> bool {
-    tunnels.iter().any(|item| {
-        item.as_mapping()
-            .and_then(|t| t.get("proxy"))
-            .and_then(|p| p.as_str())
-            .is_some_and(|name| name != "DIRECT" && name != "REJECT")
-    })
-}
-
-fn collect_names(config: &Mapping, list_key: &str, out: &mut HashSet<String>) {
-    let Some(Value::Sequence(seq)) = config.get(list_key) else {
-        return;
-    };
-
-    for item in seq {
-        let Value::Mapping(map) = item else {
-            continue;
-        };
-        if let Some(Value::String(n)) = map.get("name")
-            && !n.is_empty()
-        {
-            out.insert(n.into());
-        }
     }
 }

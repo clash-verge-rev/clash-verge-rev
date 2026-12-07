@@ -8,6 +8,7 @@ publish = false
 futures = { workspace = true }
 parking_lot = { workspace = true }
 tokio = { workspace = true }
+tokio-util = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
