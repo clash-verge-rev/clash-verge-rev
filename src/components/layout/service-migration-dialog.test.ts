@@ -60,34 +60,20 @@ it.each([
   },
 )
 
-it('reports the permission refusal and finishes after installation falls back to Sidecar', async () => {
-  store.runState = {
-    service: 'notInstalled',
-    mode: 'NotRunning',
-  } as unknown as RunState
-  const reason = 'core path C:\\ is writable by Everyone'
-  vi.mocked(installService).mockResolvedValue({ status: 'sidecar', reason })
-  vi.mocked(getRuntimeState).mockResolvedValue({
-    service: 'unavailable',
-    mode: 'Sidecar',
-    sidecarAllowed: true,
-    serviceNeedsAttention: false,
-  } as RunState)
+it('leaves the choice open when installation fails', async () => {
+  store.runState = { service: 'notInstalled', mode: 'NotRunning' } as RunState
+  const error = new Error('core path is writable by Everyone')
+  vi.mocked(installService).mockRejectedValue(error)
+  vi.mocked(getRuntimeState).mockResolvedValue(store.runState)
 
-  const dialog = ServiceMigrationDialog()
-  dialog.props.onOk()
-  await vi.waitFor(() => {
-    expect(showNotice.warning).toHaveBeenCalledWith(
-      'settings.feedback.notifications.clashService.permissionFallback',
-      { reason },
-      0,
-    )
-  })
-
+  ServiceMigrationDialog().props.onOk()
+  await vi.waitFor(() => expect(getRuntimeState).toHaveBeenCalled())
+  expect(showNotice.error).toHaveBeenCalledWith(
+    'layout.components.serviceMigration.errors.actionFailed',
+    error,
+  )
   expect(restartCore).not.toHaveBeenCalled()
-  expect(showNotice.error).not.toHaveBeenCalled()
-  expect(showNotice.success).not.toHaveBeenCalled()
-  expect(vi.mocked(useState).mock.results[2].value[1]).toHaveBeenLastCalledWith(
+  expect(vi.mocked(useState).mock.results[2].value[1]).not.toHaveBeenCalledWith(
     false,
   )
 })

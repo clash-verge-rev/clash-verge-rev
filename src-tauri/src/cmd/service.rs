@@ -8,17 +8,7 @@ use crate::{
     },
 };
 
-#[derive(Debug, PartialEq, Eq, serde::Serialize, specta::Type)]
-#[serde(tag = "status", rename_all = "camelCase")]
-pub enum ServiceInstallOutcome {
-    Installed,
-    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
-    Sidecar {
-        reason: String,
-    },
-}
-
-async fn execute_service_operation_sync(status: ServiceStatus, error_code: &str) -> CmdResult<ServiceInstallOutcome> {
+async fn execute_service_operation_sync(status: ServiceStatus, error_code: &str) -> CmdResult {
     let manager = CoreManager::global();
     let result = {
         let _lifecycle = manager.lifecycle_lock.lock().await;
@@ -26,63 +16,17 @@ async fn execute_service_operation_sync(status: ServiceStatus, error_code: &str)
             &status,
             ServiceStatus::ReinstallRequired | ServiceStatus::ForceReinstallRequired
         ) {
-            manager
-                .controlled_stop_core_inner()
-                .await
-                .map_err(|error| proxy_aware_coded_error(&error, error_code))?;
+            manager.maintain_service(status).await
+        } else {
+            SERVICE_MANAGER.handle_service_status(status).await
         }
-        SERVICE_MANAGER.handle_service_status(status).await
     };
-    #[cfg(windows)]
-    return finish_service_installation(result, error_code, async |reason| {
-        manager.continue_with_sidecar(Some(reason)).await
-    })
-    .await;
-
-    #[cfg(not(windows))]
-    result
-        .map(|()| ServiceInstallOutcome::Installed)
-        .map_err(|error| proxy_aware_coded_error(&error, error_code))
-}
-
-#[cfg(any(windows, test))]
-async fn finish_service_installation<Fallback>(
-    installation: anyhow::Result<()>,
-    error_code: &str,
-    fallback: Fallback,
-) -> CmdResult<ServiceInstallOutcome>
-where
-    Fallback: AsyncFnOnce(&str) -> anyhow::Result<()>,
-{
-    let Err(error) = installation else {
-        return Ok(ServiceInstallOutcome::Installed);
-    };
-    let Some(failure) = error.downcast_ref::<clash_verge_service_ipc::management::InstallationVerificationError>()
-    else {
-        return Err(proxy_aware_coded_error(&error, error_code));
-    };
-    let reasons = failure
-        .status
-        .cores
-        .iter()
-        .filter_map(|core| match &core.availability {
-            clash_verge_service_ipc::CoreAvailability::Rejected { reason } => Some(format!("{}: {reason}", core.name)),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    if reasons.is_empty() {
-        return Err(proxy_aware_coded_error(&error, error_code));
-    }
-    let reason = reasons.join("\n");
-    fallback(reason.as_str())
-        .await
-        .map_err(|error| proxy_aware_coded_error(&error, "SERVICE_SIDECAR_FAILED"))?;
-    Ok(ServiceInstallOutcome::Sidecar { reason })
+    result.map_err(|error| proxy_aware_coded_error(&error, error_code))
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn install_service() -> CmdResult<ServiceInstallOutcome> {
+pub async fn install_service() -> CmdResult {
     execute_service_operation_sync(ServiceStatus::InstallRequired, "SERVICE_INSTALL_FAILED").await
 }
 
@@ -97,13 +41,13 @@ pub async fn uninstall_service() -> CmdResult {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn reinstall_service() -> CmdResult<ServiceInstallOutcome> {
+pub async fn reinstall_service() -> CmdResult {
     execute_service_operation_sync(ServiceStatus::ReinstallRequired, "SERVICE_REINSTALL_FAILED").await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn repair_service() -> CmdResult<ServiceInstallOutcome> {
+pub async fn repair_service() -> CmdResult {
     execute_service_operation_sync(ServiceStatus::ForceReinstallRequired, "SERVICE_REPAIR_FAILED").await
 }
 
@@ -111,7 +55,7 @@ pub async fn repair_service() -> CmdResult<ServiceInstallOutcome> {
 #[specta::specta]
 pub async fn continue_with_sidecar() -> CmdResult {
     crate::core::CoreManager::global()
-        .continue_with_sidecar(None)
+        .continue_with_sidecar()
         .await
         .map_err(|error| proxy_aware_coded_error(&error, "SERVICE_SIDECAR_FAILED"))
 }
@@ -120,12 +64,6 @@ pub async fn continue_with_sidecar() -> CmdResult {
 #[specta::specta]
 pub fn get_sidecar_failure() -> crate::core::notification::SidecarFailureSnapshot {
     crate::core::notification::sidecar_failure_snapshot()
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn take_service_fallback_notice() -> Option<crate::core::service::ServiceFallbackNotice> {
-    crate::core::service::take_service_fallback_notice()
 }
 
 #[tauri::command]
@@ -151,74 +89,5 @@ pub fn take_service_owner_notice() -> Option<String> {
 pub fn sync_runtime_providers() {
     if matches!(*CoreManager::global().get_running_mode(), RunningMode::Service) {
         request_runtime_provider_sync(timing::RUNTIME_PROVIDER_SETTLE);
-    }
-}
-
-#[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests assert by panicking")]
-mod tests {
-    use super::{ServiceInstallOutcome, finish_service_installation};
-    use clash_verge_service_ipc::{
-        CoreAvailability, CoreInspection, InstallationStatus, ProtocolInfo, management::InstallationVerificationError,
-    };
-    use std::cell::Cell;
-
-    #[tokio::test]
-    async fn rejected_installation_reports_sidecar_only_after_successful_continuation() {
-        let reason = "core path C:\\ is writable by Everyone";
-        for (availability, fallback_ready) in [
-            (None, false),
-            (Some(CoreAvailability::Missing), false),
-            (Some(CoreAvailability::DigestMismatch), false),
-            (Some(CoreAvailability::Rejected { reason: reason.into() }), false),
-            (Some(CoreAvailability::Rejected { reason: reason.into() }), true),
-        ] {
-            let fallback_called = Cell::new(false);
-            let rejected = matches!(&availability, Some(CoreAvailability::Rejected { .. }));
-            let error = match availability {
-                Some(availability) => anyhow::Error::new(InstallationVerificationError {
-                    status: InstallationStatus {
-                        service_sha256: String::new(),
-                        protocol: ProtocolInfo::current(),
-                        cores: vec![CoreInspection {
-                            name: "verge-mihomo.exe".into(),
-                            availability,
-                        }],
-                        core_busy: false,
-                    },
-                }),
-                None => anyhow::anyhow!("{reason}"),
-            }
-            .context("install service failed");
-            let result = finish_service_installation(Err(error), "SERVICE_INSTALL_FAILED", async |_| {
-                fallback_called.set(true);
-                anyhow::ensure!(fallback_ready, "another core is running");
-                Ok(())
-            })
-            .await;
-
-            assert_eq!(fallback_called.get(), rejected);
-            if rejected && fallback_ready {
-                assert_eq!(
-                    result,
-                    Ok(ServiceInstallOutcome::Sidecar {
-                        reason: format!("verge-mihomo.exe: {reason}")
-                    })
-                );
-            } else {
-                let error = result.expect_err("an unavailable fallback must remain an error");
-                assert_eq!(
-                    error.code.as_deref(),
-                    Some(if rejected {
-                        "SERVICE_SIDECAR_FAILED"
-                    } else {
-                        "SERVICE_INSTALL_FAILED"
-                    })
-                );
-                if rejected {
-                    assert!(error.detail.contains("another core is running"));
-                }
-            }
-        }
     }
 }

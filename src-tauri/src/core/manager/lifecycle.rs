@@ -188,48 +188,6 @@ where
     apply_proxy().await
 }
 
-#[cfg(any(target_os = "windows", test))]
-async fn run_service_start_with_sidecar_fallback<Start, StartFuture, Check, CheckFuture, Fallback, FallbackFuture>(
-    start_service: Start,
-    confirm_idle: Check,
-    start_sidecar: Fallback,
-    record_unavailable: impl FnOnce(std::string::String),
-) -> Result<()>
-where
-    Start: FnOnce() -> StartFuture,
-    StartFuture: std::future::Future<Output = Result<()>>,
-    Check: FnOnce() -> CheckFuture,
-    CheckFuture: std::future::Future<Output = Result<()>>,
-    Fallback: FnOnce(anyhow::Error) -> FallbackFuture,
-    FallbackFuture: std::future::Future<Output = Result<()>>,
-{
-    let Err(error) = start_service().await else {
-        return Ok(());
-    };
-    let refusal = error.downcast_ref::<crate::core::service::ServiceStartRefusal>();
-    let location_refused = refusal.is_some_and(|refusal| {
-        refusal.code == clash_verge_service_ipc::ServiceErrorCode::InvalidInstallLocation as u16
-    });
-    if refusal.is_some() && !location_refused {
-        return Err(error);
-    }
-    // A lost start response can hide a running core; the shared check must resolve occupancy.
-    if let Err(probe_error) = confirm_idle().await {
-        let error = error.context(format!("Sidecar fallback was not safe: {probe_error:#}"));
-        record_unavailable(format!("{error:#}"));
-        return Err(error);
-    }
-    logging!(
-        warn,
-        Type::Core,
-        "Service could not start the core; falling back to Sidecar: {error:#}"
-    );
-    let reason = format!("{error:#}");
-    start_sidecar(error)
-        .await
-        .map_err(|error| error.context(format!("Sidecar fallback failed after Service failure: {reason}")))
-}
-
 async fn run_sidecar_termination_transition<Clear, ClearFuture, Terminate, TerminateFuture>(
     clear_proxy: Clear,
     terminate_sidecar: Terminate,
@@ -308,11 +266,16 @@ where
     restore_proxy().await
 }
 
+enum UninstallFailure {
+    Maintenance(anyhow::Error),
+    Sidecar(anyhow::Error),
+}
+
 async fn run_uninstall_transition<Uninstall, UninstallFuture, Prepare, PrepareFuture, Start, StartFuture>(
     uninstall: Uninstall,
     prepare_sidecar: Prepare,
     start_sidecar: Start,
-) -> Result<()>
+) -> Result<(), UninstallFailure>
 where
     Uninstall: FnOnce() -> UninstallFuture,
     UninstallFuture: std::future::Future<Output = Result<()>>,
@@ -321,16 +284,12 @@ where
     Start: FnOnce() -> StartFuture,
     StartFuture: std::future::Future<Output = Result<()>>,
 {
-    uninstall().await?;
-    prepare_sidecar().await?;
-    start_sidecar().await
+    uninstall().await.map_err(UninstallFailure::Maintenance)?;
+    prepare_sidecar().await.map_err(UninstallFailure::Sidecar)?;
+    start_sidecar().await.map_err(UninstallFailure::Sidecar)
 }
 
-fn report_sidecar_failure(error: anyhow::Error, service_rejection: Option<&str>) -> anyhow::Error {
-    let error = match service_rejection {
-        Some(reason) => error.context(format!("Service core rejected: {reason}; Sidecar fallback failed")),
-        None => error,
-    };
+fn report_sidecar_failure(error: anyhow::Error) -> anyhow::Error {
     // Proxy failures have their own pending state and recovery dialog.
     if SysproxyFailure::from_chain(&error).is_none() {
         crate::core::notification::record_sidecar_failure(format!("{error:#}").into());
@@ -368,12 +327,11 @@ impl CoreManager {
     }
 
     #[tracing::instrument(skip_all, level = "info", fields(status = tracing::field::Empty, tun_disabled = false, readiness_generation = tracing::field::Empty))]
-    pub async fn continue_with_sidecar(&self, service_rejection: Option<&str>) -> Result<()> {
+    pub async fn continue_with_sidecar(&self) -> Result<()> {
         if !self.try_start_config_update() {
-            return Err(report_sidecar_failure(
-                anyhow::anyhow!("configuration update is already running"),
-                service_rejection,
-            ));
+            return Err(report_sidecar_failure(anyhow::anyhow!(
+                "configuration update is already running"
+            )));
         }
         let _config_update = DropGuard::new((), |()| {
             self.finish_config_update();
@@ -390,11 +348,8 @@ impl CoreManager {
             if !can_allow_sidecar_for_session(&mode, &status) {
                 anyhow::bail!("Sidecar continuation is not allowed from {mode:?} / {status:?}");
             }
-            #[cfg(target_os = "windows")]
             if matches!(*mode, RunningMode::NotRunning) {
-                clash_verge_service_ipc::execution::check_sidecar_available()
-                    .await
-                    .map_err(super::state::explain_core_occupancy)?;
+                crate::core::service::release_service_core_for_sidecar().await?;
             }
             if !matches!(status, ServiceStatus::SidecarAllowed) {
                 SERVICE_MANAGER.allow_sidecar_for_session()?;
@@ -447,7 +402,7 @@ impl CoreManager {
             Ok(())
         }
         .await;
-        result.map_err(|error| report_sidecar_failure(error, service_rejection))
+        result.map_err(report_sidecar_failure)
     }
 
     #[tracing::instrument(skip_all, level = "info", fields(readiness_generation = tracing::field::Empty))]
@@ -462,14 +417,8 @@ impl CoreManager {
         let _config_write = Config::lock_config_write().await;
         let _life = self.lifecycle_lock.lock().await;
 
-        self.controlled_stop_core_inner().await?;
-
         let result = run_uninstall_transition(
-            || async {
-                SERVICE_MANAGER
-                    .handle_service_status(ServiceStatus::UninstallRequired)
-                    .await
-            },
+            || self.maintain_service(ServiceStatus::UninstallRequired),
             || async {
                 // Must be asked after the uninstall: until then the Service still makes TUN capable.
                 let tun_enabled = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
@@ -495,12 +444,55 @@ impl CoreManager {
         )
         .await;
 
-        if let Err(error) = result {
-            if let Err(cleanup_error) = self.rollback_failed_sidecar_transition().await {
-                return Err(proxy_control::rollback_failure(error, cleanup_error)
-                    .context("failed to clear the proxy before rolling back"));
+        match result {
+            Ok(()) => Ok(()),
+            Err(UninstallFailure::Maintenance(error)) => Err(error),
+            Err(UninstallFailure::Sidecar(error)) => {
+                let error = match self.rollback_failed_sidecar_transition().await {
+                    Ok(()) => error,
+                    Err(cleanup) => proxy_control::rollback_failure(error, cleanup),
+                };
+                let error = report_sidecar_failure(error.context("Service uninstalled; Sidecar startup failed"));
+                logging!(warn, Type::Core, "{error:#}");
+                Ok(())
             }
-            return Err(error);
+        }
+    }
+
+    /// The caller holds the lifecycle lock across both preparation and the privileged operation.
+    pub(crate) async fn maintain_service(&self, status: ServiceStatus) -> Result<()> {
+        let mode = *self.get_running_mode();
+        let uninstall = matches!(status, ServiceStatus::UninstallRequired);
+        let legacy = (uninstall || mode == RunningMode::Service)
+            && matches!(
+                tokio::time::timeout(std::time::Duration::from_secs(2), clash_verge_service_ipc::get_version()).await,
+                Ok(Ok(reply)) if reply.code == 0 && reply.data.as_ref().is_some_and(|info| {
+                    info.protocol.epoch == 2 && info.protocol.revision > 0 && !info.build_version.is_empty()
+                })
+            );
+        if legacy && mode == RunningMode::Service {
+            // The helper stops the old daemon and checks its child under the service owner lock.
+            #[cfg(target_os = "macos")]
+            warn_if_guard_lingers(proxy_control::stop_guard().await);
+            #[cfg(not(target_os = "macos"))]
+            proxy_control::clear().await?;
+        } else {
+            self.controlled_stop_core_inner().await?;
+        }
+        if uninstall && !legacy {
+            crate::core::service::release_service_core_for_sidecar().await?;
+        }
+        SERVICE_MANAGER.handle_service_status(status).await?;
+        if legacy {
+            crate::core::service::discard_replaced_service_session();
+            if mode == RunningMode::Service {
+                // A repaired daemon can restore its core; this GUI must acquire a fresh session.
+                self.core_stopped();
+                #[cfg(target_os = "macos")]
+                if uninstall {
+                    crate::utils::resolve::dns::sync_public_dns().await;
+                }
+            }
         }
         Ok(())
     }
@@ -638,8 +630,6 @@ impl CoreManager {
             self.rollback_failed_start().await;
             #[cfg(target_os = "macos")]
             crate::utils::resolve::dns::sync_public_dns().await;
-            #[cfg(target_os = "windows")]
-            self.try_sidecar_after_service_unavailable().await?;
             return Ok(());
         }
         if Handle::global().is_exiting() {
@@ -648,27 +638,15 @@ impl CoreManager {
         }
 
         let result = match startup {
-            StartupDecision::Service => {
-                #[cfg(target_os = "windows")]
+            StartupDecision::Service => self.start_core_by_service().await.inspect_err(|error| {
+                if error
+                    .downcast_ref::<crate::core::service::ServiceStartRefusal>()
+                    .is_none()
                 {
-                    run_service_start_with_sidecar_fallback(
-                        || self.start_core_by_service(),
-                        || async {
-                            clash_verge_service_ipc::execution::check_sidecar_available()
-                                .await
-                                .map_err(super::state::explain_core_occupancy)
-                        },
-                        |error| self.start_sidecar_after_service_failure(error),
-                        |reason| {
-                            crate::core::runstate::RUN_STATE
-                                .observe(crate::core::runstate::ServiceHealth::Unavailable(reason));
-                        },
-                    )
-                    .await
+                    crate::core::runstate::RUN_STATE
+                        .observe(crate::core::runstate::ServiceHealth::Unavailable(format!("{error:#}")));
                 }
-                #[cfg(not(target_os = "windows"))]
-                self.start_core_by_service().await
-            }
+            }),
             StartupDecision::Sidecar => self.start_core_by_sidecar().await,
             StartupDecision::Wait => Ok(()),
         };
@@ -682,53 +660,6 @@ impl CoreManager {
         }
 
         result
-    }
-
-    #[cfg(target_os = "windows")]
-    async fn try_sidecar_after_service_unavailable(&self) -> Result<()> {
-        use crate::core::runstate::{RUN_STATE, ServiceHealth};
-
-        let state = RUN_STATE.state();
-        if state.pending.is_some() || state.op_in_flight || Handle::global().is_exiting() {
-            return Ok(());
-        }
-        let reason = match state.health {
-            ServiceHealth::Unavailable(reason) => reason,
-            ServiceHealth::VersionMismatch => "registered service is unavailable or incompatible".to_owned(),
-            _ => return Ok(()),
-        };
-        if let Err(error) = clash_verge_service_ipc::execution::check_sidecar_available()
-            .await
-            .map_err(super::state::explain_core_occupancy)
-        {
-            logging!(
-                warn,
-                Type::Core,
-                "Service unavailable ({reason}); Sidecar fallback withheld: {error:#}"
-            );
-            return Ok(());
-        }
-        self.start_sidecar_after_service_failure(anyhow::anyhow!(reason)).await
-    }
-
-    #[cfg(target_os = "windows")]
-    async fn start_sidecar_after_service_failure(&self, error: anyhow::Error) -> Result<()> {
-        use crate::core::runstate::RUN_STATE;
-
-        if Handle::global().is_exiting() {
-            return Err(error.context("application exited before Sidecar fallback"));
-        }
-        let reason = format!("{error:#}");
-        RUN_STATE.allow_sidecar_after_service_refusal(reason.clone())?;
-        logging!(warn, Type::Core, "Starting Sidecar with Service unavailable: {reason}");
-        let result = self.start_core_by_sidecar().await;
-        if result.is_err() {
-            SERVICE_MANAGER.withdraw_sidecar_allowance();
-            self.rollback_failed_start().await;
-        } else {
-            crate::core::service::notify_service_fallback(&reason);
-        }
-        result.map_err(|error| error.context(format!("Service failure before Sidecar startup: {reason}")))
     }
 
     #[tracing::instrument(skip_all, level = "info", fields(mode = ?*self.get_running_mode()))]
@@ -846,13 +777,6 @@ impl CoreManager {
         let is_admin = is_current_app_handle_admin(Handle::app_handle());
 
         if !should_wait_for_service(tun_enabled, service_ready, is_admin) {
-            if tun_enabled && !service_ready && is_admin {
-                logging!(
-                    info,
-                    Type::Core,
-                    "service unavailable while app is elevated; starting sidecar immediately"
-                );
-            }
             return;
         }
 
@@ -865,8 +789,6 @@ impl CoreManager {
             return;
         }
 
-        // Failing to become ready is not fatal here: the caller falls back to Sidecar, and a
-        // transient transport failure must not overwrite the last confirmed install state.
         let attempts = (timing::SERVICE_WAIT_MAX.as_millis() / timing::SERVICE_WAIT_INTERVAL.as_millis()) as usize;
         let wait = crate::core::runstate::RUN_STATE.await_ready(attempts, timing::SERVICE_WAIT_INTERVAL);
         let _ = tokio::time::timeout(timing::SERVICE_WAIT_MAX, wait).await;
@@ -953,7 +875,18 @@ mod tests {
                 .and_then(|failed| steps.iter().position(|step| *step == failed).map(|index| index + 1))
                 .unwrap_or(steps.len());
             assert_eq!(&*calls.lock(), &steps[..expected_len]);
-            assert_eq!(result.is_err(), fail_at.is_some());
+            assert!(
+                matches!(
+                    (fail_at, result),
+                    (None, Ok(()))
+                        | (Some("uninstall"), Err(super::UninstallFailure::Maintenance(_)))
+                        | (
+                            Some("prepare-sidecar" | "start-sidecar"),
+                            Err(super::UninstallFailure::Sidecar(_))
+                        )
+                ),
+                "wrong uninstall outcome for {fail_at:?}"
+            );
         }
     }
 
@@ -1407,46 +1340,6 @@ mod tests {
         ];
         for status in &rejected_statuses {
             assert!(!can_allow_sidecar_for_session(&RunningMode::NotRunning, status));
-        }
-    }
-
-    #[tokio::test]
-    async fn blocked_windows_fallback_records_failure_without_starting_sidecar() {
-        use crate::core::runstate::{FakeEnv, RunStateStore, ServiceHealth};
-
-        for idle in [false, true] {
-            let store = RunStateStore::new(FakeEnv::new());
-            store.observe(ServiceHealth::Ready);
-            let started = AtomicBool::new(false);
-            let result = super::run_service_start_with_sidecar_fallback(
-                || async {
-                    Err(crate::core::service::ServiceStartRefusal {
-                        code: clash_verge_service_ipc::ServiceErrorCode::InvalidInstallLocation as u16,
-                        core_path: "verge-mihomo.exe".into(),
-                        message: "no administrator-approved copy is installed".into(),
-                    }
-                    .into())
-                },
-                || async move {
-                    anyhow::ensure!(idle, "another core is running");
-                    Ok(())
-                },
-                |_| async {
-                    started.store(true, Ordering::SeqCst);
-                    Ok(())
-                },
-                |reason| store.observe(ServiceHealth::Unavailable(reason)),
-            )
-            .await;
-
-            assert_eq!(started.load(Ordering::SeqCst), idle);
-            assert_eq!(result.is_ok(), idle);
-            assert!(!store.state().sidecar_allowed);
-            if !idle {
-                assert!(store.state().service_needs_attention());
-                assert!(!store.state().service_usable());
-                assert!(result.is_err_and(|error| format!("{error:#}").contains("another core is running")));
-            }
         }
     }
 

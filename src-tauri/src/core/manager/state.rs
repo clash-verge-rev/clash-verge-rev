@@ -11,27 +11,14 @@ use crate::{
 use anyhow::{Context as _, Result};
 use clash_verge_logging::Type;
 use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
-use futures::{
-    FutureExt as _,
-    future::{Map, Shared},
-};
+use futures::{FutureExt as _, future::Shared};
 use log::Level;
 use std::num::NonZeroUsize;
 use std::path::Path;
-use std::sync::Arc;
 use tauri_plugin_mihomo::MihomoExt as _;
 use tauri_plugin_shell::ShellExt as _;
 use tauri_plugin_shell::process::CommandChild;
-use tokio::task::{JoinError, JoinHandle};
-
-pub(super) fn explain_core_occupancy(error: anyhow::Error) -> anyhow::Error {
-    let detail = error.to_string();
-    if detail.starts_with("process verge-mihomo") && detail.ends_with("; refusing a second core") {
-        error.context(clash_verge_i18n::t!("core.alreadyRunning").into_owned())
-    } else {
-        error
-    }
-}
+use tokio::sync::oneshot;
 
 #[cfg(target_os = "windows")]
 fn sidecar_config_without_tun(yaml: &str) -> Result<std::string::String> {
@@ -146,18 +133,10 @@ fn should_clear_terminated_sidecar(
     matches!(running_mode, RunningMode::Sidecar) && current_generation == Some(terminated_generation)
 }
 
-type ShareExitResult = fn(Result<(), JoinError>) -> Result<(), Arc<JoinError>>;
-type SidecarExit = Shared<Map<JoinHandle<()>, ShareExitResult>>;
-
-fn share_exit(exit: JoinHandle<()>) -> SidecarExit {
-    let share_error: ShareExitResult = |result| result.map_err(Arc::new);
-    exit.map(share_error).shared()
-}
-
 #[derive(Debug, Default)]
 pub(super) struct SidecarSession {
     process: Option<SidecarProcess>,
-    exit: Option<SidecarExit>,
+    exit: Option<Shared<oneshot::Receiver<()>>>,
 }
 
 #[derive(Debug)]
@@ -195,10 +174,7 @@ impl CoreManager {
     #[tracing::instrument(skip_all, level = "info", fields(pid = tracing::field::Empty))]
     pub(super) async fn start_core_by_sidecar(&self) -> Result<()> {
         self.wait_for_sidecar_exit().await?;
-        let execution = clash_verge_service_ipc::execution::reserve_sidecar()
-            .await
-            .inspect_err(service::record_residual_service)
-            .map_err(explain_core_occupancy)?;
+        service::require_service_core_released()?;
         self.core_stopped();
 
         let sidecar_ipc = dirs::sidecar_ipc_path()?;
@@ -221,13 +197,11 @@ impl CoreManager {
         #[cfg(unix)]
         discard_unwritable_core_cache(&config_dir);
 
-        #[cfg(unix)]
-        let previous_mask = unsafe { tauri_plugin_clash_verge_sysinfo::libc::umask(0o077) };
         let command = app_handle
             .shell()
             .sidecar(clash_core.as_str())
             .map_err(|error| anyhow::anyhow!("failed to build sidecar command for core {clash_core:?}: {error:#}"))?;
-        let command = command.args([
+        let command = command.kill_on_drop(true).args([
             "-d",
             dirs::path_to_str(&config_dir)?,
             "-f",
@@ -244,6 +218,13 @@ impl CoreManager {
             "LISTEN_NAMEDPIPE_SDDL",
             crate::core::owner_identity::current_user_pipe_sddl()?,
         );
+        #[cfg(unix)]
+        let restore_mask = std::mem::DropGuard::new(
+            unsafe { tauri_plugin_clash_verge_sysinfo::libc::umask(0o077) },
+            |mask| {
+                unsafe { tauri_plugin_clash_verge_sysinfo::libc::umask(mask) };
+            },
+        );
         let (mut rx, child) = command.spawn().map_err(|error| {
             anyhow::anyhow!(
                 "failed to start sidecar core {clash_core:?} with config {} and data directory {}: {error:#}",
@@ -251,35 +232,10 @@ impl CoreManager {
                 config_dir.display()
             )
         })?;
-        let (terminated, termination) = tokio::sync::oneshot::channel();
-        let exit = execution.release_after_exit(child.pid(), termination);
-        self.sidecar.lock().exit = Some(share_exit(exit));
-        #[cfg(target_os = "windows")]
-        let job = {
-            match create_and_assign_sidecar_job(child.pid()) {
-                Ok(job) => job,
-                Err(job_error) => {
-                    let pid = child.pid();
-
-                    let error = match child.kill() {
-                        Ok(()) => job_error,
-                        Err(kill_error) => anyhow::anyhow!(
-                            "failed to configure Job Object for sidecar PID {pid}: \
-                            {job_error:#}; failed to terminate child: {kill_error:#}"
-                        ),
-                    };
-
-                    logging!(error, Type::Core, "Failed to start sidecar: {error:#}");
-                    return Err(error);
-                }
-            }
-        };
-
         #[cfg(unix)]
-        unsafe {
-            tauri_plugin_clash_verge_sysinfo::libc::umask(previous_mask)
-        };
-
+        drop(restore_mask);
+        let (terminated, termination) = oneshot::channel();
+        self.sidecar.lock().exit = Some(termination.shared());
         let pid = child.pid();
         tracing::Span::current().record("pid", pid);
 
@@ -317,6 +273,30 @@ impl CoreManager {
             }
         });
 
+        #[cfg(target_os = "windows")]
+        let job = {
+            match create_and_assign_sidecar_job(child.pid()) {
+                Ok(job) => job,
+                Err(job_error) => {
+                    let pid = child.pid();
+
+                    let error = match child.kill() {
+                        Ok(()) => {
+                            self.sidecar.lock().exit.take();
+                            job_error
+                        }
+                        Err(kill_error) => anyhow::anyhow!(
+                            "failed to configure Job Object for sidecar PID {pid}: \
+                            {job_error:#}; failed to terminate child: {kill_error:#}"
+                        ),
+                    };
+
+                    logging!(error, Type::Core, "Failed to start sidecar: {error:#}");
+                    return Err(error);
+                }
+            }
+        };
+
         let readiness = poll_sidecar_readiness(SIDECAR_READINESS_ATTEMPTS, SIDECAR_READINESS_INTERVAL, || async {
             tokio::time::timeout(SIDECAR_READINESS_PROBE_TIMEOUT, async {
                 handle::Handle::mihomo().get_version().await
@@ -330,7 +310,10 @@ impl CoreManager {
             proxy_control::stop_guard().await;
             self.core_stopped();
             return match child.kill() {
-                Ok(()) => Err(readiness_error),
+                Ok(()) => {
+                    self.sidecar.lock().exit.take();
+                    Err(readiness_error)
+                }
                 Err(kill_error) => Err(anyhow::anyhow!(
                     "{readiness_error:#}; failed to terminate unready sidecar PID {pid}: {kill_error:#}"
                 )),
@@ -358,8 +341,11 @@ impl CoreManager {
             #[cfg(target_os = "windows")]
             drop(process.job);
 
-            if let Err(error) = process.child.kill() {
-                logging!(warn, Type::Core, "failed to terminate sidecar PID {pid}: {error:#}");
+            match process.child.kill() {
+                Ok(()) => {
+                    self.sidecar.lock().exit.take();
+                }
+                Err(error) => logging!(warn, Type::Core, "failed to terminate sidecar PID {pid}: {error:#}"),
             }
         }
         let result = self.wait_for_sidecar_exit().await;
@@ -393,12 +379,13 @@ impl CoreManager {
 
     #[tracing::instrument(skip_all, level = "info", fields(config_file = %config_file.display()))]
     pub(super) async fn start_core_by_service_with_config(&self, config_file: &Path) -> Result<()> {
-        // 交接时等待 sidecar 释放 ext-controller 通道。
+        self.wait_for_sidecar_exit().await?;
+        let start = tokio::sync::OnceCell::new();
         #[cfg(target_os = "windows")]
         {
             use crate::constants::timing;
             retry_service_start(timing::SERVICE_START_RETRIES, timing::SERVICE_START_RETRY_DELAY, || {
-                service::run_core_by_service(config_file)
+                service::run_core_by_service(config_file, &start)
             })
             .await?;
             self.mark_core_ready();
@@ -410,7 +397,7 @@ impl CoreManager {
 
         #[cfg(not(target_os = "windows"))]
         {
-            service::run_core_by_service(config_file).await?;
+            service::run_core_by_service(config_file, &start).await?;
             self.mark_core_ready();
             self.core_started(RunningMode::Service);
             self.restore_selected_nodes().await;
@@ -555,20 +542,6 @@ mod readiness_tests {
         },
         time::Duration,
     };
-
-    #[test]
-    fn core_occupancy_explanation_preserves_the_original_error() {
-        for detail in [
-            "process verge-mihomo remains after IPC failure; refusing a second core",
-            "process verge-mihomo-alpha.exe (PID 123) is still running; refusing a second core",
-        ] {
-            let error = super::explain_core_occupancy(anyhow::anyhow!(detail));
-            assert_eq!(error.to_string(), clash_verge_i18n::t!("core.alreadyRunning"));
-            assert_eq!(error.root_cause().to_string(), detail);
-        }
-        let error = super::explain_core_occupancy(anyhow::anyhow!("could not inspect remaining cores"));
-        assert_eq!(error.to_string(), "could not inspect remaining cores");
-    }
 
     #[tokio::test]
     async fn sidecar_readiness_poll_is_bounded_and_accepts_a_real_api_response() -> anyhow::Result<()> {
@@ -727,6 +700,65 @@ mod tests {
             "child should be terminated after the job handle is dropped"
         );
 
+        Ok(())
+    }
+
+    #[test]
+    fn forced_parent_exit_releases_the_sidecar_job() -> Result<()> {
+        use std::io::{BufRead as _, BufReader, Write as _};
+        use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+        use windows_sys::Win32::{
+            Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
+            System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
+        };
+
+        const HELPER: &str = "CVR_TEST_SIDECAR_JOB_PARENT";
+        if std::env::var_os(HELPER).is_some() {
+            let mut child = spawn_long_lived()?;
+            let _job = create_and_assign_sidecar_job(child.id()).inspect_err(|_| {
+                let _ = child.kill();
+                let _ = child.wait();
+            })?;
+            println!("\nSIDECAR_PID={}", child.id());
+            std::io::stdout().flush()?;
+            std::io::stdin().read_line(&mut String::new())?;
+            return Ok(());
+        }
+
+        let mut parent = std::mem::DropGuard::new(
+            Command::new(std::env::current_exe()?)
+                .args(["forced_parent_exit_releases_the_sidecar_job", "--nocapture"])
+                .env(HELPER, "1")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()?,
+            |mut parent| {
+                let _ = parent.kill();
+                let _ = parent.wait();
+            },
+        );
+        let stdout = parent
+            .stdout
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("missing helper stdout"))?;
+        let mut pid = None;
+        for line in BufReader::new(stdout).lines() {
+            if let Some(value) = line?.strip_prefix("SIDECAR_PID=") {
+                pid = Some(value.parse()?);
+                break;
+            }
+        }
+        let pid = pid.ok_or_else(|| anyhow::anyhow!("helper did not report its child"))?;
+        let raw = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+        anyhow::ensure!(!raw.is_null(), "could not open helper child {pid}");
+        let child = unsafe { OwnedHandle::from_raw_handle(raw) };
+        assert_eq!(unsafe { WaitForSingleObject(child.as_raw_handle(), 0) }, WAIT_TIMEOUT);
+        parent.kill()?;
+        parent.wait()?;
+        assert_eq!(
+            unsafe { WaitForSingleObject(child.as_raw_handle(), 5000) },
+            WAIT_OBJECT_0
+        );
         Ok(())
     }
 

@@ -88,8 +88,8 @@ fn plan_config_application(attempt: &StageAttempt) -> ConfigApplication {
     }
 }
 
-async fn ask_to_stage(path: &std::path::Path) -> StageAttempt {
-    match crate::core::service::stage_runtime_by_service(path).await {
+async fn ask_to_stage(path: &std::path::Path, session: &clash_verge_service_ipc::OwnerSessionProof) -> StageAttempt {
+    match crate::core::service::stage_runtime_by_service(path, session).await {
         Ok(StageRequest::Answered(outcome)) => StageAttempt::Answered(outcome),
         Ok(StageRequest::Refused { code, message }) => {
             let message = message.into();
@@ -433,10 +433,10 @@ impl CoreManager {
     }
 
     async fn attempt_staging(&self, path: &std::path::Path) -> StageAttempt {
-        if !crate::core::service::active_service_supports_runtime_staging() {
+        let Ok(session) = crate::core::service::active_service_session() else {
             return StageAttempt::Unsupported;
-        }
-        stage_with_confirmation(timing::STAGE_CONFIRM_TIMEOUT, || ask_to_stage(path)).await
+        };
+        stage_with_confirmation(timing::STAGE_CONFIRM_TIMEOUT, || ask_to_stage(path, &session)).await
     }
 
     /// Reload the Core from `path`, and replace the Core if it will not take it.
