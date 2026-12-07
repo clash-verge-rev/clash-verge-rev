@@ -73,6 +73,17 @@ Entre em [@clash_verge_rev](https://t.me/clash_verge_re) para acompanhar as novi
 - 🎁 Teste gratuito de 14 dias do plano Premium — experimente antes de pagar: 👉 [Testar grátis](https://gptkefu.com)
 - 📢 Canal do Telegram do atendimento com IA: [@crisp_ai](https://t.me/crisp_ai)
 
+### ⚡️ [Anyuse — Busca global, monitoramento de redes sociais e APIs multimodais para agentes de IA em um só lugar](https://anyuse.app/?utm_source=clash-verge-rev)
+
+> Para usar IA do exterior, o acesso à rede é só o primeiro passo — o mais chato é que cada ferramenta estrangeira exige cadastro próprio, passar por controles de risco, vincular um cartão em moeda estrangeira e pagar uma assinatura mensal. Com uma única conta Anyuse, conecte todas essas capacidades externas ao seu Agent de uma vez.
+
+- 📡 **Monitoramento de redes sociais chinesas e internacionais e leitura de conteúdo**: sem manter contas nem brigar com sistemas antiscraping, acompanhe diretamente a atividade de contas, publicações, comentários e tendências do **X (Twitter), YouTube, TikTok, Instagram**, além de **Xiaohongshu, Douyin e contas oficiais do WeChat**.
+- 🌐 **Busca na web em tempo real e extração de páginas**: reúne as capacidades de busca e análise de páginas de **Google, Exa, Tavily, Firecrawl, Jina** e outros (o catálogo de capacidades é atualizado continuamente), para que a IA obtenha informações públicas de primeira mão a qualquer momento.
+- 🎨 **Acesso unificado aos principais modelos de imagem, vídeo e multimodais**: um único ponto de entrada para modelos multimodais como **GPT Image, Flux, Seedream, Kling, Seedance**, além de síntese e transcrição de voz, conversão de documentos e OCR — sem precisar assinar planos em todo lugar.
+- 🔌 **Suporte nativo a MCP / CLI / HTTP API**: uma única linha de configuração conecta diretamente a clientes populares como **Claude Code, Codex, Cursor, Claude.ai, Cherry Studio, OpenClaw**; também há suporte a @anyuse/cli e a uma API padrão para integrar em scripts.
+- 💳 **Recarga via Alipay / WeChat, pagamento por uso sem acumular mensalidades**: adeus à barreira do cartão em moeda estrangeira e ao monte de assinaturas paradas — um único saldo, do qual só é descontado o que você usa; cada chamada tem o preço informado antes, com orçamento por chamada e limite de gasto por API Key, para que o Agent não estoure seu saldo.
+- 🎁 **Novos usuários ganham US$ 1 em créditos de teste grátis ao se cadastrar e verificar o e-mail** — primeiro faça funcionar, depois recarregue: 👉 [Experimentar o Anyuse agora](https://anyuse.app/?utm_source=clash-verge-rev)
+
 ---
 
 ## Funcionalidades

@@ -73,6 +73,17 @@ Consulta la [documentación del proyecto](https://clash-verge-rev.github.io/) pa
 - 🎁 Prueba gratuita de 14 días del plan Premium — prueba antes de pagar: 👉 [Probar gratis](https://gptkefu.com)
 - 📢 Canal TG de atención al cliente IA: [@crisp_ai](https://t.me/crisp_ai)
 
+### ⚡️ [Anyuse — Búsqueda global, seguimiento de redes sociales y API multimodales para agentes de IA, todo en un solo lugar](https://anyuse.app/?utm_source=clash-verge-rev)
+
+> Para usar la IA del extranjero, el acceso a la red es solo el primer paso — lo más molesto es que cada herramienta extranjera exige su propio registro, superar controles de riesgo, vincular una tarjeta en divisa extranjera y pagar una suscripción mensual. Con una sola cuenta de Anyuse, conecta todas esas capacidades externas a tu Agent de una vez.
+
+- 📡 **Seguimiento de redes sociales chinas e internacionales y lectura de contenido**: sin mantener cuentas ni pelearte con los sistemas antiscraping, sigue directamente la actividad de cuentas, publicaciones, comentarios y tendencias de **X (Twitter), YouTube, TikTok, Instagram**, así como de **Xiaohongshu, Douyin y las cuentas oficiales de WeChat**.
+- 🌐 **Búsqueda web en tiempo real y extracción de páginas**: reúne las capacidades de búsqueda y análisis web de **Google, Exa, Tavily, Firecrawl, Jina** y otros (el catálogo de capacidades se actualiza continuamente), para que la IA obtenga en todo momento información pública de primera mano.
+- 🎨 **Acceso unificado a los principales modelos de imagen, vídeo y multimodales**: un único punto de entrada para modelos multimodales como **GPT Image, Flux, Seedream, Kling, Seedance**, además de síntesis y transcripción de voz, conversión de documentos y OCR — sin tener que contratar membresías en todas partes.
+- 🔌 **Compatibilidad nativa con MCP / CLI / HTTP API**: una sola línea de configuración conecta directamente con clientes populares como **Claude Code, Codex, Cursor, Claude.ai, Cherry Studio, OpenClaw**; también admite @anyuse/cli y una API estándar para integrarlo en scripts.
+- 💳 **Recarga con Alipay / WeChat, pago por uso sin acumular cuotas mensuales**: olvídate de la barrera de las tarjetas en divisa extranjera y del montón de suscripciones sin usar — un único saldo del que solo se descuenta lo que consumes; cada llamada se cotiza por adelantado, con presupuesto por llamada y límite de gasto por API Key, para que el Agent no agote tu saldo.
+- 🎁 **Los nuevos usuarios reciben 1 USD de crédito de prueba gratis al registrarse y verificar su correo** — primero hazlo funcionar, luego recarga: 👉 [Probar Anyuse ahora](https://anyuse.app/?utm_source=clash-verge-rev)
+
 ---
 
 ## Funciones

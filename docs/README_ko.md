@@ -73,6 +73,17 @@ Windows (x64/x86), Linux (x64/arm64), macOS 10.15+ (Intel/Apple)을 지원합니
 - 🎁 프리미엄 플랜 14일 무료 체험 — 먼저 체험 후 결제: 👉 [무료 체험 시작](https://gptkefu.com)
 - 📢 AI 고객 서비스 TG 채널: [@crisp_ai](https://t.me/crisp_ai)
 
+### ⚡️ [Anyuse — AI 에이전트에 글로벌 검색, 소셜 미디어 추적, 멀티모달 API를 한 번에 연결](https://anyuse.app/?utm_source=clash-verge-rev)
+
+> 해외 AI를 쓰려면 네트워크는 첫걸음일 뿐입니다 — 더 번거로운 것은 해외 도구마다 따로 가입하고, 리스크 심사를 통과하고, 외화 카드를 등록하고, 월 구독을 결제해야 한다는 점입니다. Anyuse 계정 하나로 이런 외부 기능을 한 번에 Agent에 연결하세요.
+
+- 📡 **중국 및 해외 소셜 미디어 추적과 콘텐츠 읽기**: 계정을 키울 필요도, 크롤링 차단과 씨름할 필요도 없이 **X (Twitter), YouTube, TikTok, Instagram** 및 **샤오홍슈, 더우인, 위챗 공식 계정**의 계정 동향, 게시물, 댓글, 인기 트렌드를 바로 추적합니다.
+- 🌐 **실시간 웹 검색 및 웹 페이지 수집**: **Google, Exa, Tavily, Firecrawl, Jina** 등의 검색 및 웹 파싱 기능을 한데 모아(기능 카탈로그는 계속 업데이트됩니다) AI가 언제든 공개된 1차 정보를 얻을 수 있습니다.
+- 🎨 **주요 이미지 생성 / 영상 생성 / 멀티모달 통합 호출**: 하나의 진입점에서 **GPT Image, Flux, Seedream, Kling, Seedance** 등 멀티모달 모델과 음성 합성/전사, 문서 변환, OCR까지 호출 — 여기저기 멤버십에 가입할 필요가 없습니다.
+- 🔌 **MCP / CLI / HTTP API 네이티브 지원**: 설정 한 줄로 **Claude Code, Codex, Cursor, Claude.ai, Cherry Studio, OpenClaw** 등 주요 클라이언트에 바로 연결되며, @anyuse/cli와 표준 API를 통한 스크립트 연동도 지원합니다.
+- 💳 **알리페이 / 위챗 충전 지원, 월정액을 쌓아 두지 않는 건별 과금**: 외화 카드 장벽과 쓰지 않는 구독 더미는 이제 그만 — 하나의 잔액 풀에서 쓴 만큼만 차감됩니다. 호출 전에 먼저 견적을 보여 주고, 건당 예산과 API Key 사용 한도를 지원하므로 Agent가 잔액을 다 써 버릴 걱정이 없습니다.
+- 🎁 **신규 사용자는 가입 후 이메일을 인증하면 $1 무료 체험 크레딧 제공** — 먼저 돌려 보고 충전하세요: 👉 [지금 Anyuse 체험하기](https://anyuse.app/?utm_source=clash-verge-rev)
+
 ---
 
 ## 기능

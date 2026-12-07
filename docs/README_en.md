@@ -79,6 +79,17 @@ Join [@clash_verge_rev](https://t.me/clash_verge_re) for update announcements.
 - 🎁 Free 14-day trial of the Premium plan — try before you pay: 👉 [Start Free Trial](https://gptkefu.com)
 - 📢 AI Customer Service TG Channel: [@crisp_ai](https://t.me/crisp_ai)
 
+### ⚡️ [Anyuse — One-Stop Global Search, Social Media Tracking, and Multimodal APIs for AI Agents](https://anyuse.app/?utm_source=clash-verge-rev)
+
+> When it comes to using overseas AI, network access is only the first step — the bigger hassle is that every overseas tool requires its own sign-up, risk-control checks, a foreign-currency card, and a monthly subscription. With one Anyuse account, plug all of these external capabilities into your Agent in one go.
+
+- 📡 **Chinese and international social media tracking and content reading**: no accounts to maintain and no anti-scraping hassle — directly track account activity, posts, comments, and trending topics on **X (Twitter), YouTube, TikTok, Instagram** as well as **Xiaohongshu, Douyin, and WeChat Official Accounts**.
+- 🌐 **Real-time web search and page scraping**: brings together search and web-parsing capabilities from **Google, Exa, Tavily, Firecrawl, Jina**, and more (the capability catalog keeps growing), so your AI can always get first-hand public information.
+- 🎨 **Unified access to mainstream image, video, and multimodal generation**: one entry point for multimodal models such as **GPT Image, Flux, Seedream, Kling, Seedance**, plus speech synthesis/transcription, document conversion, and OCR — no need to buy memberships everywhere.
+- 🔌 **Native MCP / CLI / HTTP API support**: a single config line connects mainstream clients such as **Claude Code, Codex, Cursor, Claude.ai, Cherry Studio, OpenClaw**; @anyuse/cli and a standard API are also available for scripts.
+- 💳 **Top up with Alipay / WeChat Pay, pay per call with no monthly fees piling up**: no more foreign-currency card barrier or stack of idle subscriptions — one balance pool, charged only for what you use; every call is quoted up front, with per-call budgets and API Key spending caps, so an Agent can't burn through your balance.
+- 🎁 **New users get $1 in free trial credit after signing up and verifying their email** — get it working first, top up later: 👉 [Try Anyuse now](https://anyuse.app/?utm_source=clash-verge-rev)
+
 ---
 
 ## Features
