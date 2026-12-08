@@ -133,6 +133,7 @@ windows-sys = { version = "0.101.0", features = [
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
+unreachable_pub = "deny"
 
 [workspace.lints.clippy]
 # fallible_impl_from = "deny" // 过于激进，暂时不开启
