@@ -25,7 +25,7 @@ fn is_selector_group(group_map: &Mapping) -> bool {
     })
 }
 
-pub fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
+pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
     let SeqMap {
         prepend,
         append,
