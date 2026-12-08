@@ -30,7 +30,7 @@
 ## インストール
 
 [リリースページ](https://github.com/clash-verge-rev/clash-verge-rev/releases) から、ご利用のプラットフォームに対応したインストーラーをダウンロードしてください。<br>
-Windows (x64/x86)、Linux (x64/arm64)、macOS 10.15+ (Intel/Apple) をサポートしています。
+Windows (x64/x86)、Linux (x64/arm64)、macOS 11+ (Intel/Apple) をサポートしています。
 
 #### リリースチャンネルの選び方
 

@@ -30,7 +30,7 @@ Clash Meta GUI базируется на <a href="https://github.com/tauri-apps/
 
 Пожалуйста, перейдите на страницу релизов, чтобы скачать соответствующий установочный пакет: [Страница релизов](https://github.com/clash-verge-rev/clash-verge-rev/releases)<br>
 Перейти на [Страницу релизов](https://github.com/clash-verge-rev/clash-verge-rev/releases) to download the corresponding installation package<br>
-Поддержка Windows (x64/x86), Linux (x64/arm64) и macOS 10.15+ (intel/apple).
+Поддержка Windows (x64/x86), Linux (x64/arm64) и macOS 11+ (intel/apple).
 
 #### Как выбрать дистрибутив?
 

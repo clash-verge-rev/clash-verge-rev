@@ -30,7 +30,7 @@ Uma interface gráfica para o Clash Meta construída com <a href="https://github
 ## Instalação
 
 Acesse a [página de lançamentos](https://github.com/clash-verge-rev/clash-verge-rev/releases) e baixe o instalador correspondente à sua plataforma.<br>
-Oferecemos pacotes para Windows (x64/x86), Linux (x64/arm64) e macOS 10.15+ (Intel/Apple).
+Oferecemos pacotes para Windows (x64/x86), Linux (x64/arm64) e macOS 11+ (Intel/Apple).
 
 #### Como escolher o canal de lançamento
 
