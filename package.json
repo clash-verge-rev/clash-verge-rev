@@ -67,7 +67,7 @@
     "qrcode.react": "^4.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-error-boundary": "6.1.6",
+    "react-error-boundary": "6.1.7",
     "react-hook-form": "^7.88.0",
     "react-i18next": "18.0.3",
     "react-markdown": "10.1.0",
