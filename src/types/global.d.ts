@@ -831,15 +831,29 @@ interface ITrafficWorkerRequestSnapshotMessage {
   type: 'requestSnapshot'
 }
 
+interface ITrafficWorkerRecycleMessage {
+  type: 'recycle'
+  buffer: ArrayBuffer
+}
+
 type TrafficWorkerRequestMessage =
   | ITrafficWorkerInitMessage
   | ITrafficWorkerAppendMessage
   | ITrafficWorkerSetRangeMessage
   | ITrafficWorkerRequestSnapshotMessage
+  | ITrafficWorkerRecycleMessage
 
 interface ITrafficWorkerSnapshotMessage {
   type: 'snapshot'
   dataPoints: ITrafficDataPoint[]
+  samplerStats: ISamplerStats
+  lastTimestamp?: number
+}
+
+interface ITrafficWorkerSnapshotWireMessage {
+  type: 'snapshot'
+  dataBuffer: ArrayBuffer
+  dataLength: number
   samplerStats: ISamplerStats
   lastTimestamp?: number
 }
@@ -850,5 +864,5 @@ interface ITrafficWorkerLogMessage {
 }
 
 type TrafficWorkerResponseMessage =
-  | ITrafficWorkerSnapshotMessage
+  | ITrafficWorkerSnapshotWireMessage
   | ITrafficWorkerLogMessage

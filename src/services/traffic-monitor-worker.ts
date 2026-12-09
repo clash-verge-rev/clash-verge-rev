@@ -1,7 +1,7 @@
 import { TrafficDataSampler, isSameTrafficData } from '../utils/traffic-sampler'
 
 interface WorkerScope {
-  postMessage: (message: unknown) => void
+  postMessage: (message: unknown, transfer?: Transferable[]) => void
   onmessage: ((event: MessageEvent<TrafficWorkerRequestMessage>) => void) | null
   setTimeout: typeof setTimeout
   clearTimeout: typeof clearTimeout
@@ -10,6 +10,9 @@ interface WorkerScope {
 }
 
 const ctx: WorkerScope = self as unknown as WorkerScope
+
+const SNAPSHOT_STRIDE = 3
+const SNAPSHOT_FIELD_BYTES = Float64Array.BYTES_PER_ELEMENT
 
 // 'init' is the first message posted by the client, so these are always
 // assigned before first use.
@@ -20,6 +23,10 @@ let throttleTimer: ReturnType<typeof setTimeout> | null = null
 let lastTimestamp: number | undefined
 let lastBroadcast: ITrafficDataPoint[] = []
 let lastSamplerVersion = 0
+// Transferable buffers avoid structured-cloning hundreds of point objects per
+// tick. SharedArrayBuffer would require cross-origin isolation, which the
+// Tauri page does not guarantee.
+let snapshotBuffer: ArrayBuffer | null = null
 
 // The slice for `minutes` can only change without new samples when its oldest
 // point ages past the range cutoff.
@@ -30,15 +37,33 @@ const agedPastRange = (reference: ITrafficDataPoint[], minutes: number) =>
 const broadcastSnapshot = () => {
   const dataPoints = sampler.getDataForTimeRange(currentRangeMinutes)
   const samplerStats = sampler.getStats()
+  const byteLength = dataPoints.length * SNAPSHOT_STRIDE * SNAPSHOT_FIELD_BYTES
 
-  const message: ITrafficWorkerSnapshotMessage = {
+  let buffer = snapshotBuffer
+  if (!buffer || buffer.byteLength < byteLength) {
+    buffer = new ArrayBuffer(byteLength)
+  } else {
+    snapshotBuffer = null
+  }
+
+  const view = new Float64Array(buffer, 0, dataPoints.length * SNAPSHOT_STRIDE)
+  for (let i = 0; i < dataPoints.length; i++) {
+    const point = dataPoints[i]
+    const offset = i * SNAPSHOT_STRIDE
+    view[offset] = point.up
+    view[offset + 1] = point.down
+    view[offset + 2] = point.timestamp
+  }
+
+  const message: ITrafficWorkerSnapshotWireMessage = {
     type: 'snapshot',
-    dataPoints,
+    dataBuffer: buffer,
+    dataLength: dataPoints.length,
     samplerStats,
     lastTimestamp,
   }
 
-  ctx.postMessage(message)
+  ctx.postMessage(message, [buffer])
   lastBroadcast = dataPoints
   lastSamplerVersion = sampler.getVersion()
 }
@@ -102,6 +127,12 @@ ctx.onmessage = (event: MessageEvent<TrafficWorkerRequestMessage>) => {
     }
     case 'requestSnapshot': {
       broadcastSnapshot()
+      break
+    }
+    case 'recycle': {
+      if (message.buffer instanceof ArrayBuffer) {
+        snapshotBuffer = message.buffer
+      }
       break
     }
     default:
