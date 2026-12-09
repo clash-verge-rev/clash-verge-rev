@@ -89,3 +89,69 @@ it('does not restore cleared pending failures from an older read', async () => {
   await Promise.resolve()
   expect(state.pendingFailures).toEqual([])
 })
+
+it('keeps the current state reference when loaded snapshots are unchanged', () => {
+  const runState = {
+    mode: 'Service',
+    service: 'ready',
+    serviceUnavailableReason: null,
+    pendingAction: null,
+    sidecarAllowed: true,
+    isAdmin: false,
+    opInFlight: false,
+    serviceUsable: true,
+    tunCapable: true,
+    serviceNeedsAttention: false,
+  } as RunState
+  const failure = {
+    code: 'proxy',
+    detail: 'detail',
+    operation: 'systemProxyEnable' as const,
+    sequence: 1,
+  }
+  const initial = appStoreReducer(
+    appStoreReducer(initialAppStoreState, {
+      type: 'runState/loaded',
+      runState,
+    }),
+    { type: 'pendingFailures/loaded', failures: [failure] },
+  )
+  expect(
+    appStoreReducer(initial, {
+      type: 'runState/loaded',
+      runState: { ...runState },
+    }),
+  ).toBe(initial)
+  expect(
+    appStoreReducer(initial, {
+      type: 'pendingFailures/loaded',
+      failures: [{ ...failure }],
+    }),
+  ).toBe(initial)
+
+  const runStateMutations: Array<RunState> = [
+    { ...runState, mode: 'Sidecar' },
+    { ...runState, opInFlight: true },
+  ]
+  for (const nextRunState of runStateMutations) {
+    expect(
+      appStoreReducer(initial, {
+        type: 'runState/loaded',
+        runState: nextRunState,
+      }),
+    ).not.toBe(initial)
+  }
+
+  const failureMutations = [
+    [{ ...failure, code: 'other' }],
+    [{ ...failure, detail: 'changed' }],
+    [{ ...failure, operation: 'systemProxyDisable' as const }],
+    [{ ...failure, sequence: 2 }],
+    [],
+  ]
+  for (const failures of failureMutations) {
+    expect(
+      appStoreReducer(initial, { type: 'pendingFailures/loaded', failures }),
+    ).not.toBe(initial)
+  }
+})

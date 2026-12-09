@@ -49,9 +49,10 @@ const ORDER_OPTIONS = [
     id: 'default',
     labelKey: 'connections.components.order.default',
     fn: (list: IConnectionsItem[]) =>
-      list.sort(
-        (a, b) => getConnectionStartTime(b) - getConnectionStartTime(a),
-      ),
+      list
+        .map((item) => ({ item, startTime: getConnectionStartTime(item) }))
+        .sort((a, b) => b.startTime - a.startTime)
+        .map(({ item }) => item),
   },
   {
     id: 'uploadSpeed',
@@ -143,6 +144,10 @@ const ConnectionsPage = () => {
   ])
 
   const detailRef = useRef<ConnectionDetailRef>(null!)
+  const filterConnRef = useRef(filterConn)
+  filterConnRef.current = filterConn
+  const connectionsTypeRef = useRef(connectionsType)
+  connectionsTypeRef.current = connectionsType
 
   const selectConnectionsType = useCallback(
     (type: 'active' | 'closed') => {
@@ -156,16 +161,16 @@ const ConnectionsPage = () => {
 
   const showDetailById = useCallback(
     (id: string, preferredKind: ConnectionRuleKind = 'domain') => {
-      const connection = filterConn.find((item) => item.id === id)
+      const connection = filterConnRef.current.find((item) => item.id === id)
       if (connection) {
         detailRef.current?.open(
           connection,
-          connectionsType === 'closed',
+          connectionsTypeRef.current === 'closed',
           preferredKind,
         )
       }
     },
-    [connectionsType, filterConn],
+    [],
   )
 
   const onCloseAll = useLockFn(() =>

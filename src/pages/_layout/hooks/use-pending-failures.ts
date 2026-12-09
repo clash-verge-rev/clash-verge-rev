@@ -45,15 +45,30 @@ export const usePendingFailures = () => {
     )
     if (asToast.length === 0) return
 
-    void windowIsWatched().then((watched) => {
-      if (!watched) return
-      for (const failure of asToast) {
-        const shown = shownSequencesRef.current.get(failure.code)
-        if (shown !== undefined && shown >= failure.sequence) continue
-        shownSequencesRef.current.set(failure.code, failure.sequence)
-        showNotice.error({ code: failure.code, detail: failure.detail })
-      }
-    })
+    let active = true
+    const flushIfWatched = () => {
+      void windowIsWatched().then((watched) => {
+        if (!active || !watched) return
+        for (const failure of asToast) {
+          const shown = shownSequencesRef.current.get(failure.code)
+          if (shown !== undefined && shown >= failure.sequence) continue
+          shownSequencesRef.current.set(failure.code, failure.sequence)
+          showNotice.error({ code: failure.code, detail: failure.detail })
+        }
+        window.removeEventListener('focus', flushIfWatched)
+        document.removeEventListener('visibilitychange', flushIfWatched)
+      })
+    }
+
+    window.addEventListener('focus', flushIfWatched)
+    document.addEventListener('visibilitychange', flushIfWatched)
+    flushIfWatched()
+
+    return () => {
+      active = false
+      window.removeEventListener('focus', flushIfWatched)
+      document.removeEventListener('visibilitychange', flushIfWatched)
+    }
   }, [failures])
 }
 
