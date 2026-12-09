@@ -7,7 +7,7 @@ macro_rules! revise {
     };
 }
 
-pub fn use_tun(mut config: Mapping, enable: bool) -> Mapping {
+pub(crate) fn use_tun(mut config: Mapping, enable: bool) -> Mapping {
     let mut tun_val = super::take_mapping(&mut config, "tun");
 
     if enable {

@@ -1,6 +1,10 @@
 #![allow(non_snake_case)]
 #![deny(clippy::expect_used, clippy::unwrap_used)]
 #![recursion_limit = "512"]
+// The app crate uses `pub` as its intra-crate visibility convention while the
+// library target exports a small surface; thinning these items is a separate
+// mechanical pass.
+#![allow(unreachable_pub)]
 
 mod cmd;
 pub mod config;
