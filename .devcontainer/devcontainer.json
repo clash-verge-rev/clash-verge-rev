@@ -1,6 +1,6 @@
 {
   "name": "Clash Verge Rev Development Environment",
-  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu26.04",
 
   "features": {
     "ghcr.io/devcontainers/features/node:2": {
