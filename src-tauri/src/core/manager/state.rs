@@ -704,13 +704,23 @@ fn last_win32_error(operation: &'static str) -> anyhow::Error {
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
-    use super::create_and_assign_sidecar_job;
+    use super::{create_and_assign_sidecar_job, sidecar_config_without_tun};
     use anyhow::Result;
     use std::{
         process::{Child, Command, Stdio},
         thread::sleep,
         time::{Duration, Instant},
     };
+
+    #[test]
+    fn unprivileged_sidecar_disables_tun_in_launch_config() -> Result<()> {
+        let yaml = sidecar_config_without_tun("mixed-port: 7890\ntun:\n  enable: true\n  stack: mixed\n")?;
+        let config: serde_yaml_ng::Value = serde_yaml_ng::from_str(&yaml)?;
+        assert_eq!(config["tun"]["enable"].as_bool(), Some(false));
+        assert_eq!(config["tun"]["stack"].as_str(), Some("mixed"));
+        assert_eq!(config["mixed-port"].as_i64(), Some(7890));
+        Ok(())
+    }
 
     // Use ping directly as a long-lived process without a cmd.exe intermediary.
     fn spawn_long_lived() -> Result<Child> {
