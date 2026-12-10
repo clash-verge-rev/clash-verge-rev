@@ -163,9 +163,7 @@ const ProxyControlSwitches = ({
       })
       return false
     }
-    if (verge?.clash_core !== 'clash-rs') {
-      mutateVerge((prev) => ({ ...prev, enable_tun_mode: value }))
-    }
+    mutateVerge((prev) => ({ ...prev, enable_tun_mode: value }))
     await patchVerge({ enable_tun_mode: value })
   }
 

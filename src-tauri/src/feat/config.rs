@@ -46,12 +46,6 @@ pub(super) async fn apply_verge_patch_locked(
             .is_none_or(|core| core == &current.get_valid_clash_core()),
         "Use change_clash_core to switch cores"
     );
-    anyhow::ensure!(
-        patch.enable_tun_mode != Some(true)
-            || !current.uses_clash_rs()
-            || crate::core::runstate::RUN_STATE.state().tun_capable(),
-        "ClashRS TUN requires a ready Service or an elevated Verge process"
-    );
     super::executor::apply(
         _config_write,
         super::executor::Patch::Verge {

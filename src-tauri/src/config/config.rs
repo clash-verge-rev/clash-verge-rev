@@ -214,7 +214,6 @@ impl Config {
 
     pub(crate) async fn runtime_config_yaml() -> Result<std::sync::Arc<std::string::String>> {
         let runtime = Self::runtime().await;
-        let clash_rs = Self::verge().await.latest_arc().uses_clash_rs();
         AsyncHandler::spawn_blocking(move || {
             let runtime_lastest = runtime.latest_arc();
             let runtime_data = runtime.data_arc();
@@ -223,9 +222,6 @@ impl Config {
                 .as_ref()
                 .or_else(|| runtime_data.config.as_ref())
                 .ok_or_else(|| anyhow!("failed to generate runtime config, might need to restart application"))?;
-            if clash_rs {
-                validate_clash_rs_tun(config, crate::core::runstate::RUN_STATE.state().tun_capable())?;
-            }
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             std::hash::Hash::hash(config, &mut hasher);
             let key = std::hash::Hasher::finish(&hasher);
@@ -324,19 +320,6 @@ impl Config {
         let _ = tokio::join!(save_clash_task, save_verge_task, save_profiles_task);
         logging!(info, Type::Config, "save all draft data finished");
     }
-}
-
-fn validate_clash_rs_tun(config: &Mapping, tun_capable: bool) -> Result<()> {
-    anyhow::ensure!(
-        tun_capable
-            || config
-                .get("tun")
-                .and_then(|tun| tun.get("enable"))
-                .and_then(Value::as_bool)
-                != Some(true),
-        "ClashRS TUN requires a ready Service or an elevated Verge process"
-    );
-    Ok(())
 }
 
 fn sanitize_tunnels_proxy(config: &mut Mapping) {
