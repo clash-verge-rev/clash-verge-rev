@@ -133,7 +133,7 @@ const ProxyControlSwitches = ({
   noRightPadding = false,
 }: ProxySwitchProps) => {
   const { t } = useTranslation()
-  const { verge, patchVerge } = useVerge()
+  const { verge, mutateVerge, patchVerge } = useVerge()
   const { uninstallServiceAndStartSidecar } = useServiceUninstaller()
   const { indicator: systemProxyIndicator, toggleSystemProxy } =
     useSystemProxyState()
@@ -162,6 +162,9 @@ const ProxyControlSwitches = ({
         restore: { enable_tun_mode: value },
       })
       return false
+    }
+    if (verge?.clash_core !== 'clash-rs') {
+      mutateVerge((prev) => ({ ...prev, enable_tun_mode: value }))
     }
     await patchVerge({ enable_tun_mode: value })
   }
