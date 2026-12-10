@@ -338,15 +338,19 @@ impl CoreManager {
             .context("Mihomo readiness probe timed out")??;
             Ok(())
         });
-        let readiness = tokio::select! {
-            biased;
-            status = exited => match status {
-                Ok(code) => anyhow::bail!("sidecar {clash_core} exited before becoming ready: {code:?}"),
-                Err(_) => Err(anyhow::anyhow!("sidecar {clash_core} exit monitor closed before readiness")),
-            },
-            result = tokio::time::timeout(CLASH_RS_STARTUP_TIMEOUT, probe) => result.unwrap_or_else(|_| {
-                Err(anyhow::anyhow!("sidecar {clash_core} did not become ready within {CLASH_RS_STARTUP_TIMEOUT:?}"))
-            }),
+        let readiness = if is_clash_rs {
+            tokio::select! {
+                biased;
+                status = exited => match status {
+                    Ok(code) => Err(anyhow::anyhow!("sidecar {clash_core} exited before becoming ready: {code:?}")),
+                    Err(_) => Err(anyhow::anyhow!("sidecar {clash_core} exit monitor closed before readiness")),
+                },
+                result = tokio::time::timeout(CLASH_RS_STARTUP_TIMEOUT, probe) => result.unwrap_or_else(|_| {
+                    Err(anyhow::anyhow!("sidecar {clash_core} did not become ready within {CLASH_RS_STARTUP_TIMEOUT:?}"))
+                }),
+            }
+        } else {
+            probe.await
         };
         if let Err(readiness_error) = readiness {
             proxy_control::stop_guard().await;

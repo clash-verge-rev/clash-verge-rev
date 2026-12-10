@@ -252,7 +252,7 @@ impl IVerge {
         let mut needs_fix = false;
 
         if let Some(ref core) = config.clash_core {
-            if !Self::supports_core(core.as_str()) {
+            if !Self::supports_core(core.trim()) {
                 logging!(
                     warn,
                     Type::Config,

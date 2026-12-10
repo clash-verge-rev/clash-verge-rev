@@ -804,7 +804,7 @@ const tasks = [
     name: 'service_chmod',
     func: resolveServicePermission,
     retry: 5,
-    unixOnly: true,
+    unixOnly: platform === 'linux' || platform === 'darwin',
   },
   {
     name: 'set_dns_script',

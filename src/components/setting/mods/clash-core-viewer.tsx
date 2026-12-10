@@ -72,6 +72,7 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
 
       if (errorMsg) {
         showNotice.error(errorMsg)
+        setChangingCore(null)
         return
       }
 

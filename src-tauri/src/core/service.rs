@@ -607,10 +607,7 @@ pub(crate) fn run_privileged_service_action(action: PendingAction) -> Result<()>
 async fn collect_service_runtime_bundle(config_file: &Path) -> Result<RuntimeBundle> {
     let verge_config = Config::verge().await;
     let clash_core = verge_config.latest_arc().get_valid_clash_core();
-    anyhow::ensure!(
-        crate::config::IVerge::supports_core(&clash_core),
-        "unsupported Service core: {clash_core}"
-    );
+    drop(verge_config);
 
     let bin_ext = if cfg!(windows) { ".exe" } else { "" };
     let bin_path = service_core_path(&clash_core, bin_ext)?;
