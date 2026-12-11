@@ -86,7 +86,7 @@ boa_engine = "0.22.0"
 futures = "0.3.34"
 loom = "0.7.3"
 proptest = "1.12.0"
-chrono = "0.4.45"
+chrono = "0.4.46"
 criterion = { version = "0.8.2", features = ["async_tokio"] }
 tokio = { version = "1.54.1", features = [
   "rt-multi-thread",
