@@ -1,0 +1,726 @@
+{
+  "page": {
+    "actions": {
+      "manual": "Hướng dẫn",
+      "telegram": "Kênh Telegram",
+      "github": "Kho Github"
+    },
+    "actionsGroupLabel": "Liên kết cài đặt",
+    "title": "Cài đặt"
+  },
+  "sections": {
+    "system": {
+      "title": "Cài đặt hệ thống",
+      "toggles": {
+        "tunMode": "Chế độ Tun",
+        "systemProxy": "Proxy hệ thống"
+      },
+      "tooltips": {
+        "silentStart": "Khởi chạy chương trình ở chế độ nền, không hiển thị bảng điều khiển"
+      },
+      "fields": {
+        "autoLaunch": "Tự khởi động",
+        "silentStart": "Khởi động im lặng"
+      },
+      "notifications": {
+        "tunMode": {
+          "autoDisabled": "Chế độ TUN đã tự động tắt vì dịch vụ không khả dụng",
+          "autoDisableFailed": "Không tự động tắt được chế độ TUN"
+        }
+      }
+    },
+    "proxyControl": {
+      "tooltips": {
+        "systemProxy": "Bật để thay đổi thiết lập proxy của hệ điều hành. Nếu bật thất bại, hãy thay đổi thiết lập proxy của hệ điều hành theo cách thủ công",
+        "tunMode": "Chế độ Tun (card mạng ảo): bắt toàn bộ lưu lượng của hệ thống; khi đã bật thì không cần bật proxy hệ thống.",
+        "tunUnavailable": "TUN cần Chế độ dịch vụ hoặc Chế độ quản trị"
+      },
+      "actions": {
+        "installService": "Cài dịch vụ",
+        "uninstallService": "Gỡ dịch vụ",
+        "switchToServiceMode": "Chuyển sang chế độ dịch vụ"
+      },
+      "fields": {
+        "systemProxy": "Proxy hệ thống",
+        "tunMode": "Chế độ Tun"
+      },
+      "messages": {
+        "installedCheckProxy": "Dịch vụ đã được cài và core đang chạy qua dịch vụ. Hãy kiểm tra công tắc proxy hệ thống và thao tác lại nếu thay đổi chưa có hiệu lực.",
+        "installedCoreNotOnService": "Dịch vụ đã được cài nhưng core không chạy qua dịch vụ. Hãy kiểm tra core rồi thử lại.",
+        "installedProxyRestored": "Dịch vụ đã được cài, core đang chạy qua dịch vụ và thay đổi proxy hệ thống của bạn đã được áp dụng."
+      }
+    },
+    "externalController": {
+      "title": "Bộ điều khiển ngoài",
+      "fields": {
+        "enable": "Bật bộ điều khiển ngoài",
+        "address": "Bộ điều khiển ngoài",
+        "secret": "Mã bí mật của core"
+      },
+      "placeholders": {
+        "address": "Bắt buộc",
+        "secret": "Nên đặt"
+      },
+      "tooltips": {
+        "copy": "Sao chép vào clipboard"
+      },
+      "messages": {
+        "addressRequired": "Địa chỉ bộ điều khiển không được để trống",
+        "secretRequired": "Mã bí mật không được để trống",
+        "copyFailed": "Sao chép thất bại",
+        "controllerCopied": "Đã sao chép địa chỉ bộ điều khiển vào clipboard",
+        "secretCopied": "Đã sao chép mã bí mật vào clipboard"
+      }
+    },
+    "externalCors": {
+      "title": "Cấu hình CORS ngoài",
+      "fields": {
+        "allowPrivateNetwork": "Cho phép truy cập mạng nội bộ",
+        "allowedOrigins": "Nguồn được phép"
+      },
+      "placeholders": {
+        "origin": "Vui lòng nhập URL hợp lệ"
+      },
+      "actions": {
+        "add": "Thêm"
+      },
+      "messages": {
+        "alwaysIncluded": "Các nguồn luôn được bao gồm: {{urls}}"
+      },
+      "tooltips": {
+        "open": "Cài đặt CORS ngoài"
+      }
+    },
+    "appearance": {
+      "light": "Sáng",
+      "dark": "Tối",
+      "system": "Hệ thống"
+    },
+    "clash": {
+      "title": "Cài đặt Clash",
+      "form": {
+        "fields": {
+          "allowLan": "Cho phép mạng LAN",
+          "dnsOverwrite": "Ghi đè DNS",
+          "ipv6": "IPv6",
+          "unifiedDelay": "Độ trễ hợp nhất",
+          "logLevel": "Mức nhật ký",
+          "portConfig": "Cấu hình cổng",
+          "external": "Bên ngoài",
+          "webUI": "Web UI",
+          "clashCore": "Clash Core",
+          "openUwpTool": "Mở công cụ UWP",
+          "updateGeoData": "Cập nhật GeoData",
+          "tunnels": {
+            "title": "Quản lý tunnel",
+            "localAddr": "Địa chỉ lắng nghe cục bộ",
+            "localPort": "Cổng lắng nghe cục bộ",
+            "targetAddr": "Địa chỉ đích",
+            "targetPort": "Cổng đích",
+            "proxyGroup": "Nhóm proxy",
+            "proxyNode": "Node proxy",
+            "protocols": "Giao thức",
+            "existing": "Tunnel hiện có",
+            "default": "Theo cấu hình hiện tại",
+            "optional": "Tuỳ chọn",
+            "messages": {
+              "incomplete": "Vui lòng điền đầy đủ các trường bắt buộc của tunnel",
+              "invalidLocalAddr": "Địa chỉ lắng nghe cục bộ không hợp lệ",
+              "invalidLocalPort": "Cổng lắng nghe cục bộ không hợp lệ",
+              "invalidTargetAddr": "Địa chỉ đích không hợp lệ",
+              "invalidTargetPort": "Cổng đích không hợp lệ"
+            },
+            "actions": {
+              "add": "Thêm",
+              "addNew": "Thêm tunnel mới"
+            }
+          }
+        },
+        "tooltips": {
+          "networkInterface": "Giao diện mạng",
+          "unifiedDelay": "Khi bật độ trễ hợp nhất, quá trình kiểm tra độ trễ sẽ được thực hiện hai lần để loại bỏ chênh lệch độ trễ giữa các loại node do bắt tay kết nối gây ra",
+          "logLevel": "Tham số này chỉ có tác dụng với tệp nhật ký kernel trong thư mục Service của thư mục nhật ký",
+          "openUwpTool": "Từ Windows 8, ứng dụng UWP (như Microsoft Store) bị hạn chế truy cập trực tiếp các dịch vụ mạng của máy cục bộ; công cụ này giúp bỏ qua hạn chế đó"
+        },
+        "options": {
+          "logLevel": {
+            "debug": "Gỡ lỗi",
+            "info": "Thông tin",
+            "warning": "Cảnh báo",
+            "error": "Lỗi",
+            "silent": "Im lặng"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "verge": {
+      "basic": {
+        "title": "Cài đặt cơ bản Verge",
+        "actions": {
+          "browse": "Duyệt"
+        },
+        "trayOptions": {
+          "showMainWindow": "Hiện cửa sổ chính",
+          "showTrayMenu": "Hiện menu khay hệ thống",
+          "disable": "Tắt"
+        },
+        "fields": {
+          "language": "Ngôn ngữ",
+          "themeMode": "Chế độ giao diện",
+          "trayClickEvent": "Sự kiện bấm khay hệ thống",
+          "copyEnvType": "Kiểu biến môi trường khi sao chép",
+          "startPage": "Trang khởi đầu",
+          "startupScript": "Script khởi động",
+          "themeSetting": "Cài đặt giao diện",
+          "layoutSetting": "Cài đặt bố cục",
+          "misc": "Khác",
+          "hotkeySetting": "Cài đặt phím tắt"
+        }
+      },
+      "advanced": {
+        "title": "Cài đặt nâng cao Verge",
+        "tooltips": {
+          "backupInfo": "Hỗ trợ sao lưu cục bộ hoặc WebDAV cho các tệp cấu hình",
+          "openConfDir": "Nếu phần mềm chạy bất thường, hãy SAO LƯU rồi xoá toàn bộ tệp trong thư mục này và khởi động lại",
+          "liteMode": "Đóng giao diện và chỉ giữ kernel chạy"
+        },
+        "actions": {
+          "copyVersion": "Sao chép phiên bản"
+        },
+        "notifications": {
+          "latestVersion": "Bạn đang dùng phiên bản mới nhất",
+          "versionCopied": "Đã sao chép phiên bản vào clipboard"
+        },
+        "fields": {
+          "backupSetting": "Cài đặt sao lưu",
+          "runtimeConfig": "Cấu hình đang chạy",
+          "openConfDir": "Mở thư mục cấu hình",
+          "openCoreDir": "Mở thư mục core",
+          "openLogsDir": "Mở thư mục nhật ký",
+          "checkUpdates": "Kiểm tra cập nhật",
+          "openDevTools": "Công cụ nhà phát triển",
+          "liteModeSettings": "Cài đặt chế độ nhẹ",
+          "exit": "Thoát",
+          "exportDiagnostics": "Xuất thông tin chẩn đoán",
+          "vergeVersion": "Phiên bản Verge"
+        }
+      },
+      "theme": {
+        "title": "Cài đặt giao diện",
+        "fields": {
+          "primaryColor": "Màu chính",
+          "secondaryColor": "Màu phụ",
+          "primaryText": "Chữ chính",
+          "secondaryText": "Chữ phụ",
+          "infoColor": "Màu thông tin",
+          "warningColor": "Màu cảnh báo",
+          "errorColor": "Màu lỗi",
+          "successColor": "Màu thành công",
+          "fontFamily": "Phông chữ",
+          "cssInjection": "Chèn CSS"
+        },
+        "actions": {
+          "editCss": "Sửa CSS"
+        },
+        "dialogs": {
+          "editCssTitle": "Sửa CSS"
+        }
+      },
+      "layout": {
+        "title": "Cài đặt bố cục",
+        "fields": {
+          "preferSystemTitlebar": "Ưu tiên thanh tiêu đề hệ thống",
+          "trafficGraph": "Đồ thị lưu lượng",
+          "memoryUsage": "Mức dùng core",
+          "proxyGroupIcon": "Biểu tượng nhóm proxy",
+          "toastPosition": "Vị trí thông báo",
+          "hoverNavigator": "Điều hướng nhảy khi rê chuột",
+          "hoverNavigatorDelay": "Độ trễ điều hướng nhảy",
+          "navIcon": "Biểu tượng điều hướng",
+          "collapseNavBar": "Thu gọn thanh điều hướng",
+          "trayIcon": "Biểu tượng khay hệ thống",
+          "proxyGroupsDisplayMode": "Kiểu hiển thị nhóm proxy",
+          "showOutboundModesInline": "Hiện chế độ ra ngoài cùng dòng",
+          "commonTrayIcon": "Biểu tượng khay thông dụng",
+          "systemProxyTrayIcon": "Biểu tượng khay proxy hệ thống",
+          "tunTrayIcon": "Biểu tượng khay TUN",
+          "enableTrayIcon": "Bật biểu tượng khay",
+          "enableTraySpeed": "Hiện tốc độ trên khay hệ thống",
+          "pauseRenderTrafficStatsOnBlur": "Tạm dừng vẽ thống kê lưu lượng khi cửa sổ mất tiêu điểm"
+        },
+        "tooltips": {
+          "hoverNavigator": "Tự động cuộn tới nhóm proxy tương ứng khi rê chuột lên các chữ cái",
+          "hoverNavigatorDelay": "Độ trễ trước khi tự động cuộn khi rê chuột, tính bằng mili giây"
+        },
+        "options": {
+          "icon": {
+            "monochrome": "Đơn sắc",
+            "colorful": "Nhiều màu",
+            "disable": "Tắt"
+          },
+          "toastPosition": {
+            "topLeft": "Trên trái",
+            "topRight": "Trên phải",
+            "bottomLeft": "Dưới trái",
+            "bottomRight": "Dưới phải"
+          },
+          "proxyGroupsDisplayMode": {
+            "default": "Mặc định",
+            "inline": "Cùng dòng",
+            "disable": "Tắt"
+          }
+        }
+      }
+    }
+  },
+  "modals": {
+    "clashPort": {
+      "title": "Cấu hình cổng",
+      "fields": {
+        "mixed": "Cổng hỗn hợp",
+        "socks": "Cổng Socks",
+        "http": "Cổng Http(s)",
+        "redir": "Cổng Redir",
+        "tproxy": "Cổng Tproxy"
+      },
+      "actions": {
+        "random": "Cổng ngẫu nhiên"
+      },
+      "messages": {
+        "portInUse": "Cổng {{port}} đang được sử dụng",
+        "runningPort": "Đang dùng cổng {{port}}",
+        "duplicatePort": "Các cổng lắng nghe đang bật phải khác nhau",
+        "invalidPort": "Hãy nhập cổng trong khoảng 1 đến 65535",
+        "saved": "Đã lưu cấu hình cổng",
+        "saveFailed": "Không lưu được cấu hình cổng",
+        "automaticFallback": "Cổng {{oldPort}} đang bị chiếm nên phiên này chạy trên cổng {{newPort}}. Cài đặt của bạn không thay đổi và {{oldPort}} sẽ được thử lại ở lần khởi động sau.",
+        "automaticFallbackFailed": "Tự động chuyển cổng proxy hỗn hợp thất bại: {{error}}",
+        "portTooLow": "Cổng phải từ 1000 trở lên",
+        "portTooHigh": "Cổng phải nhỏ hơn hoặc bằng 65535"
+      }
+    },
+    "clashCore": {
+      "variants": {
+        "release": "Bản phát hành",
+        "alpha": "Bản Alpha"
+      }
+    },
+    "liteMode": {
+      "title": "Cài đặt chế độ nhẹ",
+      "actions": {
+        "enterNow": "Vào chế độ nhẹ ngay"
+      },
+      "toggles": {
+        "autoEnter": "Tự động vào chế độ nhẹ"
+      },
+      "tooltips": {
+        "autoEnter": "Bật để tự động kích hoạt chế độ nhẹ sau khi cửa sổ đã đóng một khoảng thời gian"
+      },
+      "fields": {
+        "delay": "Độ trễ tự động vào chế độ nhẹ"
+      },
+      "messages": {
+        "autoEnterHint": "Khi đóng cửa sổ, chế độ nhẹ sẽ tự động được kích hoạt sau {{n}} phút"
+      }
+    },
+    "backup": {
+      "title": "Cài đặt sao lưu",
+      "tabs": {
+        "local": "Sao lưu cục bộ",
+        "webdav": "Sao lưu WebDAV"
+      },
+      "actions": {
+        "selectTarget": "Chọn đích sao lưu",
+        "backup": "Sao lưu",
+        "export": "Xuất",
+        "exportBackup": "Xuất bản sao lưu",
+        "importBackup": "Nhập bản sao lưu",
+        "deleteBackup": "Xoá bản sao lưu",
+        "restore": "Khôi phục",
+        "restoreBackup": "Khôi phục bản sao lưu",
+        "viewHistory": "Xem lịch sử"
+      },
+      "fields": {
+        "webdavUrl": "URL máy chủ WebDAV",
+        "username": "Tên người dùng",
+        "info": "Các bản sao lưu được lưu cục bộ trong thư mục dữ liệu của ứng dụng. Dùng danh sách bên dưới để khôi phục hoặc xoá bản sao lưu."
+      },
+      "messages": {
+        "webdavUrlRequired": "URL WebDAV không được để trống",
+        "invalidWebdavUrl": "Định dạng URL WebDAV không hợp lệ",
+        "usernameRequired": "Tên người dùng không được để trống",
+        "passwordRequired": "Mật khẩu không được để trống",
+        "webdavConfigSaved": "Đã lưu cấu hình WebDAV thành công",
+        "webdavConfigSaveFailed": "Không lưu được cấu hình WebDAV: {{error}}",
+        "backupCreated": "Đã tạo bản sao lưu thành công",
+        "backupFailed": "Sao lưu thất bại: {{error}}",
+        "localBackupCreated": "Đã tạo bản sao lưu cục bộ thành công",
+        "localBackupFailed": "Sao lưu cục bộ thất bại",
+        "restoreSuccess": "Khôi phục thành công, ứng dụng sẽ khởi động lại sau 1 giây",
+        "localBackupExported": "Đã xuất bản sao lưu cục bộ thành công",
+        "localBackupExportFailed": "Xuất bản sao lưu cục bộ thất bại",
+        "localBackupImported": "Đã nhập bản sao lưu cục bộ thành công",
+        "localBackupImportFailed": "Nhập bản sao lưu cục bộ thất bại: {{error}}",
+        "webdavRefreshSuccess": "Làm mới WebDAV thành công",
+        "webdavRefreshFailed": "Làm mới WebDAV thất bại: {{error}}",
+        "confirmDelete": "Xác nhận xoá tệp sao lưu này?",
+        "confirmRestore": "Xác nhận khôi phục tệp sao lưu này?"
+      },
+      "auto": {
+        "title": "Sao lưu tự động",
+        "scheduleLabel": "Bật sao lưu theo lịch",
+        "scheduleHelper": "Tạo bản sao lưu cục bộ ở chế độ nền theo chu kỳ đã đặt.",
+        "intervalLabel": "Tần suất sao lưu",
+        "changeLabel": "Sao lưu khi có thay đổi quan trọng",
+        "changeHelper": "Tự động sao lưu khi Cấu hình/Script mở rộng toàn cục thay đổi.",
+        "options": {
+          "hours": "Mỗi {{n}} giờ",
+          "days": "Mỗi {{n}} ngày"
+        }
+      },
+      "manual": {
+        "title": "Sao lưu thủ công",
+        "local": "Tạo một bản chụp (snapshot) trên thiết bị này, lưu trong thư mục dữ liệu của ứng dụng.",
+        "webdav": "Tải bản chụp lên máy chủ WebDAV sau khi đã đặt thông tin đăng nhập.",
+        "configureWebdav": "Cấu hình WebDAV"
+      },
+      "history": {
+        "title": "Lịch sử sao lưu",
+        "summary": "{{count}} bản sao lưu • mới nhất {{recent}}",
+        "empty": "Không có bản sao lưu nào",
+        "unknownPlatform": "không rõ",
+        "unknownTime": "Không rõ thời gian"
+      },
+      "webdav": {
+        "title": "Cài đặt WebDAV"
+      },
+      "table": {
+        "filename": "Tên tệp",
+        "backupTime": "Thời gian sao lưu",
+        "actions": "Thao tác",
+        "noBackups": "Không có bản sao lưu nào",
+        "rowsPerPage": "Số dòng mỗi trang"
+      }
+    },
+    "misc": {
+      "title": "Khác",
+      "fields": {
+        "appLogLevel": "Mức nhật ký ứng dụng",
+        "appLogMaxSize": "Kích thước tối đa nhật ký ứng dụng",
+        "appLogMaxCount": "Số tệp nhật ký tối đa",
+        "autoCloseConnections": "Tự động đóng kết nối",
+        "autoSwitchSelectorGroup": "Tự chuyển nhóm Select",
+        "autoCheckUpdate": "Tự động kiểm tra cập nhật",
+        "enableBuiltinEnhanced": "Bật tiện ích mở rộng tích hợp",
+        "proxyLayoutColumns": "Số cột bố cục proxy",
+        "autoLogClean": "Tự động dọn nhật ký",
+        "autoDelayDetection": "Tự động kiểm tra độ trễ",
+        "autoDelayDetectionInterval": "Chu kỳ kiểm tra độ trễ tự động",
+        "defaultLatencyTest": "Kiểm tra độ trễ mặc định",
+        "defaultLatencyTimeout": "Thời gian chờ độ trễ mặc định"
+      },
+      "tooltips": {
+        "autoCloseConnections": "Chấm dứt các kết nối đã thiết lập khi thay đổi lựa chọn nhóm proxy hoặc chế độ proxy",
+        "autoSwitchSelectorGroup": "Ở chế độ quy tắc, khi chọn một node thuộc nhóm mà lưu lượng theo quy tắc không đi qua, nhóm Select đầu tiên chứa node đó cũng sẽ được chuyển sang nhóm ấy",
+        "enableBuiltinEnhanced": "Xử lý tương thích cho tệp cấu hình",
+        "autoDelayDetection": "Định kỳ kiểm tra độ trễ của node hiện tại ở chế độ nền",
+        "defaultLatencyTest": "Chỉ dùng để kiểm tra yêu cầu của HTTP client, không ảnh hưởng tới tệp cấu hình"
+      },
+      "options": {
+        "proxyLayoutColumns": {
+          "auto": "Tự động chia cột"
+        },
+        "autoLogClean": {
+          "never": "Không bao giờ dọn",
+          "retainDays": "Giữ {{n}} ngày"
+        }
+      }
+    },
+    "update": {
+      "title": "Phiên bản mới v{{version}}",
+      "actions": {
+        "goToRelease": "Tới trang phát hành",
+        "update": "Cập nhật"
+      },
+      "messages": {
+        "available": "Đã có phiên bản mới"
+      },
+      "alerts": {
+        "note": "Ghi chú",
+        "tip": "Mẹo",
+        "important": "Quan trọng",
+        "warning": "Cảnh báo",
+        "caution": "Thận trọng"
+      }
+    },
+    "sysproxy": {
+      "title": "Cài đặt proxy hệ thống",
+      "fieldsets": {
+        "currentStatus": "Proxy hệ thống hiện tại"
+      },
+      "fields": {
+        "enableStatus": "Trạng thái bật:",
+        "serverAddr": "Địa chỉ máy chủ: ",
+        "pacUrl": "URL PAC: ",
+        "proxyHost": "Máy chủ proxy",
+        "usePacMode": "Dùng chế độ PAC",
+        "proxyGuard": "Bảo vệ proxy",
+        "guardDuration": "Thời gian bảo vệ",
+        "alwaysUseDefaultBypass": "Luôn dùng danh sách loại trừ mặc định",
+        "enableBypassCheck": "Kiểm tra định dạng danh sách loại trừ proxy",
+        "proxyBypass": "Cài đặt loại trừ proxy: ",
+        "bypass": "Loại trừ: ",
+        "pacScriptContent": "Nội dung script PAC"
+      },
+      "tooltips": {
+        "proxyGuard": "Bật để ngăn phần mềm khác sửa thiết lập proxy của hệ điều hành"
+      },
+      "messages": {
+        "durationTooShort": "Thời gian của tiến trình bảo vệ proxy không được nhỏ hơn 1 giây",
+        "invalidBypass": "Định dạng danh sách loại trừ không hợp lệ",
+        "invalidProxyHost": "Định dạng máy chủ proxy không hợp lệ"
+      },
+      "actions": {
+        "editPac": "Sửa PAC"
+      }
+    },
+    "tun": {
+      "title": "Chế độ Tun",
+      "fields": {
+        "stack": "Ngăn xếp Tun",
+        "device": "Tên thiết bị",
+        "autoRoute": "Tự động định tuyến",
+        "routeExcludeAddress": "Địa chỉ loại trừ khỏi định tuyến",
+        "strictRoute": "Định tuyến nghiêm ngặt",
+        "autoDetectInterface": "Tự động nhận diện giao diện mạng",
+        "dnsHijack": "Chặn bắt DNS",
+        "dnsMode": "Chế độ DNS",
+        "mtu": "Đơn vị truyền tối đa (MTU)",
+        "autoRedirect": "Tự động chuyển hướng"
+      },
+      "tooltips": {
+        "dnsHijack": "Dùng dấu , để phân tách nhiều máy chủ DNS",
+        "dnsMode": "Tự động giữ hành vi cũ; chặn bắt cần Định tuyến nghiêm ngặt trên Windows hoặc Tự động chuyển hướng trên Linux",
+        "autoRedirect": "Tự động cấu hình chuyển hướng TCP bằng nftables/iptables"
+      },
+      "messages": {
+        "applied": "Đã áp dụng cài đặt",
+        "invalidRouteExcludeAddress": "Vui lòng nhập một dải CIDR hợp lệ",
+        "routeExcludeAddressHint": "Chỉ hỗ trợ CIDR IPv4/IPv6, ví dụ 192.168.0.0/16 hoặc fd00::/8"
+      }
+    },
+    "dns": {
+      "dialog": {
+        "title": "Ghi đè DNS",
+        "profileScope": "Công tắc ghi đè DNS được lưu riêng cho từng cấu hình và chỉ áp dụng cho cấu hình đó.",
+        "warning": "Nếu không quen với các cài đặt này, vui lòng không thay đổi và giữ Ghi đè DNS ở trạng thái tắt"
+      },
+      "protection": {
+        "title": "Bật Ghi đè DNS?",
+        "message": "Đăng ký này có cấu hình DNS tuỳ chỉnh. Ghi đè DNS có thể thay thế chúng, khiến node không kết nối được hoặc một số website không tải được. Vẫn bật?",
+        "enableAnyway": "Vẫn bật",
+        "keepDisabled": "Giữ tắt",
+        "autoDisabled": "Ghi đè DNS đã bị tắt để giữ nguyên cấu hình DNS tuỳ chỉnh của đăng ký hiện tại."
+      },
+      "sections": {
+        "general": "Cài đặt DNS",
+        "fallbackFilter": "Cài đặt lọc dự phòng",
+        "hosts": "Cài đặt Hosts"
+      },
+      "fields": {
+        "enable": "Bật DNS",
+        "listen": "Địa chỉ lắng nghe DNS",
+        "enhancedMode": "Chế độ tăng cường",
+        "fakeIpRange": "Dải Fake IP",
+        "fakeIpRange6": "Dải Fake IP (IPv6)",
+        "fakeIpFilterMode": "Chế độ lọc Fake IP",
+        "ipv6": {
+          "label": "IPv6",
+          "description": "Bật phân giải DNS cho IPv6"
+        },
+        "preferH3": {
+          "label": "Ưu tiên H3",
+          "description": "DNS DOH dùng HTTP/3"
+        },
+        "respectRules": {
+          "label": "Tuân thủ quy tắc",
+          "description": "Kết nối DNS đi theo quy tắc định tuyến"
+        },
+        "useHosts": {
+          "label": "Dùng Hosts",
+          "description": "Bật để phân giải qua tệp hosts"
+        },
+        "useSystemHosts": {
+          "label": "Dùng Hosts hệ thống",
+          "description": "Bật để phân giải qua tệp hosts của hệ thống"
+        },
+        "directPolicy": {
+          "label": "Chính sách cho nameserver trực tiếp",
+          "description": "Có tuân theo chính sách nameserver hay không"
+        },
+        "defaultNameserver": {
+          "label": "Nameserver mặc định",
+          "description": "Các máy chủ DNS mặc định dùng để phân giải máy chủ DNS"
+        },
+        "nameserver": {
+          "label": "Nameserver",
+          "description": "Danh sách máy chủ DNS, phân tách bằng dấu phẩy"
+        },
+        "fallback": {
+          "label": "Dự phòng",
+          "description": "Danh sách máy chủ DNS dự phòng, phân tách bằng dấu phẩy"
+        },
+        "proxy": {
+          "label": "Nameserver cho proxy",
+          "description": "Máy chủ DNS dùng để phân giải tên miền của node proxy"
+        },
+        "directNameserver": {
+          "label": "Nameserver trực tiếp",
+          "description": "Máy chủ DNS dùng để phân giải tên miền khi đi trực tiếp, hỗ trợ từ khoá 'system', phân tách bằng dấu phẩy"
+        },
+        "fakeIpFilter": {
+          "label": "Bộ lọc Fake IP",
+          "description": "Các tên miền bỏ qua phân giải Fake IP, phân tách bằng dấu phẩy"
+        },
+        "nameserverPolicy": {
+          "label": "Chính sách nameserver",
+          "description": "Máy chủ DNS riêng theo tên miền, nhiều máy chủ phân tách bằng dấu chấm phẩy, định dạng: domain=server1;server2"
+        },
+        "geoipFiltering": {
+          "label": "Lọc theo GeoIP",
+          "description": "Bật lọc GeoIP cho phần dự phòng"
+        },
+        "geoipCode": "Mã GeoIP",
+        "fallbackIpCidr": {
+          "label": "CIDR IP dự phòng",
+          "description": "Các dải CIDR IP không dùng máy chủ dự phòng, phân tách bằng dấu phẩy"
+        },
+        "fallbackDomain": {
+          "label": "Tên miền dự phòng",
+          "description": "Các tên miền dùng máy chủ dự phòng, phân tách bằng dấu phẩy"
+        },
+        "hosts": {
+          "label": "Hosts",
+          "description": "Ánh xạ tuỳ chỉnh từ tên miền sang IP hoặc tên miền"
+        }
+      },
+      "messages": {
+        "saved": "Đã lưu cài đặt DNS",
+        "configError": "Lỗi cấu hình DNS:"
+      },
+      "errors": {
+        "invalid": "Cấu hình không hợp lệ",
+        "invalidYaml": "Định dạng YAML không hợp lệ"
+      }
+    },
+    "webUI": {
+      "actions": {
+        "openUrl": "Mở URL"
+      },
+      "title": "Web UI",
+      "messages": {
+        "supportedPlaceholders": "Hỗ trợ %host, %port, %secret",
+        "placeholderInstruction": "Thay host, port, secret bằng %host, %port, %secret"
+      },
+      "errors": {
+        "clashInfoUnavailable": "Thông tin kết nối tới core không khả dụng",
+        "invalidServer": "Địa chỉ máy chủ core “{{server}}” không hợp lệ",
+        "openFailed": "Không mở được Web UI"
+      }
+    },
+    "hotkey": {
+      "toggles": {
+        "enableGlobal": "Bật phím tắt toàn cục"
+      },
+      "title": "Cài đặt phím tắt",
+      "functions": {
+        "rule": "Chế độ quy tắc",
+        "global": "Chế độ toàn cầu",
+        "openOrCloseDashboard": "Mở/đóng bảng điều khiển",
+        "toggleSystemProxy": "Bật/tắt proxy hệ thống",
+        "toggleTunMode": "Bật/tắt chế độ Tun",
+        "entryLightweightMode": "Vào chế độ nhẹ",
+        "direct": "Chế độ trực tiếp",
+        "reactivateProfiles": "Kích hoạt lại cấu hình"
+      }
+    },
+    "networkInterface": {
+      "title": "Giao diện mạng",
+      "fields": {
+        "ipAddress": "Địa chỉ IP",
+        "macAddress": "Địa chỉ MAC"
+      }
+    }
+  },
+  "feedback": {
+    "errors": {
+      "clash": {
+        "configUpdateFailed": "Không cập nhật được cấu hình của core",
+        "modeUpdateFailed": "Không đổi được chế độ proxy",
+        "restartFailed": "Không khởi động lại được core",
+        "startFailed": "Không khởi động được core",
+        "serviceCoreStopped": "Core của dịch vụ đã dừng ngoài ý muốn",
+        "stopFailed": "Không dừng được core"
+      },
+      "clashService": {
+        "installFailed": "Không cài được dịch vụ",
+        "uninstallFailed": "Không gỡ được dịch vụ",
+        "reinstallFailed": "Không cài lại được dịch vụ",
+        "repairFailed": "Không sửa chữa được dịch vụ",
+        "sidecarFailed": "Không thể tiếp tục với Sidecar",
+        "coreAlreadyRunning": "Không thể khởi động core: đã có một tiến trình core đang chạy. Hãy đóng ứng dụng liên quan hoặc dừng tiến trình còn sót lại rồi thử lại. Nếu lỗi vẫn tiếp diễn, hãy khởi động lại máy tính."
+      },
+      "sysproxy": {
+        "privilegeRequired": "Không thể đặt proxy hệ thống: macOS đã từ chối thay đổi do thiếu quyền. Hãy cài dịch vụ Clash Verge; quản trị viên cũng có thể tắt yêu cầu mật khẩu quản trị cho cài đặt toàn hệ thống trong phần tuỳ chọn nâng cao của Cài đặt hệ thống → Quyền riêng tư & Bảo mật.",
+        "directFallback": "Không đặt được proxy hệ thống; lưu lượng đã được chuyển về kết nối trực tiếp.",
+        "guardStopped": "Tiến trình bảo vệ proxy hệ thống đã dừng sau nhiều lần chạy thất bại. Proxy hệ thống không còn được giữ nguyên nữa.",
+        "sidecarWhileServiceReady": "Không thể đặt proxy hệ thống vì core vẫn đang chạy dưới dạng Sidecar, dù dịch vụ Clash Verge đã sẵn sàng. Hãy khởi động lại core để chuyển sang chế độ dịch vụ.",
+        "coreNotReady": "Không thể bật proxy hệ thống vì core chưa chạy. Hãy khởi động core (hoặc cài/sửa chữa dịch vụ Clash Verge) rồi thử lại.",
+        "systemCallFailed": "Không ghi được proxy hệ thống vì lệnh gọi hệ thống của Windows thất bại. Lỗi này thường chỉ tạm thời, hãy thử lại."
+      }
+    },
+    "notifications": {
+      "clash": {
+        "restartSuccess": "Đã khởi động lại Clash Core",
+        "versionUpdated": "Đã cập nhật phiên bản core",
+        "alreadyLatestVersion": "Đang dùng phiên bản core mới nhất",
+        "changeSuccess": "Đã đổi core thành công",
+        "changeFailed": "Đổi core thất bại",
+        "geoDataUpdated": "Đã cập nhật GeoData"
+      },
+      "clashService": {
+        "appDataNotOwned": "Dịch vụ từ chối khởi chạy core vì trên ổ đĩa, thư mục dữ liệu của ứng dụng không thuộc tài khoản của bạn (thường gặp khi thư mục người dùng nằm trên ổ ngoài). Sửa chữa dịch vụ sẽ không khắc phục được lỗi này. Hãy chạy lệnh sau trong terminal rồi khởi động lại ứng dụng:",
+        "installSuccess": "Đã cài dịch vụ thành công",
+        "permissionFallback": "{{reason}} Đã chuyển sang chế độ thường (Sidecar); TUN cần quyền quản trị viên. Hãy làm theo hướng dẫn để khắc phục và cài lại dịch vụ. Nếu bạn không muốn khắc phục hoặc không biết cách, hãy chạy ứng dụng với quyền quản trị viên mà không cần cài dịch vụ.",
+        "permissionWritableReason": "Tài khoản thường có thể sửa các tệp của core hoặc thư mục cha, nên dịch vụ từ chối chạy core với quyền nâng cao.",
+        "permissionRejectedReason": "Dịch vụ không thể xác nhận rằng các tệp và thư mục của core an toàn để chạy với quyền nâng cao.",
+        "permissionRepairGuide": "Xem hướng dẫn khắc phục",
+        "sidecarFallback": "Dịch vụ không khởi chạy được core. Đã chuyển sang chế độ Sidecar; dịch vụ vẫn không khả dụng.",
+        "uninstallSuccess": "Đã gỡ dịch vụ thành công"
+      },
+      "updater": {
+        "withClashProxySuccess": "Cập nhật qua proxy Clash thành công",
+        "withClashProxyFailed": "Cập nhật thất bại kể cả khi dùng proxy Clash"
+      }
+    }
+  },
+  "statuses": {
+    "clash": {
+      "stopping": "Đang dừng core...",
+      "restarting": "Đang khởi động lại core..."
+    },
+    "clashService": {
+      "installing": "Đang cài dịch vụ...",
+      "uninstalling": "Đang gỡ dịch vụ..."
+    }
+  },
+  "search": {
+    "placeholder": "Tìm cài đặt",
+    "clear": "Xoá tìm kiếm",
+    "back": "Quay lại kết quả",
+    "results": "Kết quả tìm kiếm",
+    "empty": "Không tìm thấy cài đặt nào"
+  }
+}

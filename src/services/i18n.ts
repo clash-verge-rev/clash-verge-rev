@@ -16,6 +16,7 @@ export const supportedLanguages = [
   'jp',
   'zhtw',
   'pt',
+  'vi',
 ]
 
 export const FALLBACK_LANGUAGE = 'zh'

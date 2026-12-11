@@ -1,0 +1,61 @@
+{
+  "page": {
+    "actions": {
+      "testAll": "Kiểm tra tất cả"
+    },
+    "title": "Kiểm tra"
+  },
+  "components": {
+    "item": {
+      "actions": {
+        "test": "Kiểm tra"
+      }
+    }
+  },
+  "modals": {
+    "test": {
+      "title": {
+        "create": "Tạo mục kiểm tra",
+        "edit": "Sửa mục kiểm tra"
+      },
+      "fields": {
+        "url": "URL kiểm tra"
+      },
+      "errors": {
+        "nameRequired": "Hãy nhập tên",
+        "urlRequired": "Hãy nhập URL kiểm tra",
+        "invalidSvg": "Biểu tượng không phải SVG hợp lệ",
+        "uidMissing": "Thiếu mã định danh của mục kiểm tra",
+        "saveFailed": "Không lưu được mục kiểm tra"
+      }
+    }
+  },
+  "statuses": {
+    "test": {
+      "pending": "Đang chờ",
+      "yes": "Có",
+      "no": "Không",
+      "failed": "Thất bại",
+      "risky": "Rủi ro",
+      "completed": "Hoàn tất",
+      "disallowedIsp": "ISP không được phép",
+      "originalsOnly": "Chỉ bản gốc",
+      "noDisney": "Không (IP bị Disney+ chặn)",
+      "unsupportedRegion": "Quốc gia/khu vực không được hỗ trợ",
+      "failedNetwork": "Thất bại (lỗi kết nối mạng)"
+    }
+  },
+  "unlock": {
+    "page": {
+      "actions": {
+        "testing": "Đang kiểm tra..."
+      },
+      "empty": "Không có mục kiểm tra mở khoá",
+      "messages": {
+        "detectionFailedWithName": "Kiểm tra thất bại với {{name}}",
+        "detectionTimeout": "Kiểm tra quá thời gian hoặc thất bại"
+      },
+      "title": "Kiểm tra mở khoá"
+    }
+  }
+}

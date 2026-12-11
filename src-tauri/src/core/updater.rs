@@ -154,6 +154,7 @@ fn nsis_language_id(app_language: &str) -> &'static str {
     match app_language {
         "zh" | "zhtw" => "2052", // SimpChinese
         "ru" => "1049",          // Russian
+        "vi" => "1066",          // Vietnamese
         _ => "1033",             // English
     }
 }
