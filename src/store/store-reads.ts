@@ -2,6 +2,7 @@ import {
   getPendingFailures,
   getRuntimeState,
   getSidecarFailure,
+  type PendingFailure,
   type RunState,
 } from '@/services/cmds'
 
@@ -14,6 +15,21 @@ export const createStoreReads = (
   let failureRevision = 0
   let current: RunState | null = null
   let latestRead: Promise<RunState> | null = null
+  let pendingFailures: readonly PendingFailure[] | null = null
+  let failureReadPending = false
+  const failureListeners = new Set<
+    (failures: readonly PendingFailure[] | null) => void
+  >()
+
+  const subscribePendingFailures = (
+    listener: (failures: readonly PendingFailure[] | null) => void,
+  ) => {
+    failureListeners.add(listener)
+    if (!failureReadPending && pendingFailures) listener(pendingFailures)
+    return () => {
+      failureListeners.delete(listener)
+    }
+  }
 
   const acceptRunState = (runState: RunState) => {
     runRevision += 1
@@ -38,6 +54,8 @@ export const createStoreReads = (
 
   const readPendingFailures = () => {
     const revision = ++failureRevision
+    failureReadPending = true
+    for (const listener of failureListeners) listener(null)
     getSidecarFailure()
       .then((snapshot) => {
         if (revision === failureRevision) {
@@ -50,10 +68,17 @@ export const createStoreReads = (
     getPendingFailures()
       .then((failures) => {
         if (revision === failureRevision) {
+          failureReadPending = false
+          pendingFailures = failures
           dispatch({ type: 'pendingFailures/loaded', failures })
+          for (const listener of failureListeners) listener(failures)
         }
       })
       .catch((error) => {
+        if (revision === failureRevision) {
+          failureReadPending = false
+          pendingFailures = null
+        }
         console.warn('[app-store] pending failures could not be read:', error)
       })
   }
@@ -62,9 +87,13 @@ export const createStoreReads = (
     acceptRunState,
     readRunState,
     readPendingFailures,
+    subscribePendingFailures,
     invalidate: () => {
       runRevision += 1
       failureRevision += 1
+      failureReadPending = false
+      pendingFailures = null
+      for (const listener of failureListeners) listener(null)
       latestRead = null
     },
   }

@@ -90,6 +90,41 @@ it('does not restore cleared pending failures from an older read', async () => {
   expect(state.pendingFailures).toEqual([])
 })
 
+it('notifies subscribers only of accepted reads and releases subscriptions', async () => {
+  let resolveFirst!: (
+    failures: Awaited<ReturnType<typeof getPendingFailures>>,
+  ) => void
+  vi.mocked(getPendingFailures)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve
+        }),
+    )
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([])
+  const reads = createStoreReads(() => {})
+  const listener = vi.fn()
+  const unsubscribe = reads.subscribePendingFailures(listener)
+  reads.readPendingFailures()
+  reads.readPendingFailures()
+  await Promise.resolve()
+  resolveFirst([
+    {
+      code: 'proxy',
+      detail: 'old',
+      operation: 'systemProxyEnable',
+      sequence: 1,
+    },
+  ])
+  await Promise.resolve()
+  expect(listener.mock.calls).toEqual([[null], [null], [[]]])
+  unsubscribe()
+  reads.readPendingFailures()
+  await Promise.resolve()
+  expect(listener.mock.calls).toEqual([[null], [null], [[]]])
+})
+
 it('keeps the current state reference when loaded snapshots are unchanged', () => {
   const runState = {
     mode: 'Service',

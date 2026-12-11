@@ -108,7 +108,6 @@ const buildInitialValues = (verge?: IVergeConfig) => ({
   proxy_host: verge?.proxy_host ?? '127.0.0.1',
 })
 
-// Wait for MUI Dialog's exit transition before unmounting.
 const DIALOG_EXIT_TRANSITION_MS = 250
 
 export const SysproxyViewer = forwardRef<DialogRef>((_, ref) => {
