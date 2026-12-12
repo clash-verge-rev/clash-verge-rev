@@ -61,6 +61,7 @@
 **🐧 Linux**
 
 - 修复 Linux OpenRC 环境下服务安装失败
+- 修复 Linux 套件升级时服务被移除
 - 修复 Linux 左键点击托盘图标时无法唤回主窗口
 
 </details>
