@@ -31,12 +31,16 @@ const WORKER_CONFIG = {
   defaultRangeMinutes: 10,
 }
 
+const SNAPSHOT_STRIDE = 3
+
 class TrafficWorkerClient {
   private worker: Worker | null = null
   private listeners = new Set<
     (snapshot: ITrafficWorkerSnapshotMessage) => void
   >()
   private currentRange = WORKER_CONFIG.defaultRangeMinutes
+  private decodePoints: ITrafficDataPoint[] = []
+  private decodePool: ITrafficDataPoint[] = []
 
   start(rangeMinutes?: number) {
     if (typeof window === 'undefined') {
@@ -63,21 +67,36 @@ class TrafficWorkerClient {
     ) => {
       const message = event.data
       if (message.type === 'snapshot') {
+        const dataPoints = this.decodeSnapshot(
+          message.dataBuffer,
+          message.dataLength,
+        )
+        const snapshot: ITrafficWorkerSnapshotMessage = {
+          type: 'snapshot',
+          dataPoints,
+          samplerStats: message.samplerStats,
+          lastTimestamp: message.lastTimestamp,
+        }
+
+        this.post({ type: 'recycle', buffer: message.dataBuffer }, [
+          message.dataBuffer,
+        ])
+
         if (import.meta.env.MODE === 'perf') {
           document.documentElement.dataset.perfWorker = String(
             message.lastTimestamp ?? 0,
           )
           document.documentElement.dataset.perfPoints = String(
-            message.dataPoints.length,
+            dataPoints.length,
           )
-          const last = message.dataPoints.at(-1)
+          const last = dataPoints.at(-1)
           document.documentElement.dataset.perfLastUp = String(last?.up ?? 0)
           document.documentElement.dataset.perfLastDown = String(
             last?.down ?? 0,
           )
         }
         this.listeners.forEach((listener) => {
-          listener(message)
+          listener(snapshot)
         })
       }
     }
@@ -101,8 +120,42 @@ class TrafficWorkerClient {
     }
   }
 
-  private post(message: TrafficWorkerRequestMessage) {
-    this.worker?.postMessage(message)
+  private post(
+    message: TrafficWorkerRequestMessage,
+    transfer?: Transferable[],
+  ) {
+    if (transfer) {
+      this.worker?.postMessage(message, transfer)
+    } else {
+      this.worker?.postMessage(message)
+    }
+  }
+
+  private decodeSnapshot(buffer: ArrayBuffer, length: number) {
+    const view = new Float64Array(buffer)
+    const points = this.decodePoints
+
+    // Reuse the point objects as well as the array: a snapshot arrives every
+    // second and the graph only reads the latest one.
+    while (points.length < length) {
+      points.push(this.decodePool.pop() ?? { up: 0, down: 0, timestamp: 0 })
+    }
+    while (points.length > length) {
+      const point = points.pop()
+      if (point) {
+        this.decodePool.push(point)
+      }
+    }
+
+    for (let i = 0; i < length; i++) {
+      const point = points[i]
+      const offset = i * SNAPSHOT_STRIDE
+      point.up = view[offset]
+      point.down = view[offset + 1]
+      point.timestamp = view[offset + 2]
+    }
+
+    return points
   }
 
   private ensureStarted() {

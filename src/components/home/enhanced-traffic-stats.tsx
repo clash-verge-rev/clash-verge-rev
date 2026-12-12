@@ -197,7 +197,10 @@ export const EnhancedTrafficStats = () => {
 
   const {
     response: { data: traffic },
-  } = useTrafficData({ enabled: pageVisible })
+  } = useTrafficData({
+    enabled: pageVisible,
+    feedGraph: trafficGraph && pageVisible,
+  })
 
   const {
     response: { data: memory },
