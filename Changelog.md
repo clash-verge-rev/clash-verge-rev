@@ -50,6 +50,7 @@
 
 **🖥️ Windows**
 
+- 修复 Windows Mihomo 配置校验挂起后无法继续切换订阅或保存设置
 - 修复 Windows 普通用户因权限不足无法开启「开机自启」
 
 **🍎 macOS**
