@@ -3,3 +3,7 @@
 pub struct ProfileNotFound {
     pub(super) uid: String,
 }
+
+#[derive(Debug, thiserror::Error)]
+#[error("profile file must be a single filename")]
+pub struct InvalidProfileFile;

@@ -34,7 +34,7 @@ export interface ProfileViewerRef {
 
 type ProfileViewerProps = Props & { ref?: Ref<ProfileViewerRef> }
 
-// 同后端 constants::profile::MIN_UPDATE_INTERVAL
+// Mirrors clash_verge_profile::MIN_UPDATE_INTERVAL in the backend.
 const MIN_UPDATE_INTERVAL = 1440
 
 export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {

@@ -2,10 +2,11 @@ mod error;
 pub mod selected_nodes;
 mod subscription_schedule;
 
-pub use error::ProfileNotFound;
-pub use subscription_schedule::SubscriptionSchedule;
+pub use error::{InvalidProfileFile, ProfileNotFound};
+pub use subscription_schedule::{MIN_UPDATE_INTERVAL, SubscriptionSchedule};
 
 use serde::{Deserialize, Serialize};
+use std::path::{Component, Path};
 use tristr::alias::String;
 
 macro_rules! patch_opt_field {
@@ -251,6 +252,22 @@ fn remove_item(items: &mut Vec<PrfItem>, target_uid: Option<&str>) -> Option<Prf
     Some(items.remove(index))
 }
 
+pub fn validate_profile_file(file: &str) -> Result<(), InvalidProfileFile> {
+    let mut components = Path::new(file).components();
+    if file.is_empty()
+        || file.contains('/')
+        || file.contains('\\')
+        || !matches!(
+            (components.next(), components.next()),
+            (Some(Component::Normal(_)), None)
+        )
+    {
+        return Err(InvalidProfileFile);
+    }
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -393,5 +410,29 @@ items:
         assert_eq!(profiles.current.as_deref(), Some("next"));
         assert!(profiles.get_item("owned").is_err());
         Ok(())
+    }
+
+    #[test]
+    fn a_single_file_name_is_accepted() {
+        for file in ["a.yaml", "profiles.yaml", "订阅.yaml", ".hidden.yaml", "a b.yaml"] {
+            assert!(validate_profile_file(file).is_ok(), "rejected {file:?}");
+        }
+    }
+
+    #[test]
+    fn paths_and_empty_names_are_rejected() {
+        for file in [
+            "",
+            "a/b.yaml",
+            "a\\b.yaml",
+            ".",
+            "..",
+            "./a.yaml",
+            "a.yaml/",
+            "C:\\a.yaml",
+        ] {
+            assert!(validate_profile_file(file).is_err(), "accepted {file:?}");
+        }
+        assert_eq!(InvalidProfileFile.to_string(), "profile file must be a single filename");
     }
 }
