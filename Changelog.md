@@ -23,7 +23,7 @@
      GitHub, so they never reach users. -->
 ## v2.6.0
 
-- **Mihomo 内核升级至 v1.19.34**
+- **Mihomo 内核升级至 v1.19.35**
 
 <details>
 <summary><strong> 🐞 修复问题 </strong></summary>
