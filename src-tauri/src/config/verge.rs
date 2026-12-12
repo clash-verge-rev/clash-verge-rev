@@ -232,7 +232,15 @@ pub struct IVergeTheme {
 }
 
 impl IVerge {
-    pub const VALID_CLASH_CORES: &'static [&'static str] = &["verge-mihomo", "verge-mihomo-alpha"];
+    pub const CLASH_RS: &'static str = "clash-rs";
+
+    pub fn supports_core(name: &str) -> bool {
+        clash_verge_service_ipc::BUNDLED_CORE_NAMES.contains(&name)
+    }
+
+    pub fn uses_clash_rs(&self) -> bool {
+        self.clash_core.as_deref() == Some(Self::CLASH_RS)
+    }
 
     pub async fn validate_and_fix_config() -> Result<()> {
         let config_path = dirs::verge_path()?;
@@ -244,8 +252,7 @@ impl IVerge {
         let mut needs_fix = false;
 
         if let Some(ref core) = config.clash_core {
-            let core_str = core.trim();
-            if core_str.is_empty() || !Self::VALID_CLASH_CORES.contains(&core_str) {
+            if !Self::supports_core(core.trim()) {
                 logging!(
                     warn,
                     Type::Config,

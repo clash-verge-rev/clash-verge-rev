@@ -1343,7 +1343,7 @@ dependencies = [
 [[package]]
 name = "clash_verge_service_ipc"
 version = "2.8.2"
-source = "git+https://github.com/clash-verge-rev/clash-verge-service-ipc.git?branch=main#3e06ff153e9cb19ae20e0a61f861b371d3f7b2aa"
+source = "git+https://github.com/Itsusinn/clash-verge-service-ipc.git?rev=54aa27d084b127683211843f4b2e86d43f97675b#54aa27d084b127683211843f4b2e86d43f97675b"
 dependencies = [
  "anyhow",
  "kode-bridge",
@@ -1359,7 +1359,7 @@ dependencies = [
  "tokio",
  "url",
  "windows-service",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

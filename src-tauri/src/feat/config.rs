@@ -38,6 +38,14 @@ pub(super) async fn apply_verge_patch_locked(
     patch: &IVerge,
     not_save_file: bool,
 ) -> Result<()> {
+    let current = Config::verge().await.latest_arc();
+    anyhow::ensure!(
+        patch
+            .clash_core
+            .as_ref()
+            .is_none_or(|core| core == &current.get_valid_clash_core()),
+        "Use change_clash_core to switch cores"
+    );
     super::executor::apply(
         _config_write,
         super::executor::Patch::Verge {

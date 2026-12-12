@@ -522,7 +522,7 @@ fn uninstall_service() -> Result<()> {
 
 fn install_service() -> Result<()> {
     let executable = current_exe()?;
-    let cores = crate::config::IVerge::VALID_CLASH_CORES
+    let cores = clash_verge_service_ipc::BUNDLED_CORE_NAMES
         .iter()
         .map(|core| {
             let name = format!("{core}{}", std::env::consts::EXE_SUFFIX);

@@ -131,10 +131,10 @@ where
 }
 
 impl CoreManager {
-    pub(crate) fn claim_config_update(
-        &self,
-        _config_write: &tokio::sync::MutexGuard<'_, ()>,
-    ) -> Result<ConfigUpdateGuard<'_>> {
+    pub(crate) fn claim_config_update<'a>(
+        &'a self,
+        _config_write: &'a tokio::sync::MutexGuard<'_, ()>,
+    ) -> Result<ConfigUpdateGuard<'a>> {
         if !self.try_start_config_update() {
             anyhow::bail!("configuration update is already running");
         }
@@ -418,6 +418,9 @@ impl CoreManager {
                     crate::core::service::request_runtime_provider_sync(timing::RUNTIME_PROVIDER_SYNC_DELAY);
                     return Ok(());
                 }
+                Err(err @ MihomoError::FailedResponse(_)) if Config::verge().await.latest_arc().uses_clash_rs() => {
+                    return Err(err.into());
+                }
                 Err(err) => logging!(
                     warn,
                     Type::Core,
@@ -446,6 +449,11 @@ impl CoreManager {
             tracing::Span::current().record("outcome", "reloaded");
             return Ok(());
         };
+
+        // ClashRS keeps the previous runtime when it rejects a configuration.
+        if matches!(err, MihomoError::FailedResponse(_)) && Config::verge().await.latest_arc().uses_clash_rs() {
+            return Err(err.into());
+        }
 
         logging!(
             warn,
