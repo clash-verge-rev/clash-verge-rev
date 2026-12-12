@@ -28,6 +28,7 @@ import {
 } from './_layout/hooks'
 
 import 'dayjs/locale/ru'
+import 'dayjs/locale/vi'
 import 'dayjs/locale/zh-cn'
 
 dayjs.extend(relativeTime)
