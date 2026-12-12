@@ -88,7 +88,7 @@ loom = "0.7.3"
 proptest = "1.12.0"
 chrono = "0.4.46"
 criterion = { version = "0.8.2", features = ["async_tokio"] }
-tokio = { version = "1.54.1", features = [
+tokio = { version = "1.54.2", features = [
   "rt-multi-thread",
   "macros",
   "time",
@@ -111,7 +111,7 @@ serde_json = { version = "1.0.157" }
 serde_yaml_ng = { version = "0.10.0" }
 sha2 = "0.11.2"
 specta = "=2.0.0-rc.26"
-socket2 = "0.6.5"
+socket2 = "0.6.7"
 
 # *** For Windows platform only ***
 deelevate = "0.2.0"
