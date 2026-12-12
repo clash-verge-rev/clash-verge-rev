@@ -16,7 +16,6 @@ export const createStoreReads = (
   let current: RunState | null = null
   let latestRead: Promise<RunState> | null = null
   let pendingFailures: readonly PendingFailure[] | null = null
-  let failureReadPending = false
   const failureListeners = new Set<
     (failures: readonly PendingFailure[] | null) => void
   >()
@@ -25,7 +24,7 @@ export const createStoreReads = (
     listener: (failures: readonly PendingFailure[] | null) => void,
   ) => {
     failureListeners.add(listener)
-    if (!failureReadPending && pendingFailures) listener(pendingFailures)
+    if (pendingFailures !== null) listener(pendingFailures)
     return () => {
       failureListeners.delete(listener)
     }
@@ -54,7 +53,7 @@ export const createStoreReads = (
 
   const readPendingFailures = () => {
     const revision = ++failureRevision
-    failureReadPending = true
+    pendingFailures = null
     for (const listener of failureListeners) listener(null)
     getSidecarFailure()
       .then((snapshot) => {
@@ -68,7 +67,6 @@ export const createStoreReads = (
     getPendingFailures()
       .then((failures) => {
         if (revision === failureRevision) {
-          failureReadPending = false
           pendingFailures = failures
           dispatch({ type: 'pendingFailures/loaded', failures })
           for (const listener of failureListeners) listener(failures)
@@ -76,7 +74,6 @@ export const createStoreReads = (
       })
       .catch((error) => {
         if (revision === failureRevision) {
-          failureReadPending = false
           pendingFailures = null
         }
         console.warn('[app-store] pending failures could not be read:', error)
@@ -91,7 +88,6 @@ export const createStoreReads = (
     invalidate: () => {
       runRevision += 1
       failureRevision += 1
-      failureReadPending = false
       pendingFailures = null
       for (const listener of failureListeners) listener(null)
       latestRead = null
