@@ -486,6 +486,9 @@ FunctionEnd
 !ifdef LANG_RUSSIAN
   LangString serviceReinstallFailed ${LANG_RUSSIAN} "Не удалось переустановить службу ${PRODUCTNAME} (код $0). Откройте ${PRODUCTNAME} и переустановите службу, чтобы восстановить режим службы."
 !endif
+!ifdef LANG_VIETNAMESE
+  LangString serviceReinstallFailed ${LANG_VIETNAMESE} "Không thể cài lại dịch vụ ${PRODUCTNAME} (mã $0). Hãy mở ${PRODUCTNAME} và cài lại dịch vụ để khôi phục chế độ dịch vụ."
+!endif
 
 !macro RecordVergeService
   StrCpy $ServiceExisted 0
@@ -535,6 +538,7 @@ Function .onInit
       ${If} $0 == "1033"
       ${OrIf} $0 == "1049"
       ${OrIf} $0 == "2052"
+      ${OrIf} $0 == "1066"
         StrCpy $LANGUAGE $0
       ${Else}
         !insertmacro MUI_LANGDLL_DISPLAY

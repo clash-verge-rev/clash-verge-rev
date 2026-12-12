@@ -46,6 +46,7 @@ const languageOptions = supportedLanguages.map((code) => {
     jp: '日本語',
     zhtw: '繁體中文',
     pt: 'Português',
+    vi: 'Tiếng Việt',
   }
   const label = labels[code] || code
   return { code, label }

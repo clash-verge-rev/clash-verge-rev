@@ -1,0 +1,124 @@
+{
+  "page": {
+    "modes": {
+      "rule": "Quy tắc",
+      "global": "Toàn cầu",
+      "direct": "Trực tiếp"
+    },
+    "actions": {
+      "toggleChain": "Proxy chuỗi",
+      "connect": "Kết nối",
+      "disconnect": "Ngắt kết nối",
+      "connecting": "Đang kết nối...",
+      "clearChainConfig": "Xoá cấu hình chuỗi"
+    },
+    "provider": {
+      "title": "Nhà cung cấp proxy",
+      "actions": {
+        "updateAll": "Cập nhật tất cả",
+        "update": "Cập nhật"
+      }
+    },
+    "rules": {
+      "title": "Quy tắc proxy",
+      "select": "Chọn quy tắc"
+    },
+    "labels": {
+      "proxyCount": "Số lượng proxy",
+      "delayCheckReset": "Bấm kiểm tra độ trễ để bỏ giá trị cố định",
+      "nodeCount": "{{count}} node"
+    },
+    "tooltips": {
+      "locate": "định vị",
+      "delayCheck": "Kiểm tra độ trễ",
+      "sortDefault": "Sắp xếp mặc định",
+      "sortDelay": "Sắp xếp theo độ trễ",
+      "sortName": "Sắp xếp theo tên",
+      "delayCheckUrl": "URL kiểm tra độ trễ",
+      "showBasic": "Proxy cơ bản",
+      "showDetail": "Chi tiết proxy",
+      "filter": "Lọc"
+    },
+    "placeholders": {
+      "delayCheckUrl": "URL kiểm tra độ trễ"
+    },
+    "empty": {
+      "noAvailableGroups": "Không có nhóm proxy nào khả dụng",
+      "noProxies": "Không có proxy",
+      "noSubscriptions": {
+        "title": "Chưa nhập đăng ký nào",
+        "description": "Không có gì để hiển thị ở trang Proxy. Hãy vào Cấu hình để nhập và kích hoạt một đăng ký."
+      },
+      "inactiveSubscription": {
+        "title": "Không có đăng ký đang hoạt động",
+        "description": "Đã tìm thấy đăng ký nhưng chưa có đăng ký nào được kích hoạt. Hãy vào Cấu hình và chọn một đăng ký để kích hoạt."
+      },
+      "coreUnavailable": {
+        "title": "Core tạm thời không khả dụng",
+        "description": "Không lấy được thông tin proxy từ core. Hãy thử khởi động lại core. Nếu lỗi vẫn tiếp diễn, mở thư mục nhật ký và kiểm tra nhật ký của core."
+      },
+      "noProxyInfo": {
+        "title": "Không có thông tin proxy",
+        "description": "Không có nhóm proxy hay node nào để hiển thị. Hãy kiểm tra xem đăng ký đang dùng có chứa nhóm proxy và node hợp lệ hay không, hoặc khởi động lại core rồi xem lại nhật ký."
+      },
+      "actions": {
+        "openProfiles": "Tới trang Cấu hình",
+        "restartCore": "Khởi động lại core",
+        "openLogs": "Mở thư mục nhật ký"
+      }
+    },
+    "chain": {
+      "header": "Cấu hình proxy chuỗi",
+      "warning": "Proxy chuỗi sẽ làm giảm đáng kể tốc độ mạng. Nếu bạn không có nhu cầu rõ ràng hoặc không hiểu cấu hình này, hãy để tắt.",
+      "confirmEnable": "Tôi đã hiểu, hãy bật",
+      "keepDisabled": "Giữ tắt",
+      "empty": "Proxy chuỗi sẽ làm giảm đáng kể tốc độ mạng. Nếu bạn không có nhu cầu rõ ràng hoặc không hiểu cấu hình này, hãy để tắt.",
+      "instruction": "Bấm lần lượt vào các node để thêm vào chuỗi proxy",
+      "minimumNodes": "Proxy chuỗi cần tối thiểu 2 node",
+      "minimumNodesHint": "Proxy chuỗi cần tối thiểu 2 node. Vui lòng thêm một node nữa.",
+      "connectFailed": "Không kết nối được tới chuỗi proxy",
+      "disconnectFailed": "Không ngắt được kết nối khỏi chuỗi proxy",
+      "duplicateNode": "Node proxy này đã có trong chuỗi",
+      "entryNode": "Đầu vào",
+      "exitNode": "Đầu ra"
+    },
+    "messages": {
+      "directMode": "Chế độ trực tiếp"
+    },
+    "title": {
+      "default": "Nhóm proxy",
+      "chainMode": "Chế độ chuỗi proxy"
+    }
+  },
+  "feedback": {
+    "warnings": {
+      "invalidTestUrl": "URL kiểm tra phải bắt đầu bằng http:// hoặc https://"
+    },
+    "notifications": {
+      "provider": {
+        "updateSuccess": "Đã cập nhật {{name}} thành công",
+        "updateFailed": "Cập nhật {{name}} thất bại: {{message}}",
+        "genericError": "Cập nhật thất bại: {{message}}",
+        "none": "Không có nhà cung cấp nào để cập nhật",
+        "allUpdated": "Đã cập nhật thành công toàn bộ nhà cung cấp"
+      }
+    }
+  },
+  "components": {
+    "enums": {
+      "strategies": {
+        "select": "Chọn proxy thủ công",
+        "url-test": "Chọn proxy theo độ trễ kiểm tra URL",
+        "fallback": "Chuyển sang proxy khác khi gặp lỗi",
+        "load-balance": "Phân phối proxy theo cân bằng tải",
+        "relay": "Đi qua chuỗi proxy đã định nghĩa"
+      },
+      "policies": {
+        "DIRECT": "Dữ liệu đi ra trực tiếp (DIRECT)",
+        "REJECT": "Chặn yêu cầu (REJECT)",
+        "REJECT-DROP": "Huỷ yêu cầu (REJECT-DROP)",
+        "PASS": "Bỏ qua quy tắc này khi khớp (PASS)"
+      }
+    }
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "page": {
+    "provider": {
+      "trigger": "Nhà cung cấp quy tắc",
+      "dialogTitle": "Nhà cung cấp quy tắc",
+      "actions": {
+        "updateAll": "Cập nhật tất cả",
+        "update": "Cập nhật"
+      }
+    },
+    "title": "Quy tắc"
+  },
+  "feedback": {
+    "notifications": {
+      "provider": {
+        "updateSuccess": "Đã cập nhật {{name}} thành công",
+        "updateFailed": "Cập nhật {{name}} thất bại: {{message}}",
+        "genericError": "Cập nhật thất bại: {{message}}",
+        "none": "Không có nhà cung cấp nào để cập nhật",
+        "allUpdated": "Đã cập nhật thành công toàn bộ nhà cung cấp"
+      }
+    }
+  },
+  "modals": {
+    "editor": {
+      "form": {
+        "labels": {
+          "type": "Loại quy tắc",
+          "content": "Nội dung quy tắc",
+          "proxyPolicy": "Chính sách proxy"
+        },
+        "toggles": {
+          "noResolve": "Không phân giải DNS"
+        },
+        "actions": {
+          "prependRule": "Chèn quy tắc lên đầu",
+          "appendRule": "Thêm quy tắc vào cuối"
+        },
+        "validation": {
+          "conditionRequired": "Cần nhập điều kiện của quy tắc",
+          "invalidRule": "Quy tắc không hợp lệ"
+        }
+      },
+      "ruleTypes": {
+        "DOMAIN": "Khớp toàn bộ tên miền (DOMAIN)",
+        "DOMAIN-SUFFIX": "Khớp phần đuôi tên miền (DOMAIN-SUFFIX)",
+        "DOMAIN-KEYWORD": "Khớp từ khoá trong tên miền (DOMAIN-KEYWORD)",
+        "DOMAIN-REGEX": "Khớp tên miền bằng biểu thức chính quy (DOMAIN-REGEX)",
+        "GEOSITE": "Khớp tên miền theo GeoSite (GEOSITE)",
+        "GEOIP": "Khớp mã quốc gia của IP (GEOIP)",
+        "SRC-GEOIP": "Khớp mã quốc gia của IP nguồn (SRC-GEOIP)",
+        "IP-ASN": "Khớp ASN của IP (IP-ASN)",
+        "SRC-IP-ASN": "Khớp ASN của IP nguồn (SRC-IP-ASN)",
+        "IP-CIDR": "Khớp dải địa chỉ IP (IP-CIDR)",
+        "IP-CIDR6": "Khớp dải địa chỉ IPv6 (IP-CIDR6)",
+        "SRC-IP-CIDR": "Khớp dải địa chỉ IP nguồn (SRC-IP-CIDR)",
+        "IP-SUFFIX": "Khớp dải hậu tố IP (IP-SUFFIX)",
+        "SRC-IP-SUFFIX": "Khớp dải hậu tố IP nguồn (SRC-IP-SUFFIX)",
+        "SRC-PORT": "Khớp dải cổng nguồn (SRC-PORT)",
+        "DST-PORT": "Khớp dải cổng đích (DST-PORT)",
+        "IN-PORT": "Khớp cổng vào (IN-PORT)",
+        "DSCP": "Thẻ DSCP (chỉ với TPROXY UDP inbound) (DSCP)",
+        "PROCESS-NAME": "Khớp tên tiến trình (PROCESS-NAME)",
+        "PROCESS-PATH": "Khớp đường dẫn đầy đủ của tiến trình (PROCESS-PATH)",
+        "PROCESS-NAME-REGEX": "Khớp tên tiến trình bằng biểu thức chính quy (PROCESS-NAME-REGEX)",
+        "PROCESS-PATH-REGEX": "Khớp đường dẫn tiến trình bằng biểu thức chính quy (PROCESS-PATH-REGEX)",
+        "NETWORK": "Khớp giao thức mạng (TCP/UDP) (NETWORK)",
+        "UID": "Khớp ID người dùng Linux (UID)",
+        "IN-TYPE": "Khớp loại kết nối vào (IN-TYPE)",
+        "IN-USER": "Khớp tên người dùng kết nối vào (IN-USER)",
+        "IN-NAME": "Khớp tên kết nối vào (IN-NAME)",
+        "SUB-RULE": "Quy tắc con (SUB-RULE)",
+        "RULE-SET": "Khớp bộ quy tắc (RULE-SET)",
+        "AND": "Phép VÀ logic (AND)",
+        "OR": "Phép HOẶC logic (OR)",
+        "NOT": "Phép PHỦ ĐỊNH logic (NOT)",
+        "MATCH": "Khớp mọi yêu cầu (MATCH)"
+      },
+      "title": "Sửa quy tắc"
+    }
+  }
+}
