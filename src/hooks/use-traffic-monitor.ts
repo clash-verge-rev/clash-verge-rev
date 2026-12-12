@@ -163,6 +163,7 @@ export const useTrafficMonitorEnhanced = (options?: {
   const subscribeToSnapshots = options?.subscribe ?? true
   const enabled = options?.enabled ?? true
   const onSnapshot = options?.onSnapshot
+  const hasOnSnapshot = Boolean(onSnapshot)
   const isVisible = useVisibility()
   const [latestSnapshot, setLatestSnapshot] = useState<{
     dataPoints: ITrafficDataPoint[]
@@ -190,7 +191,7 @@ export const useTrafficMonitorEnhanced = (options?: {
     client.start(currentRangeRef.current)
 
     let unsubscribe: (() => void) | undefined
-    if (subscribeToSnapshots || onSnapshot) {
+    if (subscribeToSnapshots || hasOnSnapshot) {
       unsubscribe = client.onSnapshot((message) => {
         // onSnapshot is the always-live channel (ignores visibility); the
         // state mirror below keeps its original always-latest contract.
@@ -210,14 +211,14 @@ export const useTrafficMonitorEnhanced = (options?: {
         client.stop()
       }
     }
-  }, [enabled, subscribeToSnapshots, onSnapshot])
+  }, [enabled, subscribeToSnapshots, hasOnSnapshot])
 
   // Re-prime snapshot ingestion after every visible transition
   useEffect(() => {
-    if (enabled && isVisible && (subscribeToSnapshots || onSnapshot)) {
+    if (enabled && isVisible && (subscribeToSnapshots || hasOnSnapshot)) {
       clientRef.current?.requestSnapshot()
     }
-  }, [enabled, subscribeToSnapshots, onSnapshot, isVisible])
+  }, [enabled, subscribeToSnapshots, hasOnSnapshot, isVisible])
 
   // 添加流量数据
   const appendData = useCallback(
