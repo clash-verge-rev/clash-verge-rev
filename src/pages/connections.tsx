@@ -42,28 +42,26 @@ import { useVisibility } from '@/hooks/use-visibility'
 import { mutate } from '@/services/mutate'
 import parseTraffic from '@/utils/parse-traffic'
 
-type OrderFunc = (list: IConnectionsItem[]) => IConnectionsItem[]
+type OrderFunc = (a: IConnectionsItem, b: IConnectionsItem) => number
 
 const ORDER_OPTIONS = [
   {
     id: 'default',
     labelKey: 'connections.components.order.default',
-    fn: (list: IConnectionsItem[]) =>
-      list.sort(
-        (a, b) => getConnectionStartTime(b) - getConnectionStartTime(a),
-      ),
+    fn: (a: IConnectionsItem, b: IConnectionsItem) =>
+      getConnectionStartTime(b) - getConnectionStartTime(a),
   },
   {
     id: 'uploadSpeed',
     labelKey: 'connections.components.order.uploadSpeed',
-    fn: (list: IConnectionsItem[]) =>
-      list.sort((a, b) => (b.curUpload ?? 0) - (a.curUpload ?? 0)),
+    fn: (a: IConnectionsItem, b: IConnectionsItem) =>
+      (b.curUpload ?? 0) - (a.curUpload ?? 0),
   },
   {
     id: 'downloadSpeed',
     labelKey: 'connections.components.order.downloadSpeed',
-    fn: (list: IConnectionsItem[]) =>
-      list.sort((a, b) => (b.curDownload ?? 0) - (a.curDownload ?? 0)),
+    fn: (a: IConnectionsItem, b: IConnectionsItem) =>
+      (b.curDownload ?? 0) - (a.curDownload ?? 0),
   },
 ] as const
 
@@ -118,7 +116,8 @@ const ConnectionsPage = () => {
     const orderFunc = orderFunctionMap[curOrderOpt]
 
     if (isTableLayout && !hasSearch && !hasFilter) return selectedConnections
-    if (!hasSearch && !hasFilter) return orderFunc([...selectedConnections])
+    if (!hasSearch && !hasFilter)
+      return [...selectedConnections].sort(orderFunc)
 
     const matchConns = selectedConnections.filter((conn) => {
       const { host, destinationIP, process, network } = conn.metadata
@@ -131,7 +130,7 @@ const ConnectionsPage = () => {
       )
     })
 
-    return orderFunc ? orderFunc(matchConns) : matchConns
+    return isTableLayout ? matchConns : matchConns.sort(orderFunc)
   }, [
     selectedConnections,
     isTableLayout,
@@ -325,6 +324,9 @@ const ConnectionsPage = () => {
       ) : isTableLayout ? (
         <ConnectionTable
           connections={filterConn}
+          tieBreak={
+            hasSearch || hasFilter ? orderFunctionMap[curOrderOpt] : undefined
+          }
           onShowDetail={showDetailById}
           columnManagerOpen={isColumnManagerOpen}
           onCloseColumnManager={() => setIsColumnManagerOpen(false)}

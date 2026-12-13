@@ -9,7 +9,7 @@ import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { BaseConfig } from 'tauri-plugin-mihomo-api'
 
-import { useClashMode, useRuntimeConfig } from '@/hooks/use-clash'
+import { useClashMode, useRuntimeSummary } from '@/hooks/use-clash'
 import {
   useAppRefreshers,
   useClashConfigData,
@@ -67,7 +67,7 @@ export const ClashModeCard = () => {
   const controllerMode = toClashMode(clashConfig?.mode)
   const needFallback = !controllerMode
   const { data: runtimeConfig, isPending: isRuntimeConfigPending } =
-    useRuntimeConfig(needFallback)
+    useRuntimeSummary(needFallback)
   const runtimeMode = toClashMode(runtimeConfig?.mode)
   const {
     data: backendMode,

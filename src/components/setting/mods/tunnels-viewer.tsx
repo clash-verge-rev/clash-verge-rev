@@ -91,6 +91,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
 
   useSettingDialog(ref, 'tunnels-viewer', open, () => ({
     open: () => {
+      if (clash === undefined) return
       setValues(buildInitialValues())
       setDraftTunnels(() => clash?.tunnels ?? [])
       setOpen(true)

@@ -14,12 +14,12 @@ import { ProviderButton } from '@/components/rule/provider-button'
 import RuleItem from '@/components/rule/rule-item'
 import { usePageSearch } from '@/hooks/use-page-search'
 import { useVisibility } from '@/hooks/use-visibility'
-import { useAppRefreshers, useRulesData } from '@/providers/app-data-context'
+import { useRules } from '@/providers/app-data-context'
+import { revalidateQueries } from '@/services/query-client'
 
 const RulesPage = () => {
   const { t } = useTranslation()
-  const { rules = [] } = useRulesData()
-  const { refreshRules, refreshRuleProviders } = useAppRefreshers()
+  const rules = useRules()
   const { searchState, match, onSearch } = usePageSearch('rules')
   const virtuosoRef = useRef<VirtualListHandle>(null)
   const [showScrollTop, setShowScrollTop] = useState(false)
@@ -28,13 +28,13 @@ const RulesPage = () => {
   // 页面可见时刷新规则数据：挂载时可见或从隐藏恢复可见各触发一次
   useEffect(() => {
     if (pageVisible) {
-      refreshRules()
-      refreshRuleProviders()
+      void revalidateQueries([['getRules'], ['getRuleProviders']])
     }
-  }, [refreshRules, refreshRuleProviders, pageVisible])
+  }, [pageVisible])
 
   const filteredRules = useMemo(() => {
     const indices: number[] = []
+    if (!rules) return indices
     for (let i = 0; i < rules.length; i++) {
       if (match(rules[i].payload ?? '')) indices.push(i)
     }
@@ -82,7 +82,7 @@ const RulesPage = () => {
         />
       </Box>
 
-      {filteredRules && filteredRules.length > 0 ? (
+      {rules && filteredRules.length > 0 ? (
         <>
           <VirtualList
             ref={virtuosoRef}

@@ -115,6 +115,9 @@ export async function getClashMode() {
   return commands.getClashMode()
 }
 
+export const getRuntimeSummary = () => commands.getRuntimeSummary()
+export const getRuleSummary = () => commands.getRuleSummary()
+
 export async function getRuntimeConfig() {
   return (await commands.getRuntimeConfig()) as IConfigData | null
 }

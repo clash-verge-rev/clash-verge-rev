@@ -65,6 +65,10 @@ export const commands = {
     }),
   getRuntimeConfig: () =>
     __TAURI_INVOKE<YamlMapping | null>('get_runtime_config'),
+  getRuntimeSummary: () =>
+    __TAURI_INVOKE<RuntimeSummary_Serialize | null>('get_runtime_summary'),
+  getRuleSummary: () =>
+    __TAURI_INVOKE<RuleSummary_Serialize>('get_rule_summary'),
   getProxyView: () => __TAURI_INVOKE<ProxyViewV1_Serialize>('get_proxy_view'),
   getRuntimeYaml: () => __TAURI_INVOKE<string>('get_runtime_yaml'),
   getRuntimeLogs: () => __TAURI_INVOKE<RuntimeLogs>('get_runtime_logs'),
@@ -1004,6 +1008,20 @@ export type ProxyViewV1_Serialize = {
   providers: ProxyProviderView_Serialize[]
 }
 
+export type RuleSummary = RuleSummary_Serialize | RuleSummary_Deserialize
+
+export type RuleSummary_Deserialize = {
+  total: number
+  counts: { [key in string]: number }
+  matchTarget?: string | null
+}
+
+export type RuleSummary_Serialize = {
+  total: number
+  counts: { [key in string]: number }
+  matchTarget: string | null
+}
+
 export type RunStateView = RunStateView_Serialize | RunStateView_Deserialize
 
 export type RunStateView_Deserialize = {
@@ -1035,6 +1053,20 @@ export type RunStateView_Serialize = {
 export type RunningMode = 'Service' | 'Sidecar' | 'NotRunning'
 
 export type RuntimeLogs = { [key in string]: [string, string][] }
+
+export type RuntimeSummary =
+  | RuntimeSummary_Serialize
+  | RuntimeSummary_Deserialize
+
+export type RuntimeSummary_Deserialize = {
+  mixedPort?: number | null
+  mode?: string | null
+}
+
+export type RuntimeSummary_Serialize = {
+  mixedPort: number | null
+  mode: string | null
+}
 
 export type SaveProxyPortsOutcome =
   | { status: 'saved' }

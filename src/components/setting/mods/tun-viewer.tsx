@@ -9,7 +9,7 @@ import {
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import type { Ref } from 'react'
-import { useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -23,6 +23,7 @@ import { useClash } from '@/hooks/use-clash'
 import { enhanceProfiles } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
+import { revalidateQuery } from '@/services/query-client'
 import getSystem from '@/utils/get-system'
 import { areValidIpCidrs } from '@/utils/network'
 
@@ -42,9 +43,13 @@ const splitRouteExcludeAddress = (value: string) =>
 export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const { t } = useTranslation()
 
-  const { clash, mutateClash, patchClash } = useClash()
-
-  const [open, setOpen] = useState(false)
+  const [phase, setPhase] = useState<
+    'closed' | 'requested' | 'loading' | 'open'
+  >('closed')
+  const open = phase === 'open'
+  const { clash, error, isValidating, mutateClash, patchClash } = useClash(
+    phase !== 'closed',
+  )
   const [values, setValues] = useState({
     stack: 'mips',
     device: OS === 'macos' ? 'utun1024' : 'Mihomo',
@@ -71,8 +76,25 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
     : t('settings.modals.tun.messages.routeExcludeAddressHint')
 
   useSettingDialog(ref, 'tun-viewer', open, () => ({
-    open: () => {
-      setOpen(true)
+    open: () => setPhase('requested'),
+    close: () => setPhase('closed'),
+  }))
+
+  // SWR skips mount revalidation for a shared error, but starts a fresh read
+  // for a sole subscriber. Check the committed state before retrying.
+  const beginOpening = useEffectEvent(() => {
+    if (phase !== 'requested') return
+    if (error && !isValidating) void revalidateQuery(['getRuntimeConfig'])
+    setPhase('loading')
+  })
+  useEffect(() => {
+    if (phase !== 'requested') return
+    queueMicrotask(() => beginOpening())
+  }, [phase])
+
+  if (phase === 'loading' && !isValidating && (clash !== undefined || error)) {
+    setPhase(clash && !error ? 'open' : 'closed')
+    if (clash && !error) {
       const nextAutoRoute = clash?.tun['auto-route'] ?? true
       const rawAutoRedirect = clash?.tun['auto-redirect'] ?? false
       const computedAutoRedirect =
@@ -91,9 +113,8 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
         mtu: clash?.tun.mtu ?? 1500,
         dnsMode: clash?.tun['dns-mode'] ?? '',
       })
-    },
-    close: () => setOpen(false),
-  }))
+    }
+  }
 
   const onSave = useLockFn(async () => {
     try {
@@ -135,7 +156,7 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
         }),
         false,
       )
-      setOpen(false)
+      setPhase('closed')
       showNotice.success('settings.modals.tun.messages.applied')
       void mutate(() => enhanceProfiles(), {
         id: 'enhance-profiles',
@@ -204,8 +225,8 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
       contentSx={{ width: 450 }}
       okBtn={t('shared.actions.save')}
       cancelBtn={t('shared.actions.cancel')}
-      onClose={() => setOpen(false)}
-      onCancel={() => setOpen(false)}
+      onClose={() => setPhase('closed')}
+      onCancel={() => setPhase('closed')}
       onOk={onSave}
     >
       <span data-settings-dialog="tun-viewer" />

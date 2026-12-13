@@ -1,17 +1,27 @@
 import { Context, createContext, use, useEffect } from 'react'
-import { BaseConfig, Rule, RuleProvider } from 'tauri-plugin-mihomo-api'
+import {
+  type BaseConfig,
+  getRuleProviders,
+  getRules,
+  type RuleProvider,
+} from 'tauri-plugin-mihomo-api'
 
+import { getRuleSummary } from '@/services/cmds'
+import { useQuery } from '@/services/query-client'
 import type { ProxyViewV1 } from '@/types/proxy-view'
+
+export const TQ_MIHOMO = {
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+  staleTime: 1500,
+  retry: 3,
+  retryDelay: 100,
+} as const
 
 export interface ProxiesContextType {
   proxyView: ProxyViewV1 | undefined
   isProxyViewPending: boolean
   isProxyViewError: boolean
-}
-
-export interface RulesContextType {
-  rules: Rule[]
-  ruleProviders: Record<string, RuleProvider | undefined>
 }
 
 export interface ClashConfigContextType {
@@ -42,7 +52,6 @@ export interface RefreshersContextType {
 export const ProxiesContext = createContext<
   (ProxiesContextType & { registerConsumer: () => () => void }) | null
 >(null)
-export const RulesContext = createContext<RulesContextType | null>(null)
 export const ClashConfigContext = createContext<ClashConfigContextType | null>(
   null,
 )
@@ -70,14 +79,28 @@ export const useProxiesData = (active = true): ProxiesContextType => {
   return data
 }
 
-export const useRulesData = () => {
-  const { rules, ruleProviders } = useCtx(RulesContext, 'useRulesData')
+export const useRuleSummary = () =>
+  useQuery({
+    queryKey: ['getRuleSummary'],
+    queryFn: getRuleSummary,
+    ...TQ_MIHOMO,
+  }).data
 
-  return {
-    rules,
-    ruleProviders: ruleProviders as Record<string, RuleProvider>,
-  }
-}
+export const useRules = () =>
+  useQuery({
+    queryKey: ['getRules'],
+    queryFn: getRules,
+    ...TQ_MIHOMO,
+    revalidateOnMount: false,
+  }).data?.rules
+
+export const useRuleProviders = () =>
+  useQuery({
+    queryKey: ['getRuleProviders'],
+    queryFn: getRuleProviders,
+    ...TQ_MIHOMO,
+    revalidateOnMount: false,
+  }).data?.providers as Record<string, RuleProvider> | undefined
 
 export const useClashConfigData = (): ClashConfigContextType =>
   useCtx(ClashConfigContext, 'useClashConfigData')

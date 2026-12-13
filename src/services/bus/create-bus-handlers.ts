@@ -19,7 +19,7 @@ export interface BusHandlerDeps {
   dispatch: (action: AppStoreAction) => void
   /** Notice-table entry point; layout owns t/navigate wiring. */
   handleNotice: (payload: [string, string]) => void
-  revalidateKeys: (keys: readonly string[]) => void
+  revalidateKeys: (keys: readonly string[], clear?: boolean) => void
   /** Re-read the backend pending-failure snapshot into the store. */
   readPendingFailures: () => void
   /** Re-read the run-state snapshot into the store. */
@@ -50,17 +50,20 @@ export const createEventBus = (deps: BusHandlerDeps) => {
   }
 
   const handlers: BusHandlers = {
-    'verge://refresh-clash-config': () =>
+    'verge://refresh-clash-config': () => {
       deps.revalidateKeys([
         'getProxyView',
         'getVersion',
         'getClashConfig',
         'getClashInfo',
         'getClashMode',
-        'getRuntimeConfig',
-        'getRules',
-        'getRuleProviders',
-      ]),
+        'getRuntimeSummary',
+      ])
+      deps.revalidateKeys(
+        ['getRuntimeConfig', 'getRuleSummary', 'getRules', 'getRuleProviders'],
+        true,
+      )
+    },
     'verge://refresh-verge-config': () =>
       deps.revalidateKeys(['getVergeConfig', 'getSystemProxy', 'getAutoProxy']),
     'verge://refresh-profiles': () => deps.revalidateKeys(['getProfiles']),

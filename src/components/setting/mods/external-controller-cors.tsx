@@ -158,7 +158,8 @@ export const HeaderConfiguration = forwardRef<ClashHeaderConfigingRef>(
 
     useSettingDialog(ref, 'external-controller-cors', open, () => ({
       open: () => {
-        const cors = clash?.['external-controller-cors']
+        if (!clash) return
+        const cors = clash['external-controller-cors']
         const origins = cors?.['allow-origins'] ?? []
         lastKeyRef.current = 0
         setCorsConfig({

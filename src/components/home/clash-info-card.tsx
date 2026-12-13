@@ -4,12 +4,12 @@ import { useLockFn } from 'ahooks'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { useClash } from '@/hooks/use-clash'
+import { useClashVersion } from '@/hooks/use-clash'
 import { useDisplayedMixedPort } from '@/hooks/use-displayed-mixed-port'
 import { useAppUptime } from '@/hooks/use-system-state'
 import {
   useClashConfigData,
-  useRulesData,
+  useRuleSummary,
   useSystemData,
 } from '@/providers/app-data-context'
 import { restartCore } from '@/services/cmds'
@@ -27,10 +27,10 @@ const formatUptime = (uptimeMs: number) => {
 
 export const ClashInfoCard = () => {
   const { t } = useTranslation()
-  const { version: clashVersion } = useClash()
+  const { version: clashVersion } = useClashVersion()
   const { clashConfig } = useClashConfigData()
   const displayedMixedPort = useDisplayedMixedPort()
-  const { rules } = useRulesData()
+  const ruleCount = useRuleSummary()?.total ?? 0
   const uptime = useAppUptime()
   const { systemProxyAddress } = useSystemData()
   const [restarting, setRestarting] = useState(false)
@@ -101,7 +101,7 @@ export const ClashInfoCard = () => {
             {t('home.components.clashInfo.fields.rulesCount')}
           </Typography>
           <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
-            {rules.length}
+            {ruleCount}
           </Typography>
         </Stack>
       </Stack>
@@ -112,7 +112,7 @@ export const ClashInfoCard = () => {
     displayedMixedPort,
     t,
     formattedUptime,
-    rules.length,
+    ruleCount,
     systemProxyAddress,
   ])
 

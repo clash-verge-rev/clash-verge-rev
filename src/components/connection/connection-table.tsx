@@ -260,6 +260,7 @@ const sortByConnectionKey = (
   connections: IConnectionsItem[],
   field: DisplaySortField,
   direction: number,
+  tieBreak: Props['tieBreak'],
 ) => {
   return connections
     .map((row) => ({ row, key: connectionSortKey(field, row) }))
@@ -268,7 +269,7 @@ const sortByConnectionKey = (
         typeof a.key === 'number'
           ? (Number(a.key) || 0) - (Number(b.key) || 0)
           : String(a.key).localeCompare(String(b.key))
-      return order * direction
+      return order * direction || tieBreak?.(a.row, b.row) || 0
     })
     .map(({ row }) => row)
 }
@@ -391,6 +392,7 @@ const RowComponent = memo(
 
 interface Props {
   connections: IConnectionsItem[]
+  tieBreak?: (a: IConnectionsItem, b: IConnectionsItem) => number
   onShowDetail: (id: string, preferredKind?: ConnectionRuleKind) => void
   columnManagerOpen: boolean
   onCloseColumnManager: () => void
@@ -399,6 +401,7 @@ interface Props {
 export const ConnectionTable = (props: Props) => {
   const {
     connections,
+    tieBreak,
     onShowDetail: rawOnShowDetail,
     columnManagerOpen,
     onCloseColumnManager,
@@ -619,7 +622,8 @@ export const ConnectionTable = (props: Props) => {
   }, [connections])
 
   const sortedConnections = useMemo(() => {
-    if (!sorting) return connections
+    if (!sorting)
+      return tieBreak ? [...connections].sort(tieBreak) : connections
 
     const { id, desc } = sorting
     const direction = desc ? -1 : 1
@@ -630,12 +634,15 @@ export const ConnectionTable = (props: Props) => {
       id === 'ulSpeed'
     ) {
       return [...connections].sort(
-        (left, right) => compareConnectionTraffic(id, left, right) * direction,
+        (left, right) =>
+          compareConnectionTraffic(id, left, right) * direction ||
+          tieBreak?.(left, right) ||
+          0,
       )
     }
 
-    return sortByConnectionKey(connections, id, direction)
-  }, [connections, sorting])
+    return sortByConnectionKey(connections, id, direction, tieBreak)
+  }, [connections, sorting, tieBreak])
 
   const tableWidth = useMemo(
     () => visibleColumns.reduce((total, column) => total + column.size, 0),

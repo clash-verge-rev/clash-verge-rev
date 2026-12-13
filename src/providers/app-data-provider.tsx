@@ -1,14 +1,14 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react'
-import {
-  getBaseConfig,
-  getRuleProviders,
-  getRules,
-} from 'tauri-plugin-mihomo-api'
+import { getBaseConfig } from 'tauri-plugin-mihomo-api'
 
-import { useClashInfo, useRuntimeConfig } from '@/hooks/use-clash'
+import { useClashInfo, useRuntimeSummary } from '@/hooks/use-clash'
 import { useVerge } from '@/hooks/use-verge'
 import { getProxyView, getSystemProxy } from '@/services/cmds'
-import { useQuery } from '@/services/query-client'
+import {
+  invalidateQuery,
+  revalidateQuery,
+  useQuery,
+} from '@/services/query-client'
 import { useRunState } from '@/store/app-store-context'
 import { resolveDisplayedMixedPort } from '@/utils/mixed-port'
 
@@ -17,19 +17,16 @@ import {
   CoreDataStatusContext,
   ProxiesContext,
   RefreshersContext,
-  RulesContext,
   SystemContext,
+  TQ_MIHOMO,
 } from './app-data-context'
 
-const TQ_MIHOMO = {
-  refetchOnWindowFocus: false,
-  refetchOnReconnect: false,
-  staleTime: 1500,
-  retry: 3,
-  // SWR's default retry waits about 2^retryCount * errorRetryInterval with
-  // jitter, so 100 reproduces the previous 200 * 2^attempt backoff.
-  retryDelay: 100,
-} as const
+const refreshRules = () =>
+  Promise.all([
+    revalidateQuery(['getRules']),
+    invalidateQuery(['getRuleSummary']),
+  ])
+const refreshRuleProviders = () => revalidateQuery(['getRuleProviders'])
 
 const TQ_DEFAULTS = {
   refetchOnWindowFocus: false,
@@ -51,7 +48,7 @@ export const AppDataProvider = ({
   children: React.ReactNode
 }) => {
   const { verge } = useVerge()
-  const { data: runtimeConfig } = useRuntimeConfig()
+  const { data: runtimeConfig } = useRuntimeSummary()
   const { clashInfo } = useClashInfo()
   const [proxyViewConsumers, setProxyViewConsumers] = useState(0)
   const registerProxyViewConsumer = useCallback(() => {
@@ -82,19 +79,6 @@ export const AppDataProvider = ({
     ...TQ_MIHOMO,
   })
 
-  const { data: ruleProviders, refetch: _refetchRuleProviders } = useQuery({
-    queryKey: ['getRuleProviders'],
-    queryFn: getRuleProviders,
-    ...TQ_MIHOMO,
-    revalidateOnMount: false,
-  })
-
-  const { data: rulesData, refetch: _refetchRules } = useQuery({
-    queryKey: ['getRules'],
-    queryFn: getRules,
-    ...TQ_MIHOMO,
-  })
-
   const { data: sysproxy, refetch: _refetchSysproxy } = useQuery({
     queryKey: ['getSystemProxy'],
     queryFn: getSystemProxy,
@@ -108,25 +92,18 @@ export const AppDataProvider = ({
 
   const refreshProxy = useStableFn(_refetchProxyView)
   const refreshClashConfig = useStableFn(_refetchClashConfig)
-  const refreshRules = useStableFn(_refetchRules)
   const refreshSysproxy = useStableFn(_refetchSysproxy)
-  const refreshRuleProviders = useStableFn(_refetchRuleProviders)
 
   const refreshAll = useCallback(async () => {
     await Promise.all([
       refreshProxy(),
       refreshClashConfig(),
-      refreshRules(),
+      invalidateQuery(['getRules']),
+      invalidateQuery(['getRuleSummary']),
       refreshSysproxy(),
-      refreshRuleProviders(),
+      invalidateQuery(['getRuleProviders']),
     ])
-  }, [
-    refreshProxy,
-    refreshClashConfig,
-    refreshRules,
-    refreshSysproxy,
-    refreshRuleProviders,
-  ])
+  }, [refreshProxy, refreshClashConfig, refreshSysproxy])
 
   const proxiesValue = useMemo(
     () => ({
@@ -136,14 +113,6 @@ export const AppDataProvider = ({
       registerConsumer: registerProxyViewConsumer,
     }),
     [proxyView, isProxyViewPending, proxyViewError, registerProxyViewConsumer],
-  )
-
-  const rulesValue = useMemo(
-    () => ({
-      rules: rulesData?.rules ?? [],
-      ruleProviders: ruleProviders?.providers || {},
-    }),
-    [rulesData, ruleProviders],
   )
 
   const clashConfigValue = useMemo(
@@ -158,7 +127,7 @@ export const AppDataProvider = ({
   // ClashConfig context, and this component is the one providing it.
   const displayedMixedPort = resolveDisplayedMixedPort({
     live: clashConfig?.mixedPort,
-    runtime: runtimeConfig?.['mixed-port'],
+    runtime: runtimeConfig?.mixedPort,
     selected: verge?.verge_mixed_port,
     merge: clashInfo?.mixed_port,
   })
@@ -214,29 +183,20 @@ export const AppDataProvider = ({
       refreshRuleProviders,
       refreshAll,
     }),
-    [
-      refreshProxy,
-      refreshClashConfig,
-      refreshRules,
-      refreshSysproxy,
-      refreshRuleProviders,
-      refreshAll,
-    ],
+    [refreshProxy, refreshClashConfig, refreshSysproxy, refreshAll],
   )
 
   return (
     <ProxiesContext value={proxiesValue}>
-      <RulesContext value={rulesValue}>
-        <ClashConfigContext value={clashConfigValue}>
-          <SystemContext value={systemValue}>
-            <CoreDataStatusContext value={coreDataStatusValue}>
-              <RefreshersContext value={refreshersValue}>
-                {children}
-              </RefreshersContext>
-            </CoreDataStatusContext>
-          </SystemContext>
-        </ClashConfigContext>
-      </RulesContext>
+      <ClashConfigContext value={clashConfigValue}>
+        <SystemContext value={systemValue}>
+          <CoreDataStatusContext value={coreDataStatusValue}>
+            <RefreshersContext value={refreshersValue}>
+              {children}
+            </RefreshersContext>
+          </CoreDataStatusContext>
+        </SystemContext>
+      </ClashConfigContext>
     </ProxiesContext>
   )
 }

@@ -139,6 +139,7 @@ type Updater<T> = (current?: T) => T
 type NextFn<T> = (data: T | Updater<T>) => void
 
 interface HandlerContext<T> {
+  getSnapshot: () => T | undefined
   next: NextFn<T>
   scheduleReconnect: () => Promise<void>
   isMounted: () => boolean
@@ -259,6 +260,7 @@ export const useMihomoWsSubscription = <T>(
       onConnected,
       cleanup,
     } = setupHandlers({
+      getSnapshot: () => getSubscriptionSnapshot<T>(subscriptionCacheKey),
       next: wrappedNext,
       scheduleReconnect: entry.scheduleReconnect,
       isMounted: () => isMounted,
