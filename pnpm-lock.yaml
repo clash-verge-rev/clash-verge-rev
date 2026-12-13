@@ -306,8 +306,8 @@ importers:
         specifier: ^2.5.1
         version: 2.5.1(react@19.3.1)
       tauri-plugin-mihomo-api:
-        specifier: github:clash-verge-rev/tauri-plugin-mihomo#main
-        version: https://codeload.github.com/clash-verge-rev/tauri-plugin-mihomo/tar.gz/7e4fa8642cf6c394ed88b5a969420d8eab60087f
+        specifier: github:clash-verge-rev/tauri-plugin-mihomo#e6ec2212e8b128f70ccd67f8b0783efaf0e09e96
+        version: https://codeload.github.com/clash-verge-rev/tauri-plugin-mihomo/tar.gz/e6ec2212e8b128f70ccd67f8b0783efaf0e09e96
       tldts:
         specifier: 7.6.7
         version: 7.6.7
@@ -3832,9 +3832,9 @@ packages:
     resolution: {integrity: sha512-1keL/dBVXwzliTinVjILeV/qZ2K3NNVFpg4JM1h3REOUJFamSLZmzVbCJXS6mF91//NwSaCbQ0gqmNwzE+ExCA==}
     engines: {node: '>=22'}
 
-  tauri-plugin-mihomo-api@https://codeload.github.com/clash-verge-rev/tauri-plugin-mihomo/tar.gz/7e4fa8642cf6c394ed88b5a969420d8eab60087f:
-    resolution: {gitHosted: true, integrity: sha512-4nRJ9eBOdd+mT9KaqEhUNya8bh/zaHHAJMBRgFR62KxSZ0S77mcjkB6Bz2xmHqPdYrhbi58aD6UcybEp4a6UyA==, tarball: https://codeload.github.com/clash-verge-rev/tauri-plugin-mihomo/tar.gz/7e4fa8642cf6c394ed88b5a969420d8eab60087f}
-    version: 0.7.1
+  tauri-plugin-mihomo-api@https://codeload.github.com/clash-verge-rev/tauri-plugin-mihomo/tar.gz/e6ec2212e8b128f70ccd67f8b0783efaf0e09e96:
+    resolution: {gitHosted: true, integrity: sha512-mlbWtriFXCzJ1bQHUQP8qbnVFohqV0zXx7JJi8AaQDV67Ixp9hOhvWwDnghHHOhYUWEmih0iKLdaYKnddq4bCA==, tarball: https://codeload.github.com/clash-verge-rev/tauri-plugin-mihomo/tar.gz/e6ec2212e8b128f70ccd67f8b0783efaf0e09e96}
+    version: 0.8.0
 
   terser@5.51.3:
     resolution: {integrity: sha512-j5jPZZ6Sz0Eg2unusKhdRzUhUlHXJ3Bw2AkIXyJ6AqajWwihUlZOdJS+KSnZzmtVk6mFGdm3hHg0+M2sgyEz5Q==}
@@ -7812,7 +7812,7 @@ snapshots:
 
   tar@8.0.2: {}
 
-  tauri-plugin-mihomo-api@https://codeload.github.com/clash-verge-rev/tauri-plugin-mihomo/tar.gz/7e4fa8642cf6c394ed88b5a969420d8eab60087f:
+  tauri-plugin-mihomo-api@https://codeload.github.com/clash-verge-rev/tauri-plugin-mihomo/tar.gz/e6ec2212e8b128f70ccd67f8b0783efaf0e09e96:
     dependencies:
       '@tauri-apps/api': 2.13.0
 
