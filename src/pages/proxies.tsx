@@ -4,31 +4,28 @@ import { useLockFn } from 'ahooks'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { BaseDialog, BasePage, TooltipIcon } from '@/components/base'
+import {
+  BaseDialog,
+  BaseEmpty,
+  BaseLoading,
+  BasePage,
+  TooltipIcon,
+} from '@/components/base'
 import { ProviderButton } from '@/components/proxy/provider-button'
 import {
   parseChainConfigItems,
   type ProxyChainItem,
 } from '@/components/proxy/proxy-chain-model'
 import { ProxyGroups } from '@/components/proxy/proxy-groups'
-import {
-  useAppRefreshers,
-  useClashConfigData,
-} from '@/providers/app-data-context'
+import { CLASH_MODES } from '@/hooks/clash-mode'
+import { useClashModeController } from '@/hooks/use-clash-mode-controller'
 import {
   getRuntimeProxyChainConfig,
-  patchClashMode,
   updateProxyChainConfigInRuntime,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import { debugLog } from '@/utils/debug'
-
-const MODES = ['rule', 'global', 'direct'] as const
-type Mode = (typeof MODES)[number]
-const MODE_SET = new Set<string>(MODES)
-const isMode = (value: unknown): value is Mode =>
-  typeof value === 'string' && MODE_SET.has(value)
 
 const ProxyPage = () => {
   const { t } = useTranslation()
@@ -48,25 +45,8 @@ const ProxyPage = () => {
     ProxyChainItem[] | null
   >(null)
 
-  const { clashConfig } = useClashConfigData()
-  const { refreshClashConfig } = useAppRefreshers()
-
-  const normalizedMode = clashConfig?.mode?.toLowerCase()
-  const curMode = isMode(normalizedMode) ? normalizedMode : undefined
+  const { currentMode, isPending, onChangeMode } = useClashModeController()
   const chainWarning = t('proxies.page.chain.warning')
-
-  const onChangeMode = useLockFn(async (mode: Mode) => {
-    try {
-      // patchClashMode 在后端 PATCH 失败时会 reject，需提示用户而非静默失败
-      await mutate(() => patchClashMode(mode), {
-        id: 'patch-clash-mode',
-        errorNotice: false,
-      })
-      await refreshClashConfig()
-    } catch (error) {
-      showNotice.error(error)
-    }
-  })
 
   const applyChainMode = (enabled: boolean) => {
     setIsChainMode(enabled)
@@ -136,12 +116,6 @@ const ProxyPage = () => {
     }
   }, [isChainMode])
 
-  useEffect(() => {
-    if (normalizedMode && !isMode(normalizedMode)) {
-      onChangeMode('rule').catch(() => {})
-    }
-  }, [normalizedMode, onChangeMode])
-
   return (
     <BasePage
       full
@@ -170,10 +144,10 @@ const ProxyPage = () => {
           <ProviderButton />
 
           <ButtonGroup size="small">
-            {MODES.map((mode) => (
+            {CLASH_MODES.map((mode) => (
               <Button
                 key={mode}
-                variant={mode === curMode ? 'contained' : 'outlined'}
+                variant={mode === currentMode ? 'contained' : 'outlined'}
                 onClick={() => onChangeMode(mode)}
                 sx={{ textTransform: 'capitalize' }}
               >
@@ -200,12 +174,18 @@ const ProxyPage = () => {
         </Box>
       }
     >
-      <ProxyGroups
-        mode={curMode ?? 'rule'}
-        isChainMode={isChainMode}
-        chainConfigItems={chainConfigItems}
-        onExitChainMode={onExitChainMode}
-      />
+      {currentMode ? (
+        <ProxyGroups
+          mode={currentMode}
+          isChainMode={isChainMode}
+          chainConfigItems={chainConfigItems}
+          onExitChainMode={onExitChainMode}
+        />
+      ) : isPending ? (
+        <BaseLoading />
+      ) : (
+        <BaseEmpty textKey="home.components.clashMode.errors.communication" />
+      )}
       <BaseDialog
         open={chainConfirmOpen}
         title={t('proxies.page.actions.toggleChain')}
