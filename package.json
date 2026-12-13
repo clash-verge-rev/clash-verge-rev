@@ -22,6 +22,7 @@
     "eslint": "pnpm lint",
     "lint": "eslint -c eslint.config.ts --max-warnings=0 --cache --cache-location .eslintcache src scripts scripts-workflow vite.config.mts eslint.config.ts",
     "lint:fix": "eslint -c eslint.config.ts --max-warnings=0 --cache --cache-location .eslintcache --fix src scripts scripts-workflow vite.config.mts eslint.config.ts",
+    "lint:report": "cross-env CVR_LINT_REPORT=1 eslint -c eslint.config.ts src",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "i18n:check": "node scripts/cleanup-unused-i18n.mjs",
