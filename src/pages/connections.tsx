@@ -102,7 +102,7 @@ const ConnectionsPage = () => {
   } = useConnectionData({ enabled: pageVisible })
   const {
     response: { data: traffic },
-  } = useTrafficData({ enabled: pageVisible })
+  } = useTrafficData({ enabled: pageVisible, feedGraph: false })
 
   const [setting, setSetting] = useConnectionSetting()
 

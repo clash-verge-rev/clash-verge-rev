@@ -1,4 +1,5 @@
 import { Box, useTheme } from '@mui/material'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { Ref } from 'react'
 import {
   memo,
@@ -354,30 +355,60 @@ export const EnhancedCanvasTrafficGraph = memo(
 
     const handleFocusStateChange = useEffectEvent((focused: boolean) => {
       isWindowFocusedRef.current = focused
+      if (focused) {
+        // WKWebView can keep document.hidden stale after reactivation, so a
+        // focused window clears the gate directly; blur still pauses drawing.
+        isDocumentVisibleRef.current = true
+      }
 
       scheduleDrawGraph()
     })
+
+    const handleDocumentVisibilityChange = useEffectEvent(
+      (visible: boolean) => {
+        isDocumentVisibleRef.current = visible
+        scheduleDrawGraph()
+      },
+    )
 
     useEffect(() => {
       if (typeof window === 'undefined' || typeof document === 'undefined') {
         return
       }
 
-      const handleFocus = () => handleFocusStateChange(true)
-      const handleBlur = () => handleFocusStateChange(false)
       const handleVisibilityChange = () => {
-        const visible = !document.hidden
-        isDocumentVisibleRef.current = visible
-        handleFocusStateChange(visible)
+        handleDocumentVisibilityChange(!document.hidden)
       }
 
-      window.addEventListener('focus', handleFocus)
-      window.addEventListener('blur', handleBlur)
       document.addEventListener('visibilitychange', handleVisibilityChange)
 
+      // WKWebView does not reliably deliver DOM focus/blur to the window;
+      // use the native window so blur pause and focus redraw both work.
+      const appWindow = getCurrentWindow()
+      let cancelled = false
+      let unlistenFocusChanged: (() => void) | undefined
+      void appWindow
+        .onFocusChanged(({ payload: focused }) =>
+          handleFocusStateChange(focused),
+        )
+        .then((unlisten) => {
+          if (cancelled) {
+            unlisten()
+            return
+          }
+          unlistenFocusChanged = unlisten
+        })
+        .catch(() => undefined)
+      void appWindow
+        .isFocused()
+        .then((focused) => {
+          if (!cancelled) handleFocusStateChange(focused)
+        })
+        .catch(() => undefined)
+
       return () => {
-        window.removeEventListener('focus', handleFocus)
-        window.removeEventListener('blur', handleBlur)
+        cancelled = true
+        unlistenFocusChanged?.()
         document.removeEventListener('visibilitychange', handleVisibilityChange)
       }
     }, [])

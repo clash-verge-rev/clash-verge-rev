@@ -87,7 +87,12 @@ export const LayoutTraffic = () => {
 
   const {
     response: { data: traffic },
-  } = useTrafficData({ enabled: pageVisible })
+  } = useTrafficData({
+    enabled: pageVisible,
+    // The sidebar canvas is fed through TrafficRef.appendData; the shared
+    // worker is only needed by the Home canvas.
+    feedGraph: false,
+  })
   const {
     response: { data: memory },
   } = useMemoryData({ enabled: displayMemory && pageVisible })
