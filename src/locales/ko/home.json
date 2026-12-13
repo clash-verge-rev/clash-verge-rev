@@ -76,7 +76,7 @@
         "ip": "IP",
         "asn": "ASN",
         "isp": "ISP",
-        "org": "ORG",
+        "org": "조직",
         "location": "위치",
         "timezone": "시간대",
         "autoRefresh": "자동 새로고침",
