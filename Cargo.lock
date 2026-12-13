@@ -1156,7 +1156,7 @@ dependencies = [
  "socket2",
  "specta",
  "specta-typescript",
- "sysproxy",
+ "sysproxy 0.7.3",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
@@ -1355,7 +1355,7 @@ dependencies = [
  "sha2 0.11.2",
  "strum",
  "strum_macros",
- "sysproxy",
+ "sysproxy 0.7.2",
  "tokio",
  "url",
  "windows-service",
@@ -7162,9 +7162,24 @@ name = "sysproxy"
 version = "0.7.2"
 source = "git+https://github.com/clash-verge-rev/sysproxy-rs.git?rev=2c9d0a538052aac6e44ad413156a6e848da262b9#2c9d0a538052aac6e44ad413156a6e848da262b9"
 dependencies = [
- "iptools",
  "log",
  "serde",
+ "system-configuration",
+ "thiserror 2.0.21",
+ "url",
+ "which 8.0.5",
+ "windows 0.62.2",
+ "winreg 0.55.0",
+ "xdg",
+]
+
+[[package]]
+name = "sysproxy"
+version = "0.7.3"
+source = "git+https://github.com/clash-verge-rev/sysproxy-rs.git?rev=995ad8130bc6b9c5afb6ee46196dc60111baae76#995ad8130bc6b9c5afb6ee46196dc60111baae76"
+dependencies = [
+ "iptools",
+ "log",
  "system-configuration",
  "thiserror 2.0.21",
  "tokio",
