@@ -5,6 +5,7 @@ on:
     paths:
       - "src/**"
       - "scripts/**"
+      - "scripts-workflow/**/*.mjs"
       - "**/*.js"
       - "**/*.ts"
       - "**/*.tsx"
@@ -14,7 +15,9 @@ on:
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "vite.config.*"
-      - ".github/workflows/frontend-check.yml"
+      - ".github/workflows/*.yml"
+      - ".github/workflows/*.yaml"
+      - ".husky/*"
   workflow_dispatch:
 
 permissions:
@@ -62,7 +65,9 @@ jobs:
         run: pnpm test
 
       - name: Run Knip
-        run: pnpm knip:check
+        run: |
+          pnpm knip:check
+          pnpm knip:production
 
       - name: Architecture gates (listen/emit only in the event bus, invoke only in services)
         run: node scripts/check-architecture.mjs listen emit invoke

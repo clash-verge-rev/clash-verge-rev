@@ -101,6 +101,7 @@ export default defineConfig([
   pluginESx.configs['flat/restrict-to-es2022'],
   {
     files: ['**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
+    ignores: ['scripts/*.mjs', 'scripts-workflow/**/*.mjs'],
 
     plugins: {
       js: eslintJS,
@@ -120,14 +121,11 @@ export default defineConfig([
     ],
 
     languageOptions: {
-      globals: globals.browser,
       parserOptions: {
         projectService: {
           allowDefaultProject: [
             'eslint.config.ts',
             `vite.config.mts`,
-            'scripts/*.mjs',
-            'scripts-workflow/*.mjs',
             'tests/*.ts',
             'src/polyfills/*.js',
             'tests/*.mjs',
@@ -227,20 +225,39 @@ export default defineConfig([
     },
   },
   {
-    files: ['scripts/*.mjs'],
-
-    languageOptions: {
-      globals: {
-        ...globals.browser,
-        ...globals.node,
-      },
+    files: ['**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
+    ignores: [
+      'scripts/*.mjs',
+      'scripts-workflow/**/*.mjs',
+      'eslint.config.ts',
+      'vite.config.mts',
+    ],
+    languageOptions: { globals: globals.browser },
+  },
+  {
+    files: ['eslint.config.ts', 'vite.config.mts'],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['scripts/*.mjs', 'scripts-workflow/**/*.mjs'],
+    extends: [eslintJS.configs.recommended],
+    languageOptions: { globals: globals.node },
+    rules: {
+      'es-x/no-hashbang': 'off',
+      'no-empty': ['warn', { allowEmptyCatch: true }],
+      'no-unused-vars': [
+        'warn',
+        {
+          varsIgnorePattern: '^_',
+          args: 'after-used',
+          argsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^ignore',
+        },
+      ],
     },
   },
   {
-    files: ['scripts-workflow/*.mjs'],
-    languageOptions: {
-      globals: globals.node,
-    },
+    files: ['scripts-workflow/**/*.mjs'],
     rules: { 'es-x/no-object-groupby': 'off' },
   },
   {
@@ -256,6 +273,17 @@ export default defineConfig([
   {
     files: ['src/**/*.{ts,tsx,js,jsx,mts,mjs}'],
     rules: ipcBoundaryRules(),
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/no-for-in-array': 'error',
+      '@typescript-eslint/no-array-delete': 'error',
+      '@typescript-eslint/switch-exhaustiveness-check': [
+        'error',
+        { considerDefaultExhaustiveForUnions: true },
+      ],
+    },
   },
   {
     files: ['src/services/cmds.ts'],
