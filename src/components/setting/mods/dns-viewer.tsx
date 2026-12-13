@@ -558,7 +558,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
           id: 'apply-dns-config',
           errorNotice: false,
         })
-        mutateClash()
+        mutateClash().catch(console.error)
       }
 
       setOpen(false)

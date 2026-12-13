@@ -61,7 +61,7 @@ class DelayManager {
       }
     }
 
-    Promise.resolve().then(run)
+    queueMicrotask(run)
   }
 
   private scheduleItemFlush() {

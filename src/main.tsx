@@ -96,11 +96,11 @@ window.addEventListener('unhandledrejection', (event) => {
 // Page close/refresh events
 window.addEventListener('beforeunload', () => {
   // Clean up all WebSocket instances to prevent memory leaks
-  MihomoWebSocket.cleanupAll()
+  MihomoWebSocket.cleanupAll().catch(console.warn)
 })
 
 // Page loaded event
 window.addEventListener('DOMContentLoaded', () => {
   // Clean up all WebSocket instances to prevent memory leaks
-  MihomoWebSocket.cleanupAll()
+  MihomoWebSocket.cleanupAll().catch(console.warn)
 })

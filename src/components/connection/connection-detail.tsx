@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { closeConnection } from 'tauri-plugin-mihomo-api'
 
 import { useProfiles } from '@/hooks/use-profiles'
+import { showNotice } from '@/services/notice-service'
 import parseTraffic from '@/utils/parse-traffic'
 
 import {
@@ -242,7 +243,7 @@ const InnerConnectionDetail = ({
             variant="contained"
             title={t('connections.components.actions.closeConnection')}
             onClick={() => {
-              onDelete()
+              onDelete().catch(showNotice.error)
               onClose?.()
             }}
           >
