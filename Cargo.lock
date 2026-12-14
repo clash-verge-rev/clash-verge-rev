@@ -7545,7 +7545,7 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-mihomo"
 version = "0.8.0"
-source = "git+https://github.com/clash-verge-rev/tauri-plugin-mihomo?rev=e6ec2212e8b128f70ccd67f8b0783efaf0e09e96#e6ec2212e8b128f70ccd67f8b0783efaf0e09e96"
+source = "git+https://github.com/clash-verge-rev/tauri-plugin-mihomo?rev=43648f00f599762d7db96179d6737046cbf293b4#43648f00f599762d7db96179d6737046cbf293b4"
 dependencies = [
  "arc-swap",
  "clashmap",
