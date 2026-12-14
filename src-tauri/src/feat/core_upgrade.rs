@@ -1,4 +1,4 @@
-//! In-app mihomo core upgrade.
+//! On-demand core installation and in-app upgrades.
 //!
 //! The core replaces itself by truncating its own running executable in place, which macOS
 //! kills under Hardened Runtime and which leaves a 0-byte core behind when interrupted
@@ -7,7 +7,7 @@
 //! the running core is executing from, so no page validation can fail.
 
 use crate::{
-    config::Config,
+    config::{Config, IVerge},
     core::{CoreManager, manager::RunningMode, updater::DownloadEvent},
     utils::{
         dirs,
@@ -19,12 +19,15 @@ use clash_verge_logging::{Type, logging};
 use std::{
     ffi::OsStr,
     fs::File,
+    io::Write as _,
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use tokio_util::sync::CancellationToken;
 
+const CLASH_RS_RELEASE: &str = "https://api.github.com/repos/oxi-proxy/clash-rs/releases/tags/latest";
+const CLASH_RS_DOWNLOAD: &str = "https://github.com/oxi-proxy/clash-rs/releases/download/latest";
 const RELEASE_VERSION_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt";
 const ALPHA_BASE_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha";
 const RELEASE_DOWNLOAD_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/download";
@@ -71,7 +74,7 @@ pub async fn upgrade_core(force: bool) -> Result<CoreUpgradeReport> {
         return Ok(CoreUpgradeReport { upgraded: false });
     }
 
-    let package = download_package(proxy, alpha, &latest, &|_| {}).await?;
+    let package = download_package(proxy, &package_url(alpha, &latest)?, &|_| {}).await?;
     let staged = stage_core(&target, &package, &latest)?;
 
     // A hard link keeps the previous core reachable without touching the inode the running
@@ -171,7 +174,7 @@ enum ServiceStaging {
 
 /// Installs a core that is not bundled with the app; returns false when cancelled.
 pub async fn download_core(core: &str, on_event: impl Fn(DownloadEvent) + Sync) -> Result<bool> {
-    if core != "verge-mihomo-alpha" {
+    if core == IVerge::BUNDLED_CLASH_CORE || !IVerge::VALID_CLASH_CORES.contains(&core) {
         bail!("clash core {core} cannot be downloaded");
     }
     // A download waiting here has no cancel token yet, so it must not queue behind an upgrade.
@@ -204,13 +207,99 @@ pub fn cancel_core_download() {
 }
 
 async fn install_core(core: &str, target: &Path, on_event: &(dyn Fn(DownloadEvent) + Sync)) -> Result<()> {
-    let alpha = core.ends_with("-alpha");
-    let (proxy, latest) = resolve_latest_version(alpha).await?;
-    let package = download_package(proxy, alpha, &latest, on_event).await?;
     if let Some(directory) = target.parent() {
         std::fs::create_dir_all(directory).with_context(|| format!("failed to create {}", directory.display()))?;
     }
+    if core == IVerge::CLASH_RS {
+        let (proxy, release) = resolve_metadata(CLASH_RS_RELEASE, ClashRsRelease::parse).await?;
+        return release.stage(proxy, target, on_event).await?.publish(target);
+    }
+    let alpha = core.ends_with("-alpha");
+    let (proxy, latest) = resolve_latest_version(alpha).await?;
+    let package = download_package(proxy, &package_url(alpha, &latest)?, on_event).await?;
     stage_core(target, &package, &latest)?.publish(target)
+}
+
+struct ClashRsRelease {
+    asset: String,
+    sha256: String,
+    license_sha256: String,
+}
+
+impl ClashRsRelease {
+    fn parse(body: &str) -> Result<Self> {
+        #[derive(serde::Deserialize)]
+        struct Release {
+            assets: Vec<Asset>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Asset {
+            name: String,
+            digest: Option<String>,
+        }
+
+        let release: Release = serde_json::from_str(body).context("invalid ClashRS release metadata")?;
+        let digest = |name: &str| {
+            let asset = release
+                .assets
+                .iter()
+                .find(|asset| asset.name == name)
+                .with_context(|| format!("missing ClashRS release asset: {name}"))?;
+            asset
+                .digest
+                .as_deref()
+                .and_then(|s| s.strip_prefix("sha256:"))
+                .filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+                .map(str::to_ascii_lowercase)
+                .with_context(|| format!("missing or invalid SHA256 for ClashRS asset: {name}"))
+        };
+        let suffix = if cfg!(windows) { "-static-crt.exe" } else { "" };
+        let asset = format!("clash-rs-{}{suffix}", env!("CLASH_RS_TARGET"));
+        Ok(Self {
+            sha256: digest(&asset)?,
+            license_sha256: digest("LICENSE")?,
+            asset,
+        })
+    }
+
+    async fn stage(
+        &self,
+        proxy: ProxyType,
+        target: &Path,
+        on_event: &(dyn Fn(DownloadEvent) + Sync),
+    ) -> Result<StagedCore> {
+        let license = download_package(proxy, &format!("{CLASH_RS_DOWNLOAD}/LICENSE"), &|_| {}).await?;
+        verify_sha256(&license, &self.license_sha256, "LICENSE")?;
+        let bytes = download_package(proxy, &format!("{CLASH_RS_DOWNLOAD}/{}", self.asset), on_event).await?;
+        verify_sha256(&bytes, &self.sha256, &self.asset)?;
+        let staged = stage_executable(target, |file| file.write_all(&bytes).context("failed to stage ClashRS"))?;
+        let output = new_command(&staged.path)
+            .arg("-v")
+            .output()
+            .context("the staged ClashRS core is not runnable")?;
+        anyhow::ensure!(
+            output.status.success() && output.stdout.starts_with(b"clash-rs "),
+            "unexpected ClashRS version output"
+        );
+        let license_path = target.with_file_name("ClashRS-LICENSE.txt");
+        let (path, mut file) = create_staging_file(
+            target.parent().context("missing core directory")?,
+            OsStr::new("ClashRS-LICENSE.txt"),
+        )?;
+        let staged_license = StagedCore { path };
+        file.write_all(&license)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&staged_license.path, license_path)?;
+        Ok(staged)
+    }
+}
+
+fn verify_sha256(bytes: &[u8], expected: &str, name: &str) -> Result<()> {
+    use sha2::{Digest as _, Sha256};
+    let actual = crate::utils::help::hex_encode(&Sha256::digest(bytes));
+    anyhow::ensure!(actual == expected, "SHA256 mismatch for {name}");
+    Ok(())
 }
 
 /// Pins the package to the resolved version, so a release moving on mid-upgrade cannot 404.
@@ -266,28 +355,27 @@ async fn resolve_latest_version(alpha: bool) -> Result<(ProxyType, std::string::
     } else {
         RELEASE_VERSION_URL.to_owned()
     };
+    resolve_metadata(&url, |body| {
+        let version = body.trim();
+        anyhow::ensure!(is_usable_version(version), "{url} returned an unusable version");
+        Ok(version.to_owned())
+    })
+    .await
+}
+
+async fn resolve_metadata<T>(url: &str, parse: impl Fn(&str) -> Result<T>) -> Result<(ProxyType, T)> {
     let mut last_error = None;
 
     for proxy in [ProxyType::Localhost, ProxyType::System, ProxyType::None] {
         let attempt = NetworkManager::new()
-            .get(&url, proxy, Some(VERSION_TIMEOUT_SECS), None, false)
+            .get(url, proxy, Some(VERSION_TIMEOUT_SECS), None, false)
             .await;
 
         match attempt {
-            Ok(response) if response.status().is_success() => {
-                // An error page answered with 200 must not become a version, nor reach the URL.
-                let version = response.text().trim().to_owned();
-                if !is_usable_version(&version) {
-                    logging!(
-                        warn,
-                        Type::Core,
-                        "core upgrade: {url} returned an unusable version: {version:?}"
-                    );
-                    last_error = Some(anyhow!("{url} returned an unusable version"));
-                    continue;
-                }
-                return Ok((proxy, version));
-            }
+            Ok(response) if response.status().is_success() => match parse(response.text()) {
+                Ok(value) => return Ok((proxy, value)),
+                Err(error) => last_error = Some(error),
+            },
             Ok(response) => {
                 logging!(
                     debug,
@@ -320,19 +408,13 @@ fn is_usable_version(version: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
-async fn download_package(
-    proxy: ProxyType,
-    alpha: bool,
-    version: &str,
-    on_event: &(dyn Fn(DownloadEvent) + Sync),
-) -> Result<Vec<u8>> {
-    let url = package_url(alpha, version)?;
+async fn download_package(proxy: ProxyType, url: &str, on_event: &(dyn Fn(DownloadEvent) + Sync)) -> Result<Vec<u8>> {
     logging!(info, Type::Core, "core upgrade: downloading {url}");
 
     let started = AtomicBool::new(false);
     let package = NetworkManager::new()
         .get_bytes(
-            &url,
+            url,
             proxy,
             PACKAGE_STALL_SECS,
             MAX_PACKAGE_BYTES,
@@ -372,6 +454,18 @@ impl Drop for StagedCore {
 /// Unpacks, permits, signs and runs the new core before it is allowed anywhere near the
 /// live path, so a bad download can never replace a working core.
 fn stage_core(target: &Path, package: &[u8], version: &str) -> Result<StagedCore> {
+    let staged = stage_executable(target, |file| {
+        unpack(package, file).with_context(|| format!("failed to unpack the core package for {version}"))
+    })?;
+    let staged_version = read_core_version(&staged.path).context("the staged core is not runnable")?;
+    if staged_version != version {
+        bail!("the staged core reports {staged_version}, expected {version}");
+    }
+
+    Ok(staged)
+}
+
+fn stage_executable(target: &Path, write: impl FnOnce(&mut File) -> Result<()>) -> Result<StagedCore> {
     let directory = target
         .parent()
         .with_context(|| format!("the managed core has no parent directory: {}", target.display()))?;
@@ -382,7 +476,7 @@ fn stage_core(target: &Path, package: &[u8], version: &str) -> Result<StagedCore
     let (path, mut file) = create_staging_file(directory, core_name)?;
     let staged = StagedCore { path };
 
-    unpack(package, &mut file).with_context(|| format!("failed to unpack the core package for {version}"))?;
+    write(&mut file)?;
 
     #[cfg(unix)]
     {
@@ -400,11 +494,6 @@ fn stage_core(target: &Path, package: &[u8], version: &str) -> Result<StagedCore
     file.sync_all()
         .with_context(|| format!("failed to flush {}", staged.path.display()))?;
     drop(file);
-
-    let staged_version = read_core_version(&staged.path).context("the staged core is not runnable")?;
-    if staged_version != version {
-        bail!("the staged core reports {staged_version}, expected {version}");
-    }
 
     Ok(staged)
 }
@@ -527,7 +616,26 @@ fn read_core_version(path: &Path) -> Result<std::string::String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_usable_version, package_url};
+    use super::{ClashRsRelease, is_usable_version, package_url, verify_sha256};
+
+    #[test]
+    fn clash_rs_requires_the_native_asset_and_verified_bytes() -> anyhow::Result<()> {
+        let suffix = if cfg!(windows) { "-static-crt.exe" } else { "" };
+        let asset = format!("clash-rs-{}{suffix}", env!("CLASH_RS_TARGET"));
+        let digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let mut release = serde_json::json!({"assets":[
+            {"name":"LICENSE","digest":digest},
+            {"name":"clash-rs-other","digest":digest}
+        ]});
+        assert!(ClashRsRelease::parse(&release.to_string()).is_err());
+        release["assets"][1]["name"] = asset.into();
+        let parsed = ClashRsRelease::parse(&release.to_string())?;
+        verify_sha256(b"abc", &parsed.sha256, &parsed.asset)?;
+        assert!(verify_sha256(b"abcd", &parsed.sha256, &parsed.asset).is_err());
+        release["assets"][0]["digest"] = serde_json::Value::Null;
+        assert!(ClashRsRelease::parse(&release.to_string()).is_err());
+        Ok(())
+    }
 
     #[test]
     fn only_plain_version_tokens_reach_the_package_url() {
