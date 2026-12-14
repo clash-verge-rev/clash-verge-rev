@@ -1,4 +1,4 @@
-import { MihomoWebSocket } from 'tauri-plugin-mihomo-api'
+import { type Memory, MihomoWebSocket } from 'tauri-plugin-mihomo-api'
 
 import { useMihomoWsSubscription } from './use-mihomo-ws-subscription'
 
@@ -32,25 +32,17 @@ const shouldSkipDuplicateMemory = (memory: IMemoryUsageItem) => {
 export const useMemoryData = (options?: { enabled?: boolean }) => {
   const enabled = options?.enabled ?? true
 
-  const { response, refresh } = useMihomoWsSubscription<IMemoryUsageItem>({
+  const { response, refresh } = useMihomoWsSubscription<
+    IMemoryUsageItem,
+    Memory
+  >({
     subscriptionKey: enabled ? 'getClashMemory' : null,
     fallbackData: FALLBACK_MEMORY_USAGE,
     connect: () => MihomoWebSocket.connect_memory(),
     throttleMs: 500,
-    setupHandlers: ({ next, scheduleReconnect }) => ({
+    setupHandlers: ({ next }) => ({
       handleMessage: (data) => {
-        if (data.startsWith('Websocket error')) {
-          void scheduleReconnect()
-          return
-        }
-
-        try {
-          const parsed = JSON.parse(data) as IMemoryUsageItem
-          if (shouldSkipDuplicateMemory(parsed)) {
-            return
-          }
-          next(parsed)
-        } catch {}
+        if (!shouldSkipDuplicateMemory(data)) next(data)
       },
     }),
   })
