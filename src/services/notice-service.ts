@@ -292,7 +292,7 @@ function extractDisplayText(input: unknown): string | undefined {
   try {
     return JSON.stringify(input)
   } catch {
-    return String(input)
+    return typeof input === 'bigint' ? input.toString() : undefined
   }
 }
 

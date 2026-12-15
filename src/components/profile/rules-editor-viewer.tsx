@@ -543,8 +543,7 @@ export const RulesEditorViewer = (props: Props) => {
 
   useEffect(() => {
     if (!open) return
-    fetchContent()
-    fetchProfile()
+    Promise.all([fetchContent(), fetchProfile()]).catch(showNotice.error)
   }, [fetchContent, fetchProfile, open])
 
   useEffect(() => {

@@ -16,13 +16,19 @@ if (
 const eslint = new ESLint({ cwd: ROOT, allowInlineConfig: false })
 const results = await eslint.lintFiles(['src'])
 const boundaryRules = new Set([
+  'import-x/no-restricted-paths',
+  'no-restricted-globals',
   'no-restricted-imports',
   'no-restricted-syntax',
   '@typescript-eslint/no-floating-promises',
 ])
 const violations = results.flatMap((result) =>
   result.messages
-    .filter((message) => message.fatal || boundaryRules.has(message.ruleId))
+    .filter(
+      (message) =>
+        message.fatal ||
+        (message.severity === 2 && boundaryRules.has(message.ruleId)),
+    )
     .map((message) => ({ file: result.filePath, ...message })),
 )
 for (const violation of violations) {

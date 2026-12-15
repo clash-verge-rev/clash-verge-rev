@@ -3,7 +3,7 @@ export interface Frame {
   timestamp: number
   payload: ILogItem[] | IConnections
 }
-export const params = new URLSearchParams(location.search)
+const params = new URLSearchParams(location.search)
 export const scenario = params.get('scenario') ?? 'traffic'
 export const layer = params.get('layer') ?? 'component'
 const listeners = new Set<(frame: Frame) => void>()

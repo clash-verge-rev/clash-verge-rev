@@ -1,6 +1,6 @@
 import { Delete as DeleteIcon } from '@mui/icons-material'
 import { Box, Button, Divider, List, ListItem, TextField } from '@mui/material'
-import { useLockFn, useRequest } from 'ahooks'
+import { useRequest } from 'ahooks'
 import { forwardRef, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -173,10 +173,6 @@ export const HeaderConfiguration = forwardRef<ClashHeaderConfigingRef>(
       close: () => setOpen(false),
     }))
 
-    const handleSave = useLockFn(async () => {
-      await saveConfig()
-    })
-
     return (
       <BaseDialog
         open={open}
@@ -186,7 +182,7 @@ export const HeaderConfiguration = forwardRef<ClashHeaderConfigingRef>(
         cancelBtn={t('shared.actions.cancel')}
         onClose={() => setOpen(false)}
         onCancel={() => setOpen(false)}
-        onOk={handleSave}
+        onOk={saveConfig}
       >
         <span data-settings-dialog="external-controller-cors" />
         <List sx={{ width: '90%', padding: 2 }}>

@@ -123,7 +123,7 @@ function useProxyRenderState(
 
   const onHeadState = useCallback(
     (groupName: string, patch: Partial<HeadState>) => {
-      if (patch.open) onProxies()
+      if (patch.open) onProxies().catch(console.error)
       setListHeadState(groupName, patch)
     },
     [onProxies, setListHeadState],
@@ -160,7 +160,7 @@ function useProxyRenderState(
       } catch (error) {
         console.error(`[ProxyGroups] 延迟测试出错，组: ${groupName}`, error)
       } finally {
-        onProxies()
+        onProxies().catch(console.error)
       }
     }),
   )
@@ -491,7 +491,7 @@ function NormalProxyGroups(props: { mode: string }) {
   const onSelectionError = useCallback(
     (error: unknown) => {
       console.error('代理切换失败', error)
-      onProxies()
+      onProxies().catch(console.error)
     },
     [onProxies],
   )
