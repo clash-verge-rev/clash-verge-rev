@@ -704,7 +704,7 @@ export const CurrentProxyCard = () => {
   const onSelectionError = useCallback(
     (error: unknown) => {
       console.error('代理切换失败', error)
-      refreshProxy()
+      refreshProxy().catch(console.error)
     },
     [refreshProxy],
   )
@@ -843,7 +843,7 @@ export const CurrentProxyCard = () => {
   )
 
   const goToProxies = useCallback(() => {
-    navigate('/proxies')
+    Promise.resolve(navigate('/proxies')).catch(console.error)
   }, [navigate])
 
   const currentMember = leafLevel?.current?.member
@@ -891,7 +891,7 @@ export const CurrentProxyCard = () => {
       )
     } finally {
       autoCheckInProgressRef.current = false
-      refreshProxy()
+      refreshProxy().catch(console.error)
     }
   })
 
@@ -969,7 +969,7 @@ export const CurrentProxyCard = () => {
       }
     }
 
-    refreshProxy()
+    refreshProxy().catch(console.error)
   })
 
   const entrySummary = ({ ruleCount, isDefault }: RuleEntry) => {

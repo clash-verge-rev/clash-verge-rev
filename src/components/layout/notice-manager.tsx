@@ -170,7 +170,7 @@ const resolveNoticeMessage = (
             wordBreak: 'break-all',
           }}
         >
-          {String(i18n.params?.command ?? '')}
+          {typeof i18n.params?.command === 'string' ? i18n.params.command : ''}
         </Box>
       </>
     )
@@ -241,7 +241,7 @@ const extractNoticeCopyText = (input: unknown): string | undefined => {
   try {
     return JSON.stringify(input)
   } catch {
-    return String(input)
+    return typeof input === 'bigint' ? input.toString() : undefined
   }
 }
 

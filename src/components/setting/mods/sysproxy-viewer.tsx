@@ -365,7 +365,7 @@ const SysproxyViewerDialog = ({
       patch.proxy_host = proxyHost
     }
 
-    Promise.resolve().then(async () => {
+    void Promise.resolve().then(async () => {
       try {
         if (Object.keys(patch).length > 0) {
           mutateVerge((prev) => ({ ...prev, ...patch }))

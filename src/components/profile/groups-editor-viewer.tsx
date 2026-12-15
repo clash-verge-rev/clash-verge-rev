@@ -440,7 +440,7 @@ export const GroupsEditorViewer = (props: Props) => {
   }, [])
   useEffect(() => {
     if (!open) return
-    fetchProxyPolicy()
+    fetchProxyPolicy().catch(showNotice.error)
   }, [fetchProxyPolicy, open])
 
   const proxyPolicyList = useMemo(() => {
@@ -455,9 +455,9 @@ export const GroupsEditorViewer = (props: Props) => {
 
   useEffect(() => {
     if (!open) return
-    fetchContent()
-    fetchProfile()
-    getInterfaceNameList()
+    Promise.all([fetchContent(), fetchProfile(), getInterfaceNameList()]).catch(
+      showNotice.error,
+    )
   }, [fetchContent, fetchProfile, getInterfaceNameList, open])
 
   useEffect(() => {

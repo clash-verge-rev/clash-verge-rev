@@ -176,10 +176,10 @@ export const EditorViewer = ({
       }
     }, 100)
 
-    const unlistenResized = appWindow.onResized(onResized)
+    const unlistenResized = appWindow.onResized(onResized).catch(console.warn)
 
     return () => {
-      unlistenResized.then((unlisten) => unlisten())
+      unlistenResized.then((unlisten) => unlisten?.()).catch(console.warn)
     }
   }, [open, syncMaximizedState])
 

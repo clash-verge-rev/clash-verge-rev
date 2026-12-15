@@ -75,6 +75,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
   const onChangeData = (patch: any) => {
     mutateVerge((prev) => ({ ...prev, ...patch }))
   }
+  const onScriptError: (error: Error) => void = onError ?? showNotice.error
 
   const onCopyClashEnv = useCallback(async () => {
     try {
@@ -251,7 +252,9 @@ const SettingVergeBasic = ({ onError }: Props) => {
                     })
                     if (selected) {
                       onChangeData({ startup_script: `${selected}` })
-                      patchVerge({ startup_script: `${selected}` })
+                      patchVerge({ startup_script: `${selected}` }).catch(
+                        onScriptError,
+                      )
                     }
                   }}
                 >
@@ -261,7 +264,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
                   <Button
                     onClick={async () => {
                       onChangeData({ startup_script: '' })
-                      patchVerge({ startup_script: '' })
+                      patchVerge({ startup_script: '' }).catch(onScriptError)
                     }}
                   >
                     {t('shared.actions.clear')}

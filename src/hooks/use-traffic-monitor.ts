@@ -83,7 +83,7 @@ class TrafficWorkerClient {
     }
 
     this.worker.onerror = (error) => {
-      debugLog(`[TrafficWorkerClient] Worker error: ${String(error)}`)
+      debugLog('[TrafficWorkerClient] Worker error:', error.message)
     }
 
     this.post(initMessage)

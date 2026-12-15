@@ -20,6 +20,7 @@ import { TestItem } from '@/components/test/test-item'
 import { TestViewer, type TestViewerRef } from '@/components/test/test-viewer'
 import { useVerge } from '@/hooks/use-verge'
 import { emitTestAll } from '@/services/bus'
+import { showNotice } from '@/services/notice-service'
 
 import { EnhancedCard } from './enhanced-card'
 
@@ -97,7 +98,7 @@ export const TestCard = () => {
   const onDeleteTestListItem = useCallback(
     (uid: string) => {
       const newList = testList.filter((x) => x.uid !== uid)
-      patchVerge({ test_list: newList })
+      patchVerge({ test_list: newList }).catch(showNotice.error)
       mutateVerge((prev) => ({ ...prev, test_list: newList }))
     },
     [testList, patchVerge, mutateVerge],
@@ -133,9 +134,7 @@ export const TestCard = () => {
       // 优化：先本地更新，再异步 patch，避免UI卡死
       mutateVerge((prev) => ({ ...prev, test_list: newList }))
       const patchFn = () => {
-        try {
-          patchVerge({ test_list: newList })
-        } catch {}
+        patchVerge({ test_list: newList }).catch(showNotice.error)
       }
       if (window.requestIdleCallback) {
         window.requestIdleCallback(patchFn)
@@ -149,7 +148,7 @@ export const TestCard = () => {
   // 仅在verge首次加载时初始化测试列表
   useEffect(() => {
     if (verge && !verge.test_list) {
-      patchVerge({ test_list: DEFAULT_TEST_LIST })
+      patchVerge({ test_list: DEFAULT_TEST_LIST }).catch(showNotice.error)
     }
   }, [verge, patchVerge])
 
