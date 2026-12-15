@@ -32,6 +32,7 @@
 <details>
 <summary><strong> ✨ 新增功能 </strong></summary>
 
+- 新增「连接」页按链路中的代理组名或节点名搜索连接
 
 </details>
 
