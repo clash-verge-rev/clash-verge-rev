@@ -6,6 +6,7 @@ use std::{
     mem::DropGuard,
     sync::LazyLock,
     sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
 };
 use tauri::Manager as _;
 use tauri_plugin_shell::ShellExt as _;
@@ -19,7 +20,8 @@ use crate::utils::{dirs, help};
 use clash_verge_logging::{Type, logging};
 use clash_verge_profile_script::MainDeclaration;
 
-const SYNTAX_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+const SYNTAX_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+const CORE_VALIDATION_TIMEOUT: Duration = Duration::from_secs(30);
 
 static LAST_VALIDATED: LazyLock<parking_lot::Mutex<Option<u64>>> = LazyLock::new(|| parking_lot::Mutex::new(None));
 
@@ -352,12 +354,52 @@ impl CoreConfigValidator {
             anyhow::anyhow!("failed to build validation command for core {clash_core:?}: {error:#}")
         })?;
         let command = command.args(["-t", "-d", app_dir_str, "-f", config_path]);
-        let output = command.output().await.map_err(|error| {
-            anyhow::anyhow!(
-                "failed to run validation core {clash_core:?} for config {config_path:?} in data directory {}: {error:#}",
-                app_dir.display()
-            )
-        })?;
+        #[cfg(windows)]
+        let command = {
+            let command = if std::env::var_os("GOMAXPROCS").is_none_or(|value| value.is_empty()) {
+                // Work around intermittent multi-P Go runtime stalls while Mihomo -t loads GeoSite rules on Windows.
+                command.env("GOMAXPROCS", "1")
+            } else {
+                command
+            };
+            let godebug = std::env::var_os("GODEBUG");
+            let godebug = windows_validation_godebug(godebug.as_deref());
+            if let Some(value) = godebug {
+                // Skip Windows SuspendThread/GetThreadContext async preemption in short-lived -t checks.
+                command.env("GODEBUG", value)
+            } else {
+                command
+            }
+        };
+        Self::run_core_validation(command, CORE_VALIDATION_TIMEOUT, config_path)
+            .await
+            .map_err(|error| {
+                anyhow::anyhow!(
+                    "failed to run validation core {clash_core:?} for config {config_path:?} in data directory {}: {error:#}",
+                    app_dir.display()
+                )
+            })
+    }
+
+    async fn run_core_validation(
+        command: tauri_plugin_shell::process::Command,
+        timeout: Duration,
+        config_path: &str,
+    ) -> Result<ValidationOutcome> {
+        let command = command.kill_on_drop(true);
+        let Ok(output) = tokio::time::timeout(timeout, command.output()).await else {
+            let seconds = timeout.as_secs();
+            logging!(
+                warn,
+                Type::Validate,
+                "Mihomo configuration validation timed out after {seconds}s: {config_path}"
+            );
+            return Ok(ValidationOutcome::invalid(
+                ValidationErrorKind::Timeout,
+                format!("Mihomo configuration validation timed out after {seconds} seconds. Please retry."),
+            ));
+        };
+        let output = output?;
 
         let status = &output.status;
         let stderr = &output.stderr;
@@ -450,6 +492,29 @@ fn contains_any_keyword<'a>(buf: &'a [u8], keywords: &'a [&str]) -> bool {
         }
     }
     false
+}
+
+#[cfg(windows)]
+fn windows_validation_godebug(existing: Option<&std::ffi::OsStr>) -> Option<std::ffi::OsString> {
+    let current = existing.unwrap_or_default();
+    let bytes = current.as_encoded_bytes();
+    // Go parses exact comma-separated keys and signed 32-bit integers without trimming.
+    let has_override = bytes.split(|byte| *byte == b',').any(|entry| {
+        entry
+            .strip_prefix(b"asyncpreemptoff=")
+            .and_then(|value| str::from_utf8(value).ok())
+            .is_some_and(|value| value.parse::<i32>().is_ok())
+    });
+    if has_override {
+        return None;
+    }
+
+    let mut value = current.to_os_string();
+    if !bytes.is_empty() && !bytes.ends_with(b",") {
+        value.push(",");
+    }
+    value.push("asyncpreemptoff=1");
+    Some(value)
 }
 
 singleton!(CoreConfigValidator, CORECONFIGVALIDATOR);
