@@ -38,5 +38,6 @@
 <details>
 <summary><strong> 🚀 优化改进 </strong></summary>
 
+- 优化「连接」页表格排序：切换页面或重启后保留排序列和方向
 
 </details>
