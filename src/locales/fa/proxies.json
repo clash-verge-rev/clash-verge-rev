@@ -68,16 +68,20 @@
       }
     },
     "chain": {
+      "overview": "زنجیره‌های پروکسی",
+      "saved": "ذخیره‌شده",
+      "disconnectAll": "قطع اتصال همه",
+      "clearUnused": "حذف موارد غیرفعال",
+      "confirmClear": "زنجیره‌های غیرفعال این نمایه ({{count}}) حذف شوند؟ زنجیره‌های فعال حفظ می‌شوند.",
       "header": "Chain Proxy Config",
       "warning": "Chain proxy will significantly reduce network speed. If you do not have a clear business need, or do not understand this configuration, keep it disabled.",
       "confirmEnable": "I understand, enable",
-      "keepDisabled": "Keep disabled",
+      "keepDisabled": "غیرفعال بماند",
       "empty": "Chain proxy will significantly reduce network speed. If you do not have a clear business need, or do not understand this configuration, keep it disabled.",
       "instruction": "Click nodes in order to add to proxy chain",
       "minimumNodes": "Chain proxy requires at least 2 nodes",
       "minimumNodesHint": "Chain proxy requires at least 2 nodes. Please add one more node.",
-      "connectFailed": "Failed to connect to proxy chain",
-      "disconnectFailed": "Failed to disconnect from proxy chain",
+      "unavailable": "زنجیره در دسترس نیست. گره‌های مفقود را جایگزین کنید.",
       "duplicateNode": "Proxy node already exists in chain",
       "entryNode": "ورودی",
       "exitNode": "خروجی"

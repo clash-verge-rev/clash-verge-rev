@@ -11,6 +11,7 @@ pub struct ProxyViewInput {
 }
 
 pub struct ProxySnapshot {
+    pub dialer_proxy: Option<String>,
     pub name: String,
     pub proxy_type: String,
     pub all: Option<Vec<String>>,
@@ -105,6 +106,8 @@ pub struct ProxyGroupView {
 #[derive(Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxyNodeView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dialer_proxy: Option<String>,
     pub record_id: String,
     pub name: String,
     #[serde(rename = "type")]
@@ -456,6 +459,7 @@ fn build_group(name: String, proxy: ProxySnapshot, resolver: &MemberResolver<'_>
 
 fn build_node(record_id: String, name: String, proxy: ProxySnapshot, source: ProxyNodeSource) -> ProxyNodeView {
     let ProxySnapshot {
+        dialer_proxy,
         id,
         hidden,
         icon,
@@ -467,6 +471,7 @@ fn build_node(record_id: String, name: String, proxy: ProxySnapshot, source: Pro
     } = proxy;
 
     ProxyNodeView {
+        dialer_proxy,
         record_id,
         name,
         proxy_type,

@@ -41,6 +41,7 @@ pub(crate) async fn load_proxy_view(
 
 fn proxy_snapshot(proxy: Proxy) -> ProxySnapshot {
     ProxySnapshot {
+        dialer_proxy: (!proxy.dialer_proxy.is_empty()).then(|| proxy.dialer_proxy.into()),
         name: proxy.name.into(),
         proxy_type: match proxy.proxy_type {
             ProxyType::Unknown(value) => value.into(),

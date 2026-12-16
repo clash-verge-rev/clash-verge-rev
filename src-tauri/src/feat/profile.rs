@@ -1,7 +1,11 @@
+use super::proxy_chain::{self, ChainAction};
 use crate::core::notify::{Refresh, announce};
 use crate::{
     cmd,
-    config::Config,
+    config::{
+        Config,
+        profiles::{self, PROFILE_WRITE_LOCK},
+    },
     core::{handle, tray},
     process::AsyncHandler,
 };
@@ -56,7 +60,7 @@ fn rules_reach(groups: &[Proxy], rules: &[Rule], group_name: &str) -> bool {
 
 /// A pick in a group no rule reaches only carries traffic once the first `select` group listing that group
 /// points at it. Returns that `select` group, whose connections are then stale.
-async fn follow_group_selection(group_name: &str) -> Option<std::string::String> {
+async fn selector_to_follow(group_name: &str) -> Option<std::string::String> {
     if !Config::verge()
         .await
         .data_arc()
@@ -91,38 +95,41 @@ async fn follow_group_selection(group_name: &str) -> Option<std::string::String>
     {
         return None;
     }
-    if let Err(err) = mihomo.select_node_for_group(&selector, group_name).await {
-        logging!(warn, Type::Core, "Failed to point {selector} at {group_name}: {err:#}");
-        return None;
-    }
-    if let Err(error) = crate::config::profiles::record_selected_node(&selector, group_name).await {
-        logging!(
-            warn,
-            Type::Config,
-            "Failed to persist proxy selection for {selector}: {error:#}"
-        );
-    }
     Some(selector)
 }
 
-pub async fn switch_proxy_node(group_name: &str, proxy_name: &str, unfix: bool) -> Result<()> {
+#[derive(Default)]
+pub(super) struct ProxySwitch {
+    pub reloaded: bool,
+    pub stale_proxies: Vec<(std::string::String, std::string::String)>,
+    pub deleted: Vec<String>,
+}
+
+async fn apply_proxy_selection(
+    group_name: &str,
+    proxy_name: &str,
+    unfix: bool,
+    parent: Option<&str>,
+) -> Result<ProxySwitch> {
+    if let Some((uid, action)) = proxy_chain::chain_selection(group_name, proxy_name, unfix).await {
+        return proxy_chain::apply_proxy_chain(&uid, &[group_name.into()], action, parent).await;
+    }
     let mihomo = handle::Handle::mihomo();
-    let auto_close = Config::verge().await.data_arc().auto_close_connection.unwrap_or(false);
-    let previous_proxy = if auto_close {
+    let mut change = ProxySwitch::default();
+    if Config::verge().await.data_arc().auto_close_connection.unwrap_or(false) {
         match mihomo.get_proxy_by_name(group_name).await {
-            Ok(group) => group.now.filter(|name| !name.is_empty()),
-            Err(err) => {
-                logging!(
-                    warn,
-                    Type::Core,
-                    "Failed to read previous proxy selection for {group_name}: {err}"
-                );
-                None
+            Ok(group) => {
+                if let Some(now) = group.now.filter(|name| !name.is_empty()) {
+                    change.stale_proxies.push((group_name.to_owned(), now));
+                }
             }
+            Err(err) => logging!(
+                warn,
+                Type::Core,
+                "Failed to read previous proxy selection for {group_name}: {err}"
+            ),
         }
-    } else {
-        None
-    };
+    }
     if unfix {
         mihomo.unfixed_proxy(group_name).await?;
     } else {
@@ -130,9 +137,9 @@ pub async fn switch_proxy_node(group_name: &str, proxy_name: &str, unfix: bool) 
     }
 
     let save_result = if unfix {
-        crate::config::profiles::forget_selected_node(group_name).await
+        profiles::forget_selected_node(group_name).await
     } else {
-        crate::config::profiles::record_selected_node(group_name, proxy_name).await
+        profiles::record_selected_node(group_name, proxy_name).await
     };
     // The core selection is already applied; persistence failure must not report it as failed.
     if let Err(error) = save_result {
@@ -142,22 +149,53 @@ pub async fn switch_proxy_node(group_name: &str, proxy_name: &str, unfix: bool) 
             "Failed to persist proxy selection for {group_name}: {error:#}"
         );
     }
-    let mut stale_proxies: Vec<_> = previous_proxy.into_iter().collect();
-    if !unfix
-        && let Some(followed) = follow_group_selection(group_name).await
-        && auto_close
+    Ok(change)
+}
+
+pub async fn switch_proxy_node(group_name: &str, proxy_name: &str, unfix: bool) -> Result<()> {
+    let write = PROFILE_WRITE_LOCK.lock().await;
+    let parent = if unfix {
+        None
+    } else {
+        selector_to_follow(group_name).await
+    };
+    let mut change = apply_proxy_selection(group_name, proxy_name, unfix, parent.as_deref()).await?;
+    // A chain reload includes its parent in the same profile transaction.
+    if !change.reloaded
+        && let Some(selector) = parent
     {
-        stale_proxies.push(followed);
+        match apply_proxy_selection(&selector, group_name, false, None).await {
+            Ok(followed) => {
+                change.reloaded = followed.reloaded;
+                change.stale_proxies.extend(followed.stale_proxies);
+            }
+            Err(err) => logging!(warn, Type::Core, "Failed to point {selector} at {group_name}: {err:#}"),
+        }
     }
-    finish_proxy_switch(stale_proxies).await;
+    drop(write);
+    finish_proxy_switch(change.stale_proxies, change.reloaded).await;
     Ok(())
 }
 
-async fn finish_proxy_switch(stale_proxies: Vec<std::string::String>) {
-    let mihomo = handle::Handle::mihomo();
-    announce(Refresh::Proxies);
+pub async fn set_proxy_chain(uid: &str, groups: &[String], action: ChainAction) -> Result<Vec<String>> {
+    let write = PROFILE_WRITE_LOCK.lock().await;
+    let parent = match (&action, groups) {
+        (ChainAction::Connect(_), [group]) => selector_to_follow(group).await,
+        _ => None,
+    };
+    let change = proxy_chain::apply_proxy_chain(uid, groups, action, parent.as_deref()).await?;
+    drop(write);
+    let deleted = change.deleted;
+    finish_proxy_switch(change.stale_proxies, change.reloaded).await;
+    Ok(deleted)
+}
 
-    if !stale_proxies.is_empty() {
+async fn finish_proxy_switch(stale_proxies: Vec<(std::string::String, std::string::String)>, reloaded: bool) {
+    if !reloaded {
+        announce(Refresh::Proxies);
+    }
+    if !stale_proxies.is_empty() && Config::verge().await.data_arc().auto_close_connection.unwrap_or(false) {
+        let mihomo = handle::Handle::mihomo();
         AsyncHandler::spawn(move || async move {
             let connections = match mihomo.get_connections().await {
                 Ok(connections) => connections,
@@ -175,7 +213,11 @@ async fn finish_proxy_switch(stale_proxies: Vec<std::string::String>) {
                     .connections
                     .unwrap_or_default()
                     .into_iter()
-                    .filter(|connection| stale_proxies.iter().any(|proxy| connection.chains.contains(proxy)))
+                    .filter(|connection| {
+                        stale_proxies
+                            .iter()
+                            .any(|(group, node)| connection.chains.contains(group) && connection.chains.contains(node))
+                    })
                     .map(|connection| async move {
                         if let Err(err) = mihomo.close_connection(&connection.id).await {
                             logging!(
@@ -190,7 +232,7 @@ async fn finish_proxy_switch(stale_proxies: Vec<std::string::String>) {
             .await;
         });
     }
-    if let Err(err) = tray::Tray::global().update_menu().await {
+    if !reloaded && let Err(err) = tray::Tray::global().update_menu().await {
         logging!(
             warn,
             Type::Tray,

@@ -165,7 +165,7 @@ pub async fn delete_profile(index: std::string::String) -> CmdResult {
             let should_update = plan.deleting_current;
             let guard = if should_update {
                 match CoreManager::global()
-                    .update_config_forced_with_profiles(&candidate, &original)
+                    .update_config_forced_with_profiles(&candidate, &original, &[])
                     .await?
                 {
                     Ok(guard) => Some(guard),
