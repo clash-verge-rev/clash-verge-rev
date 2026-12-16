@@ -135,7 +135,8 @@ export function plan(members, paths, options = {}) {
     .filter((pkg) => full || selected.has(pkg.name))
     .sort((a, b) => a.name.localeCompare(b.name))
   const crates = selectedPackages.map((pkg) => pkg.name)
-  const matrix = selectedPackages.flatMap((pkg) => {
+  const groups = new Map()
+  for (const pkg of selectedPackages) {
     const runners = ['ubuntu-22.04']
     if (
       pkg.metadata.cvr.platform === 'native' ||
@@ -143,8 +144,14 @@ export function plan(members, paths, options = {}) {
     )
       runners.push('windows-latest', 'macos-latest')
     const tauri = pkg.dependencies.some((dep) => dep.name === 'tauri')
-    return runners.map((os) => ({ package: pkg.name, os, tauri }))
-  })
+    for (const os of runners) {
+      if (!groups.has(os)) groups.set(os, { os, packages: [], tauri: false })
+      const group = groups.get(os)
+      group.packages.push(pkg.name)
+      group.tauri ||= tauri
+    }
+  }
+  const matrix = [...groups.values()]
   const host = process.platform
   const boundaries = full || crates.length > 0
   const formatTask = boundaries

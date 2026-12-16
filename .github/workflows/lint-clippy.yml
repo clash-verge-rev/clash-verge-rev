@@ -65,6 +65,7 @@ jobs:
         run: cargo make "$FORMAT"
 
   crates:
+    name: Crates (${{ matrix.os }})
     needs: plan
     if: needs.plan.outputs.matrix != '[]'
     strategy:
@@ -73,7 +74,7 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     env:
-      PACKAGE: ${{ matrix.package }}
+      PACKAGES: ${{ toJSON(matrix.packages) }}
     defaults:
       run:
         shell: bash
@@ -97,12 +98,12 @@ jobs:
         run: &linux-deps |
           sudo apt-get update
           sudo apt-get install -y libxslt1.1 libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
-      - name: Check crate
-        run: cargo make crate-check "$PACKAGE"
+      - name: Check crates
+        run: cargo make crates-check "$PACKAGES"
       - name: Run Clippy
-        run: cargo make crate-clippy "$PACKAGE"
+        run: cargo make crates-clippy "$PACKAGES"
       - name: Run crate tests
-        run: cargo make crate-test "$PACKAGE"
+        run: cargo make crates-test "$PACKAGES"
 
   desktop:
     needs: plan
