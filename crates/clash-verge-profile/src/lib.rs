@@ -1,7 +1,9 @@
+mod construction;
 mod error;
 pub mod selected_nodes;
 mod subscription_schedule;
 
+pub use construction::{CompanionKind, RemoteProfileRefresh};
 pub use error::{MissingProfileUrl, ProfileNotFound, ProfilePatchError, ProfileSourceChanged};
 pub use policy::RemoteUpdate;
 pub use subscription_schedule::SubscriptionSchedule;

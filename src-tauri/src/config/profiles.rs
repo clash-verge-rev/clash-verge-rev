@@ -1,7 +1,4 @@
-use super::{
-    PrfItem, PrfOption, PrfSelected,
-    prfitem::{RemoteProfileRefresh, build_profile},
-};
+use super::{PrfItem, PrfSelected, prfitem::build_profile};
 use crate::core::notify::{Refresh, announce};
 use crate::{
     core::{handle, tray::Tray},
@@ -14,6 +11,7 @@ use crate::{
 use anyhow::{Context as _, Result, bail};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging};
+use clash_verge_profile::RemoteProfileRefresh;
 use clash_verge_profile::selected_nodes::{
     SelectedGroup, reconcile_selected_nodes, selected_nodes_need_confirmation, unsettled_selections,
 };
@@ -79,29 +77,10 @@ pub(crate) async fn load_profiles() -> IProfiles {
 
     match help::read_yaml::<IProfiles>(&path).await {
         Ok(mut profiles) => {
-            let items = profiles.items.get_or_insert_with(Vec::new);
-            let mut home_changed = false;
-            for item in items.iter_mut() {
-                if item.uid.is_none() {
-                    item.uid = Some(help::get_uid("d").into());
-                }
-                if item.itype.as_deref() == Some("remote") {
-                    item.option
-                        .get_or_insert_with(PrfOption::default)
-                        .allow_auto_update
-                        .get_or_insert(true);
-                }
-
-                if item
-                    .home
-                    .as_deref()
-                    .is_some_and(|home| normalize_profile_home_url(home).is_none())
-                {
-                    item.home = None;
-                    home_changed = true;
-                }
-            }
-
+            let home_changed = profiles.apply_load_defaults(
+                || help::get_uid("d").into(),
+                |home| normalize_profile_home_url(home).is_some(),
+            );
             if home_changed && let Err(err) = save_profiles(&profiles).await {
                 logging!(error, Type::Config, "无法保存已清理的 profiles.yaml: {err:#}");
             }
