@@ -32,10 +32,7 @@ function main(action, args) {
     if (!checks) return
     if (checks.contract) make('contract-check')
     if (checks.rust.length) validate(plan(workspace(), checks.rust))
-    if (checks.frontend) {
-      make('typecheck')
-      make('knip-check')
-    }
+    if (checks.frontend) make('--allow-private', 'frontend-check')
     return
   }
   const members = workspace()

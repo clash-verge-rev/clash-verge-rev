@@ -1,8 +1,3 @@
-#!/bin/bash
-
-if ! command -v pnpm >/dev/null 2>&1; then
-  echo "❌ pnpm is required for pre-commit checks."
-  exit 1
-fi
+#!/bin/sh
 
 exec sh .husky/run-make.sh pre-commit
