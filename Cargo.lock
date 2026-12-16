@@ -1304,7 +1304,6 @@ dependencies = [
 name = "clash-verge-runtime-bundle"
 version = "0.1.0"
 dependencies = [
- "clash-verge-logging",
  "hex",
  "log",
  "serde_yaml_ng",

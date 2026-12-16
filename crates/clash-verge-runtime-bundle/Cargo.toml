@@ -5,7 +5,6 @@ edition = "2024"
 
 [dependencies]
 thiserror = { workspace = true }
-clash-verge-logging = { workspace = true }
 hex = "0.4.3"
 log = { workspace = true }
 serde_yaml_ng = { workspace = true }
