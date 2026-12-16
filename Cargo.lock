@@ -1193,6 +1193,7 @@ dependencies = [
 name = "clash-verge-config-render"
 version = "0.1.0"
 dependencies = [
+ "clash-verge-logging",
  "log",
  "serde",
  "serde_json",
@@ -1305,6 +1306,7 @@ dependencies = [
 name = "clash-verge-runtime-bundle"
 version = "0.1.0"
 dependencies = [
+ "clash-verge-logging",
  "hex",
  "log",
  "serde_yaml_ng",
