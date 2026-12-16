@@ -61,7 +61,7 @@ export function useProxyDelayState(
       setDelayState(INITIAL_DELAY)
       return
     }
-    const cachedUpdate = delayManager.getDelayUpdate(name, groupName)
+    const cachedUpdate = delayManager.getCurrentUpdate(member, groupName)
     if (cachedUpdate) {
       setDelayState(cachedUpdate)
       return
@@ -84,7 +84,7 @@ export function useProxyDelayState(
     }
 
     setDelayState({ delay: fallbackDelay, updatedAt })
-  }, [details?.history, groupName, member, name, unresolved])
+  }, [details?.history, groupName, member, unresolved])
 
   useEffect(() => {
     updateDelay()
