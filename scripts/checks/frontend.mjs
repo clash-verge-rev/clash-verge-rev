@@ -8,6 +8,7 @@ const isFrontendApp = (path) =>
   path === 'scripts/checks/architecture.mjs' ||
   path === 'scripts/contract/generate.mjs'
 const isFrontendScript = (path) =>
+  path === '.githooks/setup.mjs' ||
   path === 'makefiles/frontend.toml' ||
   /^scripts\/.*\.(jsx?|tsx?|[mc][jt]s|json|s?css|sass|html)$/.test(path)
 export const isFrontend = (path) =>

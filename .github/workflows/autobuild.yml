@@ -18,7 +18,7 @@ concurrency:
 jobs:
   check_commit:
     name: Check Commit Needs Build
-    uses: clash-verge-rev/clash-verge-rev/.github/workflows/check-commit-needs-build.yml@dev
+    uses: ./.github/workflows/check-commit-needs-build.yml
     with:
       tag_name: autobuild
       force_build: ${{ github.event_name == 'workflow_dispatch' }}
@@ -42,28 +42,15 @@ jobs:
         run: bash ./scripts/release/extract-update-logs.sh
         shell: bash
 
-      - uses: pnpm/action-setup@v6.1.1
-        name: Install pnpm
-        with:
-          run_install: false
-
-      - name: Install Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: '26.15.0'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Release AutoBuild Version
-        run: pnpm release-version autobuild-latest
-
       - name: Set Env
+        env:
+          VERSION: ${{ needs.check_commit.outputs.autobuild_version }}
         run: |
-          echo "BUILDTIME=$(TZ=Asia/Shanghai date)" >> $GITHUB_ENV
-          VERSION=$(jq -r .version package.json)
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
-          echo "DOWNLOAD_URL=https://github.com/clash-verge-rev/clash-verge-rev/releases/download/autobuild" >> $GITHUB_ENV
+          {
+            echo "BUILDTIME=$(TZ=Asia/Shanghai date)"
+            echo "VERSION=$VERSION"
+            echo "DOWNLOAD_URL=https://github.com/clash-verge-rev/clash-verge-rev/releases/download/autobuild"
+          } >> "$GITHUB_ENV"
         shell: bash
 
       - run: |
@@ -122,10 +109,11 @@ jobs:
     needs: [check_commit, update_tag]
     if: ${{ needs.check_commit.outputs.should_run == 'true' && needs.update_tag.result == 'success' }}
 
-    uses: clash-verge-rev/clash-verge-rev/.github/workflows/clean-old-assets.yml@dev
+    uses: ./.github/workflows/clean-old-assets.yml
     with:
       tag_name: autobuild
       dry_run: false
+      autobuild_version: ${{ needs.check_commit.outputs.autobuild_version }}
 
   autobuild-x86-windows-macos-linux:
     name: Autobuild x86 Windows, MacOS and Linux
@@ -190,7 +178,10 @@ jobs:
           pnpm run prebuild ${{ matrix.target }}
 
       - name: Release ${{ env.TAG_CHANNEL }} Version
-        run: pnpm release-version autobuild-latest
+        env:
+          VERSION: ${{ needs.check_commit.outputs.autobuild_version }}
+        shell: bash
+        run: pnpm release-version "$VERSION"
 
       - name: Tauri build for Windows-macOS-Linux
         uses: tauri-apps/tauri-action@v1
@@ -270,7 +261,10 @@ jobs:
           pnpm run prebuild ${{ matrix.target }}
 
       - name: Release ${{ env.TAG_CHANNEL }} Version
-        run: pnpm release-version autobuild-latest
+        env:
+          VERSION: ${{ needs.check_commit.outputs.autobuild_version }}
+        shell: bash
+        run: pnpm release-version "$VERSION"
 
       - name: 'Setup for linux'
         run: |-
@@ -403,7 +397,10 @@ jobs:
           pnpm run prebuild ${{ matrix.target }}
 
       - name: Release ${{ env.TAG_CHANNEL }} Version
-        run: pnpm release-version autobuild-latest
+        env:
+          VERSION: ${{ needs.check_commit.outputs.autobuild_version }}
+        shell: bash
+        run: pnpm release-version "$VERSION"
 
       - name: Download WebView2 Runtime
         run: |
@@ -458,6 +455,7 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       [
+        check_commit,
         update_tag,
         autobuild-x86-windows-macos-linux,
         autobuild-arm-linux,
@@ -488,16 +486,15 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Release AutoBuild Version
-        run: pnpm release-version autobuild-latest
-
       - name: Get Version and Release Info
+        env:
+          VERSION: ${{ needs.check_commit.outputs.autobuild_version }}
         run: |
-          sudo apt-get update
-          sudo apt-get install jq
-          echo "VERSION=$(cat package.json | jq '.version' | tr -d '"')" >> $GITHUB_ENV
-          echo "DOWNLOAD_URL=https://github.com/clash-verge-rev/clash-verge-rev/releases/download/autobuild" >> $GITHUB_ENV
-          echo "BUILDTIME=$(TZ=Asia/Shanghai date)" >> $GITHUB_ENV
+          {
+            echo "VERSION=$VERSION"
+            echo "DOWNLOAD_URL=https://github.com/clash-verge-rev/clash-verge-rev/releases/download/autobuild"
+            echo "BUILDTIME=$(TZ=Asia/Shanghai date)"
+          } >> "$GITHUB_ENV"
 
       - name: Generate release.txt
         run: |
