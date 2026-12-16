@@ -1,5 +1,6 @@
 mod field;
 mod merge;
+pub mod mihomo_yaml;
 mod script;
 mod seq;
 mod tun;
@@ -13,7 +14,6 @@ use self::{
     seq::use_seq,
     tun::use_tun,
 };
-use clash_verge_logging::{Type, logging};
 use serde_yaml_ng::{Mapping, Value};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash as _, Hasher as _};
@@ -70,6 +70,54 @@ pub struct RenderProfile {
     pub global_merge: Arc<ChainItem>,
     pub global_script: Arc<ChainItem>,
     pub profile_name: String,
+}
+
+#[derive(Default)]
+pub struct RenderChain {
+    pub merge_item: Option<Arc<ChainItem>>,
+    pub script_item: Option<Arc<ChainItem>>,
+    pub rules_item: Option<Arc<ChainItem>>,
+    pub proxies_item: Option<Arc<ChainItem>>,
+    pub groups_item: Option<Arc<ChainItem>>,
+    pub global_merge: Option<Arc<ChainItem>>,
+    pub global_script: Option<Arc<ChainItem>>,
+}
+
+impl RenderProfile {
+    pub fn new(config: Mapping, profile_name: String, chain: RenderChain) -> Self {
+        let item = |uid: &str, data| Arc::new(ChainItem { uid: uid.into(), data });
+        Self {
+            config,
+            profile_name,
+            merge_item: chain
+                .merge_item
+                .unwrap_or_else(|| item("", ChainType::Merge(Mapping::new()))),
+            script_item: chain
+                .script_item
+                .unwrap_or_else(|| item("", ChainType::Script(ITEM_SCRIPT.into()))),
+            rules_item: chain
+                .rules_item
+                .unwrap_or_else(|| item("", ChainType::Rules(SeqMap::default()))),
+            proxies_item: chain
+                .proxies_item
+                .unwrap_or_else(|| item("", ChainType::Proxies(SeqMap::default()))),
+            groups_item: chain
+                .groups_item
+                .unwrap_or_else(|| item("", ChainType::Groups(SeqMap::default()))),
+            global_merge: chain
+                .global_merge
+                .unwrap_or_else(|| item("Merge", ChainType::Merge(Mapping::new()))),
+            global_script: chain
+                .global_script
+                .unwrap_or_else(|| item("Script", ChainType::Script(ITEM_SCRIPT.into()))),
+        }
+    }
+}
+
+impl Default for RenderProfile {
+    fn default() -> Self {
+        Self::new(Mapping::new(), String::default(), RenderChain::default())
+    }
 }
 
 pub struct RenderedConfig {
@@ -464,7 +512,7 @@ fn apply_builtin_scripts(mut config: Mapping, enable_builtin: bool) -> Mapping {
     if enable_builtin {
         // The JS path saw a lowercased view; lowercase once, only when the builtin runs.
         config = use_lowercase(config);
-        logging!(debug, Type::Core, "run builtin script verge_hy_alpn");
+        log::debug!(target: "app", "[Core] run builtin script verge_hy_alpn");
         config = builtin_hy_alpn(config);
     }
 
@@ -611,7 +659,7 @@ fn merge_dns_config(mut config: Mapping, mut dns_config: Mapping) -> (Mapping, M
     {
         applied.insert("hosts".into(), hosts.clone().into());
         config.insert("hosts".into(), hosts.into());
-        logging!(debug, Type::Core, "apply hosts configuration");
+        log::debug!(target: "app", "[Core] apply hosts configuration");
     }
 
     // Legacy layout: no `dns` root.
@@ -629,7 +677,7 @@ fn merge_dns_config(mut config: Mapping, mut dns_config: Mapping) -> (Mapping, M
         dns.extend(dns_override);
         ensure_fake_ip_range6(&mut dns);
         config.insert("dns".into(), dns.into());
-        logging!(debug, Type::Core, "apply dns_config.yaml");
+        log::debug!(target: "app", "[Core] apply dns_config.yaml");
     }
     (config, applied)
 }
@@ -1190,6 +1238,41 @@ mod tests {
 
     fn mapping(yaml: &str) -> serde_yaml_ng::Mapping {
         serde_yaml_ng::from_str(yaml).expect("test config should be valid")
+    }
+
+    #[test]
+    fn loaded_chain_items_keep_their_identity_and_missing_items_use_scoped_defaults() {
+        let loaded = Arc::new(ChainItem {
+            uid: "custom".into(),
+            data: ChainType::Merge(mapping("mode: rule")),
+        });
+        let profile = super::RenderProfile::new(
+            mapping("port: 42"),
+            "demo".into(),
+            super::RenderChain {
+                merge_item: Some(Arc::clone(&loaded)),
+                ..Default::default()
+            },
+        );
+        assert!(Arc::ptr_eq(&profile.merge_item, &loaded));
+        assert_eq!(profile.profile_name, "demo");
+        assert_eq!(profile.config, mapping("port: 42"));
+        assert!(profile.script_item.uid.is_empty());
+        assert!(matches!(&profile.script_item.data, ChainType::Script(s) if s == super::ITEM_SCRIPT));
+        assert_eq!(profile.global_merge.uid, "Merge");
+        assert_eq!(profile.global_script.uid, "Script");
+        assert!(matches!(profile.rules_item.data, ChainType::Rules(_)));
+        assert!(matches!(profile.proxies_item.data, ChainType::Proxies(_)));
+        assert!(matches!(profile.groups_item.data, ChainType::Groups(_)));
+    }
+
+    #[test]
+    fn only_export_quotes_filter_entries_and_escapes_apostrophes() {
+        let config = mapping("fake-ip-filter: [a'b.*]\nother: [a'b.*]");
+        let runtime = super::mihomo_yaml::serialize(&config).expect("runtime yaml");
+        assert_eq!(runtime, "fake-ip-filter:\n- a'b.*\nother:\n- a'b.*\n");
+        let export = super::mihomo_yaml::serialize_for_export(&config).expect("export yaml");
+        assert_eq!(export, runtime.replacen("a'b.*", "'a''b.*'", 1));
     }
 
     fn apply_script_fixture(script: String, input: serde_json::Value, _: String) -> Ready<ScriptOutcome> {

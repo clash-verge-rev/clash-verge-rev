@@ -1,9 +1,9 @@
 use serde::Serialize;
 use serde_yaml_ng::Result;
 
-pub(crate) use serde_yaml_ng::to_string as serialize;
+pub use serde_yaml_ng::to_string as serialize;
 
-pub(crate) fn serialize_for_export<T: Serialize>(data: &T) -> Result<String> {
+pub fn serialize_for_export<T: Serialize>(data: &T) -> Result<String> {
     Ok(quote_fake_ip_filter_wildcards(&serialize(data)?))
 }
 

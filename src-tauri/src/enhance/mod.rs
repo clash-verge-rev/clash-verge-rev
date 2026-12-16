@@ -7,11 +7,10 @@ use crate::utils::dirs;
 use crate::{
     config::{Config, IProfiles, IVerge, PrfItem, profiles::current_mapping},
     constants,
-    utils::tmpl,
 };
 use anyhow::{Context as _, Result};
 use clash_verge_config_render::{
-    ChainItem, ChainType, RenderProfile, RenderSettings, RenderedConfig, ResultLog, SeqMap, render,
+    ChainItem, RenderChain, RenderProfile, RenderSettings, RenderedConfig, ResultLog, render,
 };
 use clash_verge_dns_policy::{DnsOverrideState, ProfileDnsSettings, dns_override_source};
 use parking_lot::Mutex;
@@ -26,50 +25,8 @@ struct ConfigValues {
     dns_settings: ProfileDnsSettings,
 }
 
-fn default_profile() -> RenderProfile {
-    RenderProfile {
-        config: Default::default(),
-        profile_name: Default::default(),
-        merge_item: Arc::new(ChainItem {
-            uid: "".into(),
-            data: ChainType::Merge(Mapping::new()),
-        }),
-        script_item: Arc::new(ChainItem {
-            uid: "".into(),
-            data: ChainType::Script(tmpl::ITEM_SCRIPT.into()),
-        }),
-        rules_item: Arc::new(ChainItem {
-            uid: "".into(),
-            data: ChainType::Rules(SeqMap::default()),
-        }),
-        proxies_item: Arc::new(ChainItem {
-            uid: "".into(),
-            data: ChainType::Proxies(SeqMap::default()),
-        }),
-        groups_item: Arc::new(ChainItem {
-            uid: "".into(),
-            data: ChainType::Groups(SeqMap::default()),
-        }),
-        global_merge: Arc::new(ChainItem {
-            uid: "Merge".into(),
-            data: ChainType::Merge(Mapping::new()),
-        }),
-        global_script: Arc::new(ChainItem {
-            uid: "Script".into(),
-            data: ChainType::Script(tmpl::ITEM_SCRIPT.into()),
-        }),
-    }
-}
-
-async fn chain_item_or_default(
-    item: Option<&PrfItem>,
-    default_item: impl FnOnce() -> Arc<ChainItem>,
-) -> Arc<ChainItem> {
-    if let Some(item) = item {
-        load_chain_item(item).await.unwrap_or_else(default_item)
-    } else {
-        default_item()
-    }
+async fn load_optional_item(item: Option<&PrfItem>) -> Option<Arc<ChainItem>> {
+    load_chain_item(item?).await
 }
 
 async fn get_config_values(profile_uid: &str) -> ConfigValues {
@@ -126,11 +83,10 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
     }
 }
 
-#[allow(clippy::cognitive_complexity)]
 async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
     let current_profile_uid = match profiles.current.clone() {
         Some(uid) => uid,
-        None => return Ok(default_profile()),
+        None => return Ok(RenderProfile::default()),
     };
 
     let current = current_mapping(profiles)
@@ -148,38 +104,29 @@ async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
 
     let name = current_item.name.clone().unwrap_or_default();
 
-    let RenderProfile {
-        merge_item: default_merge,
-        script_item: default_script,
-        rules_item: default_rules,
-        proxies_item: default_proxies,
-        groups_item: default_groups,
-        global_merge: default_global_merge,
-        global_script: default_global_script,
-        ..
-    } = default_profile();
-
     let (merge_item, script_item, rules_item, proxies_item, groups_item, global_merge, global_script) = tokio::join!(
-        chain_item_or_default(profiles.get_item(merge_uid).ok(), || default_merge,),
-        chain_item_or_default(profiles.get_item(script_uid).ok(), || default_script,),
-        chain_item_or_default(profiles.get_item(rules_uid).ok(), || default_rules,),
-        chain_item_or_default(profiles.get_item(proxies_uid).ok(), || default_proxies,),
-        chain_item_or_default(profiles.get_item(groups_uid).ok(), || default_groups,),
-        chain_item_or_default(profiles.get_item("Merge").ok(), || default_global_merge,),
-        chain_item_or_default(profiles.get_item("Script").ok(), || default_global_script,),
+        load_optional_item(profiles.get_item(merge_uid).ok()),
+        load_optional_item(profiles.get_item(script_uid).ok()),
+        load_optional_item(profiles.get_item(rules_uid).ok()),
+        load_optional_item(profiles.get_item(proxies_uid).ok()),
+        load_optional_item(profiles.get_item(groups_uid).ok()),
+        load_optional_item(profiles.get_item("Merge").ok()),
+        load_optional_item(profiles.get_item("Script").ok()),
     );
 
-    Ok(RenderProfile {
-        config: current,
-        merge_item,
-        script_item,
-        rules_item,
-        proxies_item,
-        groups_item,
-        global_merge,
-        global_script,
-        profile_name: name,
-    })
+    Ok(RenderProfile::new(
+        current,
+        name,
+        RenderChain {
+            merge_item,
+            script_item,
+            rules_item,
+            proxies_item,
+            groups_item,
+            global_merge,
+            global_script,
+        },
+    ))
 }
 
 struct DiscardedKeysNotice {

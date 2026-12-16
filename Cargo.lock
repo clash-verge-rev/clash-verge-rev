@@ -1193,7 +1193,6 @@ dependencies = [
 name = "clash-verge-config-render"
 version = "0.1.0"
 dependencies = [
- "clash-verge-logging",
  "log",
  "serde",
  "serde_json",
