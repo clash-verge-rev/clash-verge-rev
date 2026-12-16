@@ -26,6 +26,7 @@
 <details>
 <summary><strong> 🐞 修复问题 </strong></summary>
 
+- 修复生成运行时配置时丢失非字符串键和带标签的 YAML 键
 
 </details>
 

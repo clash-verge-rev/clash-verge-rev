@@ -21,18 +21,11 @@ const DEFAULT_FIELDS: [&str; 5] = ["proxies", "proxy-providers", "proxy-groups",
 pub(crate) fn use_lowercase(config: Mapping) -> Mapping {
     let mut lowercased = Mapping::new();
 
-    for (key, value) in config {
-        let mut key = match key {
-            Value::String(key) => key,
-            key => {
-                let Some(key) = key.as_str() else {
-                    continue;
-                };
-                key.to_owned()
-            }
-        };
-        key.make_ascii_lowercase();
-        lowercased.insert(Value::String(key), value);
+    for (mut key, value) in config {
+        if let Value::String(name) = &mut key {
+            name.make_ascii_lowercase();
+        }
+        lowercased.insert(key, value);
     }
     lowercased
 }
@@ -48,12 +41,10 @@ pub(crate) fn use_sort(mut config: Mapping) -> Mapping {
 
     let mut default_field_values = Mapping::new();
     for (key, value) in config {
-        if let Some(key_str) = key.as_str() {
-            if DEFAULT_FIELDS.contains(&key_str) {
-                default_field_values.insert(key, value);
-            } else if !HANDLE_FIELDS.contains(&key_str) {
-                sorted.insert(key, value);
-            }
+        if matches!(&key, Value::String(name) if DEFAULT_FIELDS.contains(&name.as_str())) {
+            default_field_values.insert(key, value);
+        } else {
+            sorted.insert(key, value);
         }
     }
 

@@ -911,7 +911,16 @@ mod use_tun_tests {
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::panic, reason = "tests assert by panicking")]
 mod use_sort_tests {
-    use super::{Mapping, Value, use_sort};
+    use super::{Mapping, Value, use_lowercase, use_sort};
+
+    #[test]
+    fn non_string_and_tagged_keys_survive_normalization() {
+        let config: Mapping = serde_yaml_ng::from_str("null: a\n42: b\n!tag mode: c\n!tag proxies: d\nproxies: []")
+            .expect("test config should be valid");
+
+        assert_eq!(use_sort(config.clone()), config);
+        assert_eq!(use_lowercase(config.clone()), config);
+    }
 
     #[test]
     fn every_key_survives_sorting() {
