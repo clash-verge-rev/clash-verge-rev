@@ -1,10 +1,12 @@
 extend = [
   { path = "makefiles/rust.toml" },
+  { path = "makefiles/crates.toml" },
   { path = "makefiles/frontend.toml" },
   { path = "makefiles/hooks.toml" },
 ]
 
 [config]
+default_to_workspace = false
 skip_core_tasks = true
 skip_git_env_info = true
 skip_rust_env_info = true

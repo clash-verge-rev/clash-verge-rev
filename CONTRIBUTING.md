@@ -158,7 +158,7 @@ to run every command for every change. Run commands from the repository root.
 | Changed behavior | Relevant checks and evidence |
 | --- | --- |
 | Frontend logic or state | `pnpm lint`, `pnpm typecheck`, and existing focused tests via `pnpm test <path>`; exercise the affected user interaction. |
-| Rust logic | `cargo clippy-all`, relevant Cargo tests, and the affected failure or recovery path. Platform-specific branches require checks on those platforms. |
+| Rust logic | `cargo make rust-validate` and the affected failure or recovery path. Platform-specific branches require checks on those platforms. |
 | IPC or event contracts | `pnpm gen:contract --check`, frontend type checking, and inspection of both producers and consumers. |
 | UI or native integration | Exercise the changed flow; use a screenshot for visual changes and the native app for window, Service/Core, DNS, or system-proxy behavior. |
 | Documentation | Check wording, relative links, referenced commands, and consistency with the authoritative rule or implementation. |
@@ -173,6 +173,53 @@ mocks, browser previews, native runs, and remote CI establish different things.
 When code changes after verification, repeat affected checks. Attribute a failure
 to the baseline only after comparing the same check on the base revision.
 
+### Rust validation
+
+Install `cargo-make` with `cargo install cargo-make --version 0.37.24 --locked`.
+Before validating the desktop app with its default features, [install project
+dependencies](#install-project-dependencies), [download the sidecars with
+`pnpm run prebuild`](#download-the-mihomo-core-binary-automatic) and run
+`pnpm web:build` to populate `dist/`. Standalone crate checks need neither
+the sidecars nor `dist/`.
+
+Run these tasks from the workspace root:
+
+```bash
+cargo make rust-scope                              # staged, unstaged and untracked files
+cargo make rust-validate --dry-run                  # preview host tasks
+cargo make rust-validate --base BASE --head HEAD    # exact endpoints, no pending files
+cargo make crate-validate clash-verge-dns-policy    # one package by Cargo name
+cargo make crates-validate                          # each supported package separately
+cargo make desktop-validate                         # desktop check, Clippy and tests
+cargo make rust-validate-all                        # full host validation
+```
+
+For a PR, pass the merge base as `BASE` and check out the head being validated.
+`rust-scope` accepts the same range, `--all` or `--package NAME`; add
+`--output FILE` for JSON without task logs. `rust-validate` uses that selection
+and runs workspace formatting and `crate-boundaries` for crate or shared
+changes; desktop-only changes use `desktop-format-check` and skip crate
+guards. `desktop-format` formats the desktop package without formatting the
+workspace. To run
+just one step, use `crate-check`, `crate-clippy` or `crate-test` with a package
+name, or the corresponding `desktop-` task without one. `crate-clippy` and
+`desktop-clippy` use `--no-deps`: dependencies still compile, but Clippy lints
+only the selected package. `rust-clippy` lints the workspace together; it
+does not replace isolated crate checks.
+
+Shared inputs and unrecognized crate paths select the full workspace. Changes
+to logging include its direct consumers. Test-only crate changes need no desktop
+build. Production changes select a desktop check in CI; locally, only known
+non-API resources such as locale files omit that check. `src-tauri` changes
+select desktop validation without pulling in unrelated crate jobs.
+
+Local validation covers the host only. CI runs portable crates on Linux,
+`clash-verge-signal` on Linux only, and config-render and sysinfo on Linux,
+Windows and macOS. Declare new platform constraints in
+[`makefiles/crates.toml`](makefiles/crates.toml) before using target-specific
+dependencies or platform `cfg` branches. The source scan flags common `cfg`
+and `std::os` patterns but does not resolve aliases or expand macros.
+
 ### Before Committing
 
 Run the applicable checks from the validation guidance above. After formatting
@@ -182,7 +229,7 @@ or generation, inspect the final diff and stage only the intended changes.
 
 ```bash
 # Rust backend
-cargo clippy-all
+cargo make rust-validate
 # Frontend
 pnpm lint
 ```
@@ -191,7 +238,7 @@ pnpm lint
 
 ```bash
 # Rust backend
-cargo fmt
+cargo make rust-format
 # Frontend
 pnpm format
 ```
