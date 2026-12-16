@@ -83,22 +83,9 @@
 
 ## Verify independence
 
-- Declare `[package.metadata.cvr] platform` in every crate manifest: `portable`
-  for platform-independent crates, `native` for cross-platform native code,
-  or `linux` for Linux-only crates. Review this classification when changing
-  `cfg` gates, build scripts, or platform-specific dependencies. Compile and
-  validate on the affected platforms; metadata does not prove portability.
-  `cargo make rust-scope --all --deep` plans one runner per supported OS,
-  without an architecture dimension.
-- When dependencies change, run
-  `cargo metadata --locked --no-deps --format-version 1`. Check each crate's
-  declared dependencies against workspace members by package name, including
-  entries inactive on the host.
-- From the workspace root, run `cargo check --locked -p <crate>` and
-  `cargo test --locked -p <crate>` for each affected crate separately.
-  A combined build can mask a missing feature declaration.
-  Use the supported target and required platform tools without starting the
-  desktop app or relying on a running Core or user configuration.
+- Check dependency declarations even when inactive on the host. Build and
+  test each affected crate separately: a combined build can mask missing
+  features. Crate tests must not require a running app, Core or user config.
 - Exercise the public contract with crate-local inputs. Separately verify
   the production caller, especially which inputs it passes and when it
   persists or publishes results. A successful build alone does not verify
