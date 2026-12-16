@@ -906,7 +906,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               spellCheck="false"
               value={values.fallback}
               onChange={handleChange('fallback')}
-              placeholder="https://dns.alidns.com/dns-query, https://dns.google/dns-query, https://cloudflare-dns.com/dns-query"
+              placeholder="https://dns.google/dns-query, https://cloudflare-dns.com/dns-query"
             />
           </Item>
 
