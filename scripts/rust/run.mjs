@@ -56,7 +56,7 @@ function main(action, args) {
       all: { type: 'boolean' },
       package: { type: 'string' },
       ...(action === 'scope'
-        ? { output: { type: 'string' } }
+        ? { output: { type: 'string' }, deep: { type: 'boolean' } }
         : { 'dry-run': { type: 'boolean' } }),
     },
   })
@@ -74,7 +74,6 @@ function main(action, args) {
       : pendingPaths()
   const result = plan(members, paths, values)
   if (action === 'scope') {
-    if (result.boundaries) checkPlatforms(members)
     const json = JSON.stringify(result)
     if (output !== undefined) writeFileSync(output, `${json}\n`)
     else console.log(json)

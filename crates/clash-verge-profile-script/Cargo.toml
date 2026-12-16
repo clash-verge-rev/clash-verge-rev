@@ -3,6 +3,9 @@ name = "clash-verge-profile-script"
 version = "0.1.0"
 edition = "2024"
 
+[package.metadata.cvr]
+platform = "portable"
+
 [dependencies]
 boa_engine = { workspace = true }
 clash-verge-logging = { workspace = true }

@@ -3,6 +3,9 @@ name = "clash-verge-profile"
 version = "0.1.0"
 edition = "2024"
 
+[package.metadata.cvr]
+platform = "portable"
+
 [dependencies]
 serde = { workspace = true, features = ["derive"] }
 specta = { workspace = true, features = ["derive"] }

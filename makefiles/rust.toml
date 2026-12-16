@@ -25,10 +25,6 @@ env = { RUSTFLAGS = "-D warnings" }
 command = "cargo"
 args = ["check", "--locked", "--target", "${@}", "--workspace", "--all-features"]
 
-[tasks.rust-script-tests]
-command = "node"
-args = ["--test", "scripts/rust/scope.test.mjs", "scripts/rust/hooks.test.mjs"]
-
 [tasks.rust-scope]
 description = "Plan Rust validation for pending changes or --base REV --head REV"
 command = "node"

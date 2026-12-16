@@ -9,9 +9,6 @@ on:
 permissions:
   contents: read
 
-env:
-  HUSKY: 0
-
 jobs:
   cargo-check:
     strategy:
@@ -40,20 +37,11 @@ jobs:
         with:
           tool: cargo-make
 
-      - name: Install Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: '26.15.0'
-
-      - uses: pnpm/action-setup@v6
-        name: Install pnpm
-        with:
-          run_install: false
-
-      - name: Pnpm install and check
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
         run: |
-          pnpm i
-          pnpm run prebuild ${{ matrix.target }}
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2

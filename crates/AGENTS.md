@@ -83,6 +83,13 @@
 
 ## Verify independence
 
+- Declare `[package.metadata.cvr] platform` in every crate manifest: `portable`
+  for platform-independent crates, `native` for cross-platform native code,
+  or `linux` for Linux-only crates. Review this classification when changing
+  `cfg` gates, build scripts, or platform-specific dependencies. Compile and
+  validate on the affected platforms; metadata does not prove portability.
+  `cargo make rust-scope --all --deep` plans one runner per supported OS,
+  without an architecture dimension.
 - When dependencies change, run
   `cargo metadata --locked --no-deps --format-version 1`. Check each crate's
   declared dependencies against workspace members by package name, including

@@ -30,20 +30,19 @@ try {
     ],
     { cwd: ROOT, stdio: 'inherit' },
   )
+  const local = path.join(ROOT, 'node_modules/@biomejs/biome/bin/biome')
+  const [command, ...prefix] = fs.existsSync(local)
+    ? [process.execPath, local]
+    : ['biome']
   const formatted = execFileSync(
-    process.execPath,
-    [
-      path.join(ROOT, 'node_modules/@biomejs/biome/bin/biome'),
-      'format',
-      '--stdin-file-path',
-      BINDINGS,
-    ],
+    command,
+    [...prefix, 'format', '--stdin-file-path', BINDINGS],
     { cwd: ROOT, input: fs.readFileSync(output) },
   )
   if (check) {
     if (!formatted.equals(fs.readFileSync(BINDINGS))) {
       console.error(
-        'IPC bindings are out of date. Run pnpm gen:contract and commit the generated file.',
+        'IPC bindings are out of date. Run cargo make contract-generate and commit the generated file.',
       )
       process.exitCode = 1
     }

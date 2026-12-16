@@ -32,9 +32,6 @@ on:
 permissions:
   contents: read
 
-env:
-  HUSKY: 0
-
 jobs:
   contract-parity:
     runs-on: ubuntu-26.04
@@ -67,17 +64,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxslt1.1 libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          run_install: false
-
       - uses: actions/setup-node@v7
         with:
           node-version: '26.15.0'
-          cache: 'pnpm'
 
-      - run: pnpm install --frozen-lockfile
+      - uses: biomejs/setup-biome@v2
 
       - name: Provision sidecar placeholders for tauri-build
         run: |

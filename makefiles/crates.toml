@@ -1,7 +1,3 @@
-[env]
-RUST_LINUX_ONLY = "clash-verge-signal"
-RUST_CROSS_PLATFORM = "clash-verge-config-render tauri-plugin-clash-verge-sysinfo"
-
 [tasks.crate-boundaries]
 command = "node"
 args = ["scripts/rust/run.mjs", "boundaries"]

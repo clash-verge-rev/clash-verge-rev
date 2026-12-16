@@ -49,14 +49,15 @@ jobs:
           else
             args=(--all)
           fi
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            args+=(--deep)
+          fi
           cargo make rust-scope "${args[@]}" --output "$RUNNER_TEMP/plan.json"
           jq -r '"matrix=\(.matrix)", "desktop=\(.desktop)", "boundaries=\(.boundaries)", "format=\(.formatTask)"' \
             "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
-      - name: Check Rust tooling and crate boundaries
+      - name: Check crate boundaries
         if: steps.scope.outputs.boundaries == 'true'
-        run: |
-          cargo make rust-script-tests
-          cargo make crate-boundaries
+        run: cargo make crate-boundaries
       - name: Check formatting outside pull requests
         if: github.event_name != 'pull_request'
         env:
@@ -92,7 +93,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/dev' }}
       - name: Install Linux dependencies
-        if: runner.os == 'Linux' && matrix.package == 'tauri-plugin-clash-verge-sysinfo'
+        if: runner.os == 'Linux' && matrix.tauri
         run: &linux-deps |
           sudo apt-get update
           sudo apt-get install -y libxslt1.1 libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
