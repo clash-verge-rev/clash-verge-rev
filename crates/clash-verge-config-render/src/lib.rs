@@ -14,6 +14,7 @@ use self::{
     seq::use_seq,
     tun::use_tun,
 };
+use clash_verge_logging::{Type, logging};
 use serde_yaml_ng::{Mapping, Value};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash as _, Hasher as _};
@@ -512,7 +513,7 @@ fn apply_builtin_scripts(mut config: Mapping, enable_builtin: bool) -> Mapping {
     if enable_builtin {
         // The JS path saw a lowercased view; lowercase once, only when the builtin runs.
         config = use_lowercase(config);
-        log::debug!(target: "app", "[Core] run builtin script verge_hy_alpn");
+        logging!(debug, Type::Core, "run builtin script verge_hy_alpn");
         config = builtin_hy_alpn(config);
     }
 
@@ -702,7 +703,7 @@ fn merge_dns_config(mut config: Mapping, mut dns_config: Mapping) -> (Mapping, M
     {
         applied.insert("hosts".into(), hosts.clone().into());
         config.insert("hosts".into(), hosts.into());
-        log::debug!(target: "app", "[Core] apply hosts configuration");
+        logging!(debug, Type::Core, "apply hosts configuration");
     }
 
     // Legacy layout: no `dns` root.
@@ -720,7 +721,7 @@ fn merge_dns_config(mut config: Mapping, mut dns_config: Mapping) -> (Mapping, M
         dns.extend(dns_override);
         ensure_fake_ip_range6(&mut dns);
         config.insert("dns".into(), dns.into());
-        log::debug!(target: "app", "[Core] apply dns_config.yaml");
+        logging!(debug, Type::Core, "apply dns_config.yaml");
     }
     (config, applied)
 }
