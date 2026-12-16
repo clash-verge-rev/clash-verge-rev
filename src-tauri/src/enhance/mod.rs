@@ -1,7 +1,6 @@
 mod chain;
 
 use self::chain::load_chain_item;
-use crate::config::dns::{DnsOverrideState, dns_override_source};
 use crate::core::handle::Handle;
 use crate::core::notify::NoticeStatus;
 use crate::utils::dirs;
@@ -14,6 +13,7 @@ use anyhow::{Context as _, Result};
 use clash_verge_config_render::{
     ChainItem, ChainType, RenderProfile, RenderSettings, RenderedConfig, ResultLog, SeqMap, render,
 };
+use clash_verge_dns_policy::{DnsOverrideState, ProfileDnsSettings, dns_override_source};
 use parking_lot::Mutex;
 use serde_yaml_ng::Mapping;
 use std::collections::{HashMap, HashSet};
@@ -23,8 +23,7 @@ use tristr::alias::String;
 
 struct ConfigValues {
     render: RenderSettings,
-    enable_dns_settings: bool,
-    dns_override_confirmation: Option<String>,
+    dns_settings: ProfileDnsSettings,
 }
 
 fn default_profile() -> RenderProfile {
@@ -93,14 +92,12 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
     } = **verge_arc;
     let enable_external_controller = enable_external_controller.unwrap_or(false);
     let dns_settings = verge_arc.dns_settings_for(profile_uid);
-    let dns_override_confirmation = dns_settings.confirmation;
 
-    let (enable_tun, enable_builtin, socks_enabled, http_enabled, enable_dns_settings) = (
+    let (enable_tun, enable_builtin, socks_enabled, http_enabled) = (
         enable_tun_mode.unwrap_or(false),
         enable_builtin_enhanced.unwrap_or(true),
         verge_socks_enabled.unwrap_or(false),
         verge_http_enabled.unwrap_or(false),
-        dns_settings.enabled,
     );
 
     #[cfg(not(target_os = "windows"))]
@@ -125,8 +122,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
             #[cfg(target_os = "linux")]
             tproxy_enabled,
         },
-        enable_dns_settings,
-        dns_override_confirmation,
+        dns_settings,
     }
 }
 
@@ -254,10 +250,9 @@ pub async fn render_runtime_config(
     let dns_override = DnsOverrideState::new(
         profile_uid,
         dns_override_source(profile_uid, &profile.config)?,
-        settings.enable_dns_settings,
-        settings.dns_override_confirmation,
+        settings.dns_settings,
     );
-    let dns_config = read_dns_settings(dns_override.enabled).await;
+    let dns_config = read_dns_settings(dns_override.enabled()).await;
     let RenderedConfig {
         config,
         exists_keys,

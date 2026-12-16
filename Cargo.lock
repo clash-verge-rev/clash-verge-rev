@@ -1101,6 +1101,7 @@ dependencies = [
  "chrono",
  "clash-verge-backup-archive",
  "clash-verge-config-render",
+ "clash-verge-dns-policy",
  "clash-verge-draft",
  "clash-verge-i18n",
  "clash-verge-limiter",
@@ -1143,7 +1144,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
- "sha2 0.11.2",
  "socket2",
  "specta",
  "specta-typescript",
@@ -1199,6 +1199,19 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "tokio",
+ "tristr",
+]
+
+[[package]]
+name = "clash-verge-dns-policy"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2 0.11.2",
+ "specta",
+ "thiserror 2.0.21",
  "tristr",
 ]
 
