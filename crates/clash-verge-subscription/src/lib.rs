@@ -1,8 +1,10 @@
 mod deep_link;
 mod error;
+mod masking;
 
 pub use deep_link::{SubscriptionLink, decode_subscription_link};
 pub use error::SubscriptionError;
+pub use masking::{mask_err, mask_url};
 
 use http::HeaderMap;
 use percent_encoding::percent_decode_str;
