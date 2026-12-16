@@ -1,0 +1,48 @@
+[tasks.pre-commit]
+description = "Pre-commit checks: format only"
+script_runner = "@duckscript"
+script = '''
+# rust related changes
+has_rust = exec git diff --cached --quiet -- "*.rs" Cargo.toml Cargo.lock
+if eq ${has_rust.code} 1
+  cm_run_task rust-format
+end
+
+# frontend checks
+cm_run_task frontend-format
+
+# changelog platform grouping
+has_changelog = exec git diff --cached --quiet -- Changelog.md
+if eq ${has_changelog.code} 1
+  grouped = exec bash scripts-workflow/group_platforms.sh
+  if not eq ${grouped.code} 0
+    echo "Changelog platform grouping failed"
+    exit 1
+  end
+  exec git add Changelog.md
+end
+'''
+
+[tasks.pre-push]
+description = "Pre-push checks: lint, typecheck, and unused files"
+script_runner = "@duckscript"
+script = '''
+has_upstream = exec git rev-parse --abbrev-ref --symbolic-full-name @{u}
+if not eq ${has_upstream.code} 0
+  echo "No upstream found, skipping diff-based checks"
+  exit 0
+end
+
+# rust related changes
+has_rust = exec git diff @{u}..HEAD --quiet -- "*.rs" Cargo.toml Cargo.lock
+if eq ${has_rust.code} 1
+  cm_run_task rust-clippy
+end
+
+# frontend related changes
+has_frontend = exec git diff @{u}..HEAD --quiet -- "*.js" "*.jsx" "*.ts" "*.tsx" "*.json" "*.css" "*.scss" "*.html"
+if eq ${has_frontend.code} 1
+  cm_run_task typecheck
+  cm_run_task knip-check
+end
+'''
