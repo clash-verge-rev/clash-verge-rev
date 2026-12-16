@@ -16,10 +16,6 @@ args = ["fmt", "-p", "clash-verge", "--check"]
 command = "cargo"
 args = ["fmt", "-p", "clash-verge"]
 
-[tasks.rust-clippy]
-command = "cargo"
-args = ["clippy", "--locked", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"]
-
 [tasks.rust-scope]
 description = "Plan Rust validation for pending changes or --base REV --head REV"
 command = "node"
@@ -30,13 +26,9 @@ description = "Run the Rust plan on this host"
 command = "node"
 args = ["scripts/rust/run.mjs", "validate", "${@}"]
 
-[tasks.rust-validate-all]
-command = "node"
-args = ["scripts/rust/run.mjs", "validate", "--all", "${@}"]
-
 [tasks.desktop-check]
 command = "cargo"
-args = ["check", "--locked", "-p", "clash-verge"]
+args = ["check", "--locked", "-p", "clash-verge", "--features", "headless"]
 
 [tasks.desktop-clippy]
 command = "cargo"

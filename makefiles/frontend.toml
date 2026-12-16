@@ -74,8 +74,7 @@ if eq ${has_i18n.code} 1
   cm_run_task git-add
 end
 
-# frontend related changes
-has_frontend = exec git diff --cached --quiet -- "*.js" "*.jsx" "*.ts" "*.tsx" "*.json" "*.css" "*.scss" "*.html"
+has_frontend = exec git diff --cached --quiet -- "*.js" "*.mjs" "*.ts" "*.tsx" "*.css" "*.json"
 if eq ${has_frontend.code} 1
   cm_run_task lint-staged
 end

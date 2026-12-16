@@ -13,6 +13,7 @@
     "scripts/rust/hooks.mjs",
     "scripts/rust/run.mjs",
     "scripts/rust/scope.mjs",
+    "Makefile.toml",
     "makefiles/hooks.toml",
     ".husky/run-make.sh",
     "biome.json",

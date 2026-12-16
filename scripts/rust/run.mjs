@@ -20,7 +20,9 @@ function make(...task) {
 
 function main(action, args) {
   if (action === 'format-staged') {
-    const paths = stagedPaths().filter(isRustInput)
+    const paths = stagedPaths().filter(
+      (path) => isRustInput(path) && path.endsWith('.rs'),
+    )
     if (paths.length)
       make(plan(workspace(), paths).formatTask.replace(/-check$/, ''))
     return

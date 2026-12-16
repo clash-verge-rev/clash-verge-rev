@@ -90,15 +90,10 @@
   validate on the affected platforms; metadata does not prove portability.
   `cargo make rust-scope --all --deep` plans one runner per supported OS,
   without an architecture dimension.
-- When dependencies change, run
-  `cargo metadata --locked --no-deps --format-version 1`. Check each crate's
-  declared dependencies against workspace members by package name, including
-  entries inactive on the host.
-- From the workspace root, run `cargo check --locked -p <crate>` and
-  `cargo test --locked -p <crate>` for each affected crate separately.
-  A combined build can mask a missing feature declaration.
-  Use the supported target and required platform tools without starting the
-  desktop app or relying on a running Core or user configuration.
+- Run `cargo make crate-boundaries` after dependency changes and
+  `cargo make crate-validate <crate>` for each affected crate separately.
+  A combined build can mask missing features. Crate tests must not require
+  a running app, Core or user config.
 - Exercise the public contract with crate-local inputs. Separately verify
   the production caller, especially which inputs it passes and when it
   persists or publishes results. A successful build alone does not verify

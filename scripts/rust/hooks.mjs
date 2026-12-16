@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { posix } from 'node:path'
 
@@ -15,8 +15,6 @@ const git = (...args) =>
 const isFrontend = (path) =>
   /\.(jsx?|tsx?|[mc][jt]s|json|s?css|sass|html)$/.test(path) ||
   /^pnpm-(lock|workspace)\.yaml$/.test(path)
-const isFrontendMakefile = (path) =>
-  path === 'Makefile.toml' || /^makefiles\/(frontend|hooks)\.toml$/.test(path)
 
 function refUpdates(input) {
   const updates = []
@@ -51,12 +49,30 @@ function newBranchBase(ref, local, remote) {
         `branch.${branch}.stackParent`,
       )
     : fallback
-  const tracking = `refs/remotes/${parent.replace(/^refs\/remotes\//, '')}`
-  return git(
-    'merge-base',
-    local,
-    git('show-ref', '--verify', '--hash', tracking),
-  )
+  const resolve = (name) => {
+    const result = spawnSync(
+      'git',
+      [
+        'show-ref',
+        '--verify',
+        '--hash',
+        `refs/remotes/${name.replace(/^refs\/remotes\//, '')}`,
+      ],
+      { encoding: 'utf8' },
+    )
+    if (result.error) throw new Error('Unable to resolve remote tracking ref.')
+    return result.status === 0 ? result.stdout.trim() : null
+  }
+  let base = resolve(parent)
+  if (!base && parent !== fallback) {
+    console.error('Stack parent not found; using the remote default branch.')
+    base = resolve(fallback)
+  }
+  if (!base)
+    throw new Error(
+      'Remote default branch not found; update its local tracking ref.',
+    )
+  return git('merge-base', local, base)
 }
 
 function pushChecks(updates, head, pending) {
@@ -88,18 +104,22 @@ function pushChecks(updates, head, pending) {
     frontend: paths.some(isFrontend),
   }
   const members =
-    checks.rust.length && !checks.contract && pending.some(isRustInput)
+    (checks.rust.length || checks.contract) && pending.some(isRustInput)
       ? workspace()
       : null
   const desktopOnly = members && !plan(members, checks.rust).boundaries
-  const dirty = pending.find(
-    (path) =>
-      ((checks.rust.length || checks.contract) &&
-        isRustInput(path) &&
-        (!desktopOnly || plan(members, [path]).desktop !== 'none')) ||
+  const dirty = pending.find((path) => {
+    if (path.startsWith('.github/workflows/') || path.endsWith('.md'))
+      return false
+    if (path === 'Makefile.toml' || path.startsWith('makefiles/'))
+      return Boolean(checks.rust.length || checks.contract || checks.frontend)
+    if ((checks.rust.length || checks.contract) && isRustInput(path))
+      return !desktopOnly || plan(members, [path]).desktop !== 'none'
+    return (
       (checks.contract && isContract(path)) ||
-      (checks.frontend && (isFrontend(path) || isFrontendMakefile(path))),
-  )
+      (checks.frontend && isFrontend(path))
+    )
+  })
   if (dirty)
     throw new Error(`Validation input differs from the pushed commit: ${dirty}`)
   return checks
