@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 
 export CVR_PUSH_REMOTE="$1"
-exec sh .husky/run-make.sh pre-push
+. .husky/run-make.sh
