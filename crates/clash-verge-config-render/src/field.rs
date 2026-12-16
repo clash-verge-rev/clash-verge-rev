@@ -41,6 +41,7 @@ pub(crate) fn use_sort(mut config: Mapping) -> Mapping {
 
     let mut default_field_values = Mapping::new();
     for (key, value) in config {
+        // Value::as_str() strips tags, but the plain-key lookup below cannot retrieve tagged entries.
         if matches!(&key, Value::String(name) if DEFAULT_FIELDS.contains(&name.as_str())) {
             default_field_values.insert(key, value);
         } else {

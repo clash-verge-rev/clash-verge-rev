@@ -919,7 +919,11 @@ mod use_sort_tests {
             .expect("test config should be valid");
 
         assert_eq!(use_sort(config.clone()), config);
-        assert_eq!(use_lowercase(config.clone()), config);
+        let mut mixed = config.clone();
+        mixed.insert(Value::from("MODE"), Value::from("rule"));
+        let mut normalized = use_lowercase(mixed);
+        assert_eq!(normalized.remove("mode"), Some(Value::from("rule")));
+        assert_eq!(normalized, config);
     }
 
     #[test]
