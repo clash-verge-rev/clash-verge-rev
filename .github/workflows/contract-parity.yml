@@ -16,6 +16,7 @@ on:
       - "scripts/rust/hooks.mjs"
       - "scripts/rust/run.mjs"
       - "scripts/rust/scope.mjs"
+      - "Makefile.toml"
       - "makefiles/hooks.toml"
       - ".husky/run-make.sh"
       - "biome.json"
@@ -39,11 +40,17 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-make
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
@@ -81,4 +88,4 @@ jobs:
           done
 
       - name: Check generated contract without changing the checkout
-        run: pnpm gen:contract --check
+        run: cargo make contract-check

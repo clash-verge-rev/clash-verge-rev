@@ -20,6 +20,15 @@ args = ["fmt", "-p", "clash-verge"]
 command = "cargo"
 args = ["clippy", "--locked", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"]
 
+[tasks.rust-cross-check]
+env = { RUSTFLAGS = "-D warnings" }
+command = "cargo"
+args = ["check", "--locked", "--target", "${@}", "--workspace", "--all-features"]
+
+[tasks.rust-script-tests]
+command = "node"
+args = ["--test", "scripts/rust/scope.test.mjs", "scripts/rust/hooks.test.mjs"]
+
 [tasks.rust-scope]
 description = "Plan Rust validation for pending changes or --base REV --head REV"
 command = "node"
@@ -48,3 +57,13 @@ args = ["test", "--locked", "-p", "clash-verge", "--all-features"]
 
 [tasks.desktop-validate]
 dependencies = ["desktop-check", "desktop-clippy", "desktop-test"]
+
+[tasks.install-logging-check]
+private = true
+command = "cargo"
+args = ["install", "--git", "https://github.com/clash-verge-rev/clash-verge-logging-check.git"]
+
+[tasks.desktop-logging-check]
+dependencies = ["install-logging-check"]
+cwd = "src-tauri"
+command = "clash-verge-logging-check"
