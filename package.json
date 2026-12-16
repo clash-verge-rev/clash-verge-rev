@@ -27,7 +27,7 @@
     "i18n:check": "node scripts/i18n/cleanup.mjs",
     "i18n:format": "node scripts/i18n/cleanup.mjs --align --apply",
     "i18n:types": "node scripts/i18n/generate.mjs",
-    "arch:check": "node scripts/check-architecture.mjs listen emit invoke",
+    "arch:check": "node scripts/checks/architecture.mjs listen emit invoke",
     "typecheck": "tsrs -p . --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -3,11 +3,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const ROOT = path.resolve(import.meta.dirname, '..')
+const ROOT = path.resolve(import.meta.dirname, '../..')
 const BINDINGS = path.join(ROOT, 'src/services/bindings.ts')
 const args = process.argv.slice(2)
 if (args.length > 1 || (args.length === 1 && args[0] !== '--check')) {
-  console.error('usage: gen-contract.mjs [--check]')
+  console.error('usage: generate.mjs [--check]')
   process.exit(2)
 }
 const check = args[0] === '--check'

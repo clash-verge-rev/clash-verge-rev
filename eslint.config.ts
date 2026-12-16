@@ -15,7 +15,7 @@ const report = process.env.CVR_LINT_REPORT === '1'
 const nodeScripts = [
   'scripts-workflow/release.mjs',
   'scripts/*.mjs',
-  'scripts/{build,ci,i18n,lib,release,rust}/*.mjs',
+  'scripts/{build,checks,ci,contract,i18n,lib,release}/*.mjs',
 ]
 const localStorageRestriction = {
   globals: ['localStorage'],

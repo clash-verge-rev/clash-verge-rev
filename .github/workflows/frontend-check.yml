@@ -28,7 +28,7 @@ jobs:
           scope=full
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             git merge-base --is-ancestor "$PR_BASE" HEAD
-            scope=$(node scripts/rust/run.mjs frontend-scope "$PR_BASE")
+            scope=$(node scripts/checks/run.mjs frontend-scope "$PR_BASE")
           fi
           echo "level=$scope" >> "$GITHUB_OUTPUT"
 
@@ -56,7 +56,7 @@ jobs:
             exit 1
           fi
 
-      - name: Run Prettier check
+      - name: Check formatting with Biome
         if: *checks
         run: |
           if [[ "${{ steps.scope.outputs.level }}" == full ]]; then
@@ -90,4 +90,4 @@ jobs:
 
       - name: Architecture gates (listen/emit only in the event bus, invoke only in services)
         if: *full
-        run: node scripts/check-architecture.mjs listen emit invoke
+        run: pnpm arch:check

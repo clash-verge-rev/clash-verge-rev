@@ -2,17 +2,15 @@ import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 
-import { frontendScope, readPush } from './hooks.mjs'
+import { frontendScope } from './frontend.mjs'
+import { changedPaths, pendingPaths, readPush, stagedPaths } from './hooks.mjs'
 import {
-  changedPaths,
   checkBoundaries,
   checkPlatforms,
   isRustInput,
-  pendingPaths,
   plan,
-  stagedPaths,
   workspace,
-} from './scope.mjs'
+} from './rust.mjs'
 
 function make(...task) {
   execFileSync('cargo', ['make', ...task], { stdio: 'inherit' })

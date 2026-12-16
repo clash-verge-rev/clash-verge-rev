@@ -2,34 +2,36 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { posix } from 'node:path'
 
-import {
-  changedPaths,
-  isRustInput,
-  pendingPaths,
-  plan,
-  workspace,
-} from './scope.mjs'
+import { frontendScope, isFrontend } from './frontend.mjs'
+import { isRustInput, plan, workspace } from './rust.mjs'
 
 const git = (...args) =>
   execFileSync('git', args, { encoding: 'utf8' }).replace(/\n$/, '')
 
-const isFrontendApp = (path) =>
-  (/^(src|tests)\//.test(path) && !/\.mdx?$/.test(path)) ||
-  path === '.github/workflows/frontend-check.yml' ||
-  /^(package\.json|pnpm-(lock|workspace)\.yaml|\.npmrc)$/.test(path) ||
-  /^(biome|knip|tsconfig(\.[^/]+)?)\.jsonc?$/.test(path) ||
-  /^(eslint|vite|vitest)\.config\.[^/]+$/.test(path) ||
-  /^scripts\/(i18n\/(generate|cleanup)|check-architecture|gen-contract)\.mjs$/.test(
-    path,
-  )
-const isFrontendScript = (path) =>
-  path === 'makefiles/frontend.toml' ||
-  /^scripts\/.*\.(jsx?|tsx?|[mc][jt]s|json|s?css|sass|html)$/.test(path)
-const isFrontend = (path) => isFrontendApp(path) || isFrontendScript(path)
+function gitPaths(...args) {
+  return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 << 20 })
+    .split('\0')
+    .filter(Boolean)
+}
 
-export function frontendScope(paths) {
-  if (paths.some(isFrontendApp)) return 'full'
-  return paths.some(isFrontendScript) ? 'scripts' : null
+// Treat moves as a deletion and an addition, including moves out of scope.
+const diff = ['diff', '--no-renames', '--name-only', '-z']
+export function changedPaths(base, head) {
+  return gitPaths(...diff, '--end-of-options', base, head, '--')
+}
+
+export function stagedPaths() {
+  return gitPaths(...diff, '--cached')
+}
+
+export function pendingPaths() {
+  return [
+    ...new Set([
+      ...stagedPaths(),
+      ...gitPaths(...diff),
+      ...gitPaths('ls-files', '--others', '--exclude-standard', '-z'),
+    ]),
+  ]
 }
 
 function refUpdates(input) {
@@ -93,7 +95,7 @@ function newBranchBase(ref, local, remote) {
 
 function pushChecks(updates, head, pending) {
   const { contract } = JSON.parse(
-    git('show', 'HEAD:scripts/contract-inputs.json'),
+    git('show', 'HEAD:scripts/contract/inputs.json'),
   )
   const isContract = (path) => {
     // Git's recursive globs include dotfiles; node:path skips dot-prefixed components.

@@ -1,7 +1,7 @@
 [tasks.format-staged-rust]
 private = true
 command = "node"
-args = ["scripts/rust/run.mjs", "format-staged"]
+args = ["scripts/checks/run.mjs", "format-staged"]
 
 [tasks.pre-commit]
 description = "Pre-commit checks: format only"
@@ -25,13 +25,13 @@ end
 
 [tasks.contract-generate]
 command = "node"
-args = ["scripts/gen-contract.mjs"]
+args = ["scripts/contract/generate.mjs"]
 
 [tasks.contract-check]
 command = "node"
-args = ["scripts/gen-contract.mjs", "--check"]
+args = ["scripts/contract/generate.mjs", "--check"]
 
 [tasks.pre-push]
 description = "Validate the ref updates supplied by Git on stdin"
 command = "node"
-args = ["scripts/rust/run.mjs", "pre-push"]
+args = ["scripts/checks/run.mjs", "pre-push"]

@@ -25,38 +25,13 @@ export function workspace() {
     )
 }
 
-function gitPaths(...args) {
-  return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 << 20 })
-    .split('\0')
-    .filter(Boolean)
-}
-
-// Treat moves as a deletion and an addition, including moves out of Rust scope.
-const diff = ['diff', '--no-renames', '--name-only', '-z']
-export function changedPaths(base, head) {
-  return gitPaths(...diff, '--end-of-options', base, head, '--')
-}
-
-export function stagedPaths() {
-  return gitPaths(...diff, '--cached')
-}
-
-export function pendingPaths() {
-  return [
-    ...new Set([
-      ...stagedPaths(),
-      ...gitPaths(...diff),
-      ...gitPaths('ls-files', '--others', '--exclude-standard', '-z'),
-    ]),
-  ]
-}
-
 export function isRustInput(path) {
   return (
     /^(crates|src-tauri)\/AGENTS\.md$/.test(path) ||
     (/^(crates|src-tauri)\//.test(path) && !path.endsWith('.md')) ||
     /(^|\/)(Cargo\.(toml|lock)|.*\.rs)$/.test(path) ||
-    /^(\.cargo|scripts\/rust)\//.test(path) ||
+    path.startsWith('.cargo/') ||
+    /^scripts\/checks\/(hooks|run|rust)\.mjs$/.test(path) ||
     (path.startsWith('makefiles/') && path !== 'makefiles/frontend.toml') ||
     path === '.github/workflows/contract-parity.yml' ||
     /^(Makefile\.toml|rust-toolchain(\.toml)?|\.?(rustfmt|clippy)\.toml|deny\.toml|\.tool-versions)$/.test(
