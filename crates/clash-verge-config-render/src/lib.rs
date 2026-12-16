@@ -537,6 +537,49 @@ fn builtin_hy_alpn(mut config: Mapping) -> Mapping {
     config
 }
 
+pub fn sanitize_tunnels_proxy(config: &mut Mapping) {
+    fn tunnel_proxy(tunnel: &Mapping) -> Option<&str> {
+        tunnel
+            .get("proxy")?
+            .as_str()
+            .filter(|name| !matches!(*name, "DIRECT" | "REJECT"))
+    }
+
+    let Some(tunnels) = config.get("tunnels").and_then(Value::as_sequence) else {
+        return;
+    };
+    if !tunnels
+        .iter()
+        .any(|item| item.as_mapping().and_then(tunnel_proxy).is_some())
+    {
+        return;
+    }
+
+    let mut valid = HashSet::<String>::new();
+    for key in ["proxies", "proxy-groups"] {
+        let Some(Value::Sequence(items)) = config.get(key) else {
+            continue;
+        };
+        valid.reserve(items.len());
+        for item in items {
+            if let Value::Mapping(map) = item
+                && let Some(Value::String(name)) = map.get("name")
+                && !name.is_empty()
+            {
+                valid.insert(name.into());
+            }
+        }
+    }
+
+    if let Some(tunnels) = config.get_mut("tunnels").and_then(Value::as_sequence_mut) {
+        for tunnel in tunnels.iter_mut().filter_map(Value::as_mapping_mut) {
+            if tunnel_proxy(tunnel).is_some_and(|name| !valid.contains(name)) {
+                tunnel.remove("proxy");
+            }
+        }
+    }
+}
+
 fn cleanup_proxy_groups(mut config: Mapping) -> Mapping {
     // built-in proxies docs: https://wiki.metacubex.one/config/proxies/built-in
     const BUILTIN_POLICIES: &[&str] = &["DIRECT", "REJECT", "REJECT-DROP", "PASS", "PASS-RULE"];
@@ -1604,6 +1647,28 @@ hosts: {script.example: "192.0.2.4"}"#;
         assert!(snapshot.contains_key("mixed-port"));
         assert!(!snapshot.contains_key("secret"));
         assert!(!snapshot.contains_key("allow-lan"));
+    }
+
+    #[test]
+    fn tunnels_only_resolve_named_proxies_groups_and_two_builtins() {
+        let mut config = mapping(
+            "proxies: [{name: node}, scalar]\n\
+             proxy-groups: [{name: group}]\n\
+             tunnels: [{proxy: PASS, port: 123, network: tcp}, {proxy: group}, {proxy: scalar},\n\
+                       {proxy: node}, {proxy: DIRECT}, {proxy: REJECT}, {proxy: 5}]",
+        );
+        super::sanitize_tunnels_proxy(&mut config);
+        let tunnels = &config["tunnels"];
+        assert_eq!(
+            serde_yaml_ng::to_string(&tunnels[0]).expect("tunnel"),
+            "network: tcp\nport: 123\n"
+        );
+        assert_eq!(tunnels[1]["proxy"], "group");
+        assert!(tunnels[2].get("proxy").is_none());
+        assert_eq!(tunnels[3]["proxy"], "node");
+        assert_eq!(tunnels[4]["proxy"], "DIRECT");
+        assert_eq!(tunnels[5]["proxy"], "REJECT");
+        assert_eq!(tunnels[6]["proxy"], 5);
     }
 
     #[test]
