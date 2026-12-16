@@ -70,7 +70,7 @@ Node.js dependencies:
 pnpm install --frozen-lockfile
 ```
 
-Run this once after upgrading from Husky. It switches the shared hooks path from `.husky/_` to `.husky`, so linked worktrees use their own tracked hooks. Upgrade old worktrees too: their pre-push hook is not executable with the new path. Until then, use `HUSKY=0 pnpm install` in old worktrees to avoid switching the shared path back. If it was switched back, run `node scripts/setup-hooks.mjs` in an upgraded worktree to restore it. Custom hook paths and existing default hooks are left alone. Set `HUSKY=0` to skip setup or a hook run.
+Installation registers `.githooks` without replacing custom hook paths or existing default hooks. Update all active worktrees before switching: Git shares the hook path, so older checkouts without `.githooks` silently skip checks.
 
 Ubuntu-only system packages:
 

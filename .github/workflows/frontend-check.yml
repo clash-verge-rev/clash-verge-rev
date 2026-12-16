@@ -11,9 +11,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  HUSKY: 0
-
 jobs:
   frontend:
     runs-on: ubuntu-latest

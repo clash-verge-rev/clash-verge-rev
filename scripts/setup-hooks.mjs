@@ -7,11 +7,11 @@ function git(...args) {
 }
 
 function setupHooks() {
-  if (process.env.CI || process.env.HUSKY === '0' || !existsSync('.git')) return
+  if (process.env.CI || !existsSync('.git')) return
 
   try {
     const path = git('config', '--show-scope', '--get', 'core.hooksPath')
-    if (path !== 'local\t.husky/_') return
+    if (path !== 'local\t.husky/_' && path !== 'local\t.husky') return
   } catch (error) {
     if (error.status !== 1) throw error
     const hooks = git('rev-parse', '--git-path', 'hooks')
@@ -24,7 +24,7 @@ function setupHooks() {
     }
   }
 
-  git('config', '--local', 'core.hooksPath', '.husky')
+  git('config', '--local', 'core.hooksPath', '.githooks')
 }
 
 try {

@@ -9,7 +9,6 @@ permissions:
 
 env:
   CARGO_INCREMENTAL: 0
-  HUSKY: 0
 
 jobs:
   sign-windows:
