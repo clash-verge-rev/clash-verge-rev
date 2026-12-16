@@ -2,7 +2,8 @@ mod error;
 pub mod selected_nodes;
 mod subscription_schedule;
 
-pub use error::ProfileNotFound;
+pub use error::{MissingProfileUrl, ProfileNotFound, ProfilePatchError, ProfileSourceChanged};
+pub use policy::RemoteUpdate;
 pub use subscription_schedule::SubscriptionSchedule;
 
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,8 @@ macro_rules! patch_opt_field {
         }
     };
 }
+
+mod policy;
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default, specta::Type)]
 #[serde(default)]

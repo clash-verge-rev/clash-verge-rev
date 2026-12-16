@@ -1,5 +1,5 @@
 use super::{
-    PrfItem, PrfOption, PrfSelected, patch_opt_field,
+    PrfItem, PrfOption, PrfSelected,
     prfitem::{RemoteProfileRefresh, build_profile},
 };
 use crate::core::notify::{Refresh, announce};
@@ -26,7 +26,6 @@ use std::num::NonZeroUsize;
 use std::{
     collections::HashMap,
     panic::AssertUnwindSafe,
-    path::{Component, Path},
     sync::OnceLock,
     time::{Duration, Instant},
 };
@@ -149,71 +148,6 @@ async fn append_item(profiles: &mut IProfiles, item: &mut PrfItem) -> Result<()>
     Ok(())
 }
 
-async fn patch_item(profiles: &mut IProfiles, uid: &str, item: &PrfItem) -> Result<()> {
-    if let Some(file) = &item.file {
-        validate_profile_file(file)?;
-    }
-
-    let mut items = profiles.items.take().unwrap_or_default();
-
-    for each in items.iter_mut() {
-        if each.uid.as_deref() == Some(uid) {
-            patch_opt_field!(each, item, itype);
-            patch_opt_field!(each, item, name);
-            patch_opt_field!(each, item, desc);
-            patch_opt_field!(each, item, file);
-            patch_opt_field!(each, item, url);
-            patch_opt_field!(each, item, selected);
-            patch_opt_field!(each, item, extra);
-            patch_opt_field!(each, item, updated);
-            patch_opt_field!(each, item, option);
-
-            profiles.items = Some(items);
-            return save_profiles(profiles).await;
-        }
-    }
-
-    profiles.items = Some(items);
-    bail!("failed to find the profile item \"uid:{uid}\"")
-}
-
-fn validate_profile_file(file: &str) -> Result<()> {
-    let mut components = Path::new(file).components();
-    if file.is_empty()
-        || file.contains('/')
-        || file.contains('\\')
-        || !matches!(
-            (components.next(), components.next()),
-            (Some(Component::Normal(_)), None)
-        )
-    {
-        bail!("profile file must be a single filename");
-    }
-
-    Ok(())
-}
-
-/// Raise intervals below `min_minutes`. `None`/`0` mean "never auto-update", left alone.
-/// Returns how many changed so the caller can skip a pointless write.
-pub(crate) fn raise_short_update_intervals(profiles: &mut IProfiles, min_minutes: u64) -> usize {
-    let mut raised = 0;
-
-    for item in profiles.items.iter_mut().flatten() {
-        let Some(option) = item.option.as_mut() else {
-            continue;
-        };
-        if option
-            .update_interval
-            .is_some_and(|interval| (1..min_minutes).contains(&interval))
-        {
-            option.update_interval = Some(min_minutes);
-            raised += 1;
-        }
-    }
-
-    raised
-}
-
 pub(crate) async fn current_mapping(profiles: &IProfiles) -> Result<Mapping> {
     match (profiles.current.as_ref(), profiles.items.as_ref()) {
         (Some(current), Some(items)) => {
@@ -269,7 +203,8 @@ pub(super) async fn append_to_profile_index(profiles: &Draft<IProfiles>, item: &
 
 pub(crate) async fn patch_profile_item(index: &str, item: &PrfItem) -> Result<()> {
     with_profiles_edit(|mut profiles| async move {
-        patch_item(&mut profiles, index, item).await?;
+        profiles.patch_item(index, item)?;
+        save_profiles(&profiles).await?;
         Ok(profiles)
     })
     .await
@@ -292,14 +227,7 @@ pub(crate) async fn save_committed_profiles() -> Result<()> {
 pub(crate) async fn save_remote_refresh(uid: &str, url: &str, refresh: RemoteProfileRefresh) -> Result<()> {
     with_profiles_edit(|mut profiles| async move {
         let profile = profiles.get_item_mut(uid)?;
-        anyhow::ensure!(
-            profile.itype.as_deref() == Some("remote") && profile.url.as_deref() == Some(url),
-            "profile source changed during refresh"
-        );
-        profile.extra = refresh.extra;
-        profile.updated = Some(refresh.updated);
-        profile.home = refresh.home;
-        profile.option = PrfOption::merge(profile.option.as_ref(), Some(&refresh.option));
+        profile.apply_remote_refresh(url, refresh.extra, refresh.home, refresh.updated, &refresh.option)?;
         let file = profile
             .file
             .get_or_insert_with(|| format!("{}.yaml", help::get_uid("R")).into());
@@ -858,58 +786,6 @@ async fn activate_selected_request(generation: u64, request: ActivationRequest) 
 mod tests {
     use super::*;
     use tauri_plugin_mihomo::models::Proxy;
-
-    fn interval_item(uid: &str, update_interval: Option<u64>) -> PrfItem {
-        PrfItem {
-            uid: Some(uid.into()),
-            itype: Some("remote".into()),
-            option: Some(PrfOption {
-                update_interval,
-                ..PrfOption::default()
-            }),
-            ..PrfItem::default()
-        }
-    }
-
-    #[test]
-    fn raising_intervals_only_touches_those_scheduled_too_often() {
-        let mut profiles = IProfiles {
-            current: None,
-            items: Some(vec![
-                interval_item("too-often", Some(60)),
-                interval_item("just-under", Some(1439)),
-                interval_item("at-floor", Some(1440)),
-                interval_item("relaxed", Some(4320)),
-                // raising these would switch auto-update on
-                interval_item("disabled-by-zero", Some(0)),
-                interval_item("disabled-by-absence", None),
-                PrfItem {
-                    uid: Some("no-option".into()),
-                    option: None,
-                    ..PrfItem::default()
-                },
-            ]),
-        };
-
-        assert_eq!(raise_short_update_intervals(&mut profiles, 1440), 2);
-
-        let intervals: Vec<Option<u64>> = profiles
-            .items
-            .iter()
-            .flatten()
-            .map(|item| item.option.as_ref().and_then(|o| o.update_interval))
-            .collect();
-        assert_eq!(
-            intervals,
-            vec![Some(1440), Some(1440), Some(1440), Some(4320), Some(0), None, None]
-        );
-
-        assert_eq!(
-            raise_short_update_intervals(&mut profiles, 1440),
-            0,
-            "a second pass must be a no-op, so re-running the migration cannot churn the file"
-        );
-    }
 
     fn selected(group: &str, node: &str) -> PrfSelected {
         PrfSelected {

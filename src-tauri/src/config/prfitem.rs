@@ -51,16 +51,7 @@ async fn append_companion_item(item: &mut PrfItem) -> Result<String> {
         .ok_or_else(|| anyhow::anyhow!("appended companion item has no uid"))
 }
 
-async fn prepare_profile_options(source: Option<&PrfOption>) -> Result<PrfOption> {
-    let mut options = PrfOption {
-        update_interval: source.and_then(|options| options.update_interval),
-        merge: source.and_then(|options| options.merge.clone()),
-        script: source.and_then(|options| options.script.clone()),
-        rules: source.and_then(|options| options.rules.clone()),
-        proxies: source.and_then(|options| options.proxies.clone()),
-        groups: source.and_then(|options| options.groups.clone()),
-        ..PrfOption::default()
-    };
+async fn append_missing_companions(mut options: PrfOption) -> Result<PrfOption> {
     if options.merge.is_none() {
         options.merge = Some(append_companion_item(&mut build_merge_profile(None)).await?);
     }
@@ -87,7 +78,7 @@ async fn from_local(
 ) -> Result<PrfItem> {
     let uid = help::get_uid("L").into();
     let file = format!("{uid}.yaml").into();
-    let options = prepare_profile_options(option).await?;
+    let options = append_missing_companions(PrfOption::for_local(option)).await?;
     Ok(PrfItem {
         uid: Some(uid),
         itype: Some("local".into()),
@@ -216,9 +207,7 @@ pub(crate) async fn prepare_remote_refresh(
     downloaded: DownloadedSubscription,
     option: Option<&PrfOption>,
 ) -> Result<RemoteProfileRefresh> {
-    let mut options = prepare_profile_options(option).await?;
-    options.update_interval = options.update_interval.or(downloaded.update_interval_minutes);
-    options.allow_auto_update = Some(option.and_then(|options| options.allow_auto_update).unwrap_or(true));
+    let options = append_missing_companions(PrfOption::for_remote(option, downloaded.update_interval_minutes)).await?;
     Ok(RemoteProfileRefresh {
         extra: downloaded.extra,
         home: downloaded.home,

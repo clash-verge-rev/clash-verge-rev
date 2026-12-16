@@ -144,20 +144,7 @@ async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
         }
     };
 
-    let merge_uid = current_item.current_merge().cloned().unwrap_or_else(|| "Merge".into());
-    let script_uid = current_item
-        .current_script()
-        .cloned()
-        .unwrap_or_else(|| "Script".into());
-    let rules_uid = current_item.current_rules().cloned().unwrap_or_else(|| "Rules".into());
-    let proxies_uid = current_item
-        .current_proxies()
-        .cloned()
-        .unwrap_or_else(|| "Proxies".into());
-    let groups_uid = current_item
-        .current_groups()
-        .cloned()
-        .unwrap_or_else(|| "Groups".into());
+    let [merge_uid, script_uid, rules_uid, proxies_uid, groups_uid] = current_item.chain_refs();
 
     let name = current_item.name.clone().unwrap_or_default();
 
@@ -173,11 +160,11 @@ async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
     } = default_profile();
 
     let (merge_item, script_item, rules_item, proxies_item, groups_item, global_merge, global_script) = tokio::join!(
-        chain_item_or_default(profiles.get_item(&merge_uid).ok(), || default_merge,),
-        chain_item_or_default(profiles.get_item(&script_uid).ok(), || default_script,),
-        chain_item_or_default(profiles.get_item(&rules_uid).ok(), || default_rules,),
-        chain_item_or_default(profiles.get_item(&proxies_uid).ok(), || default_proxies,),
-        chain_item_or_default(profiles.get_item(&groups_uid).ok(), || default_groups,),
+        chain_item_or_default(profiles.get_item(merge_uid).ok(), || default_merge,),
+        chain_item_or_default(profiles.get_item(script_uid).ok(), || default_script,),
+        chain_item_or_default(profiles.get_item(rules_uid).ok(), || default_rules,),
+        chain_item_or_default(profiles.get_item(proxies_uid).ok(), || default_proxies,),
+        chain_item_or_default(profiles.get_item(groups_uid).ok(), || default_groups,),
         chain_item_or_default(profiles.get_item("Merge").ok(), || default_global_merge,),
         chain_item_or_default(profiles.get_item("Script").ok(), || default_global_script,),
     );

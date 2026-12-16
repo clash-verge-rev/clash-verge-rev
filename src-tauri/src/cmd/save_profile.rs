@@ -2,7 +2,7 @@ use super::CmdResult;
 use crate::{
     cmd::StringifyErr as _,
     cmd::validate::{ValidationNoticeTarget, handle_validation_notice},
-    config::{Config, IProfiles, read_profile_item_file},
+    config::{Config, read_profile_item_file},
     core::auto_backup::{self, AutoBackupTrigger},
     core::{
         CoreManager, handle,
@@ -42,7 +42,7 @@ pub async fn save_profile_file(
         let is_merge = item.itype.as_ref().is_some_and(|t| t == "merge");
         let path = item.file.clone().ok_or("file field is null")?;
         let is_script = item.itype.as_ref().is_some_and(|t| t == "script") || path.ends_with(".js");
-        let affects_runtime = profile_affects_runtime(&profiles_guard, &index);
+        let affects_runtime = profiles_guard.affects_runtime(&index);
         (path, is_merge, is_script, affects_runtime)
     };
 
@@ -96,27 +96,6 @@ async fn restore_original(
     } else {
         fs::remove_file(file_path).await.stringify_err()
     }
-}
-
-fn profile_affects_runtime(profiles: &IProfiles, index: &str) -> bool {
-    let Some(current_uid) = profiles.current.as_ref() else {
-        return false;
-    };
-    if current_uid == index {
-        return true;
-    }
-
-    let Ok(item) = profiles.get_item(current_uid) else {
-        return false;
-    };
-    [
-        item.current_merge().map_or("Merge", String::as_str),
-        item.current_script().map_or("Script", String::as_str),
-        item.current_rules().map_or("Rules", String::as_str),
-        item.current_proxies().map_or("Proxies", String::as_str),
-        item.current_groups().map_or("Groups", String::as_str),
-    ]
-    .contains(&index)
 }
 
 async fn handle_saved_profile_file(
