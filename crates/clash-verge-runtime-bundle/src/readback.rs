@@ -72,8 +72,14 @@ impl FileRead {
 
     #[must_use]
     pub fn record_write(&mut self, bytes: usize) -> bool {
-        self.written += bytes as u64;
-        self.identity.is_some_and(|file| self.written <= file.len)
+        let Some(written) = self.written.checked_add(bytes as u64) else {
+            return false;
+        };
+        if self.identity.is_none_or(|file| written > file.len) {
+            return false;
+        }
+        self.written = written;
+        true
     }
 }
 
@@ -113,7 +119,15 @@ mod tests {
         assert_eq!(read.observe(empty, SETTLE, || unreachable!()), ChunkAction::NotReady);
         let undated = FileIdentity { mtime_ns: None, ..FILE };
         assert_eq!(read.observe(undated, SETTLE, || unreachable!()), ChunkAction::Write);
-        assert!(!read.record_write(4));
+        assert!(read.record_write(1));
+        assert!(!read.record_write(3));
+        assert!(!read.record_write(usize::MAX));
+        assert_eq!(read.offset(), 1);
+        assert!(read.record_write(2));
+        assert_eq!(read.observe(undated, SETTLE, || unreachable!()), ChunkAction::Complete);
+        let mut unobserved = FileRead::default();
+        assert!(!unobserved.record_write(1));
+        assert_eq!(unobserved.offset(), 0);
     }
 
     #[test]

@@ -53,7 +53,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           prefix-key: 'v1-rust'
-          key: 'rust-shared-stable-ubuntu-22.04-x86_64-unknown-linux-gnu-contract'
+          key: 'rust-contract'
           workspaces: |
             . -> target
           cache-all-crates: true
@@ -69,14 +69,6 @@ jobs:
           node-version: '26.15.0'
 
       - uses: biomejs/setup-biome@v2
-
-      - name: Provision sidecar placeholders for tauri-build
-        run: |
-          mkdir -p src-tauri/sidecar src-tauri/resources dist
-          touch dist/index.html
-          for bin in clash-verge-service clash-verge-service-install clash-verge-service-uninstall verge-mihomo verge-mihomo-alpha; do
-            touch "src-tauri/sidecar/${bin}-x86_64-unknown-linux-gnu"
-          done
 
       - name: Check generated contract without changing the checkout
         run: cargo make contract-check

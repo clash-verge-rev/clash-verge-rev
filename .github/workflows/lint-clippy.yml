@@ -13,9 +13,6 @@ on:
 permissions:
   contents: read
 
-env:
-  HUSKY: 0
-
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -121,23 +118,12 @@ jobs:
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: *linux-deps
-      - name: Provision placeholders for tauri-build
-        shell: bash
-        run: |
-          target=$(rustc --print host-tuple)
-          suffix=''
-          if [[ "$RUNNER_OS" == Windows ]]; then suffix=.exe; fi
-          mkdir -p src-tauri/sidecar src-tauri/resources dist
-          touch dist/index.html
-          for bin in clash-verge-service clash-verge-service-install clash-verge-service-uninstall verge-mihomo verge-mihomo-alpha; do
-            touch "src-tauri/sidecar/$bin-$target$suffix"
-          done
       - run: cargo make desktop-check
       - name: Run Clippy
         if: needs.plan.outputs.desktop == 'validate'
         run: cargo make desktop-clippy
       - name: Run desktop tests
-        if: needs.plan.outputs.desktop == 'validate'
+        if: needs.plan.outputs.desktop == 'validate' || runner.os == 'Windows'
         run: cargo make desktop-test
       - name: Run Logging Check
         if: needs.plan.outputs.desktop == 'validate'
