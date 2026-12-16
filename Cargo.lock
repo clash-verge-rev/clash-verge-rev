@@ -1296,6 +1296,7 @@ name = "clash-verge-proxy-view"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_yaml_ng",
  "specta",
  "tristr",
 ]

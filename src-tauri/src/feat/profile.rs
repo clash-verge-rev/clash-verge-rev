@@ -7,6 +7,7 @@ use crate::{
 };
 use anyhow::Result;
 use clash_verge_logging::{Type, logging};
+use clash_verge_proxy_view::parent_selector;
 use std::collections::{HashMap, HashSet};
 use tauri_plugin_mihomo::models::{Proxy, ProxyType, Rule};
 use tristr::alias::String;
@@ -20,22 +21,6 @@ pub async fn toggle_proxy_profile(profile_index: String) {
             "toggle proxy profile {profile_index} failed: {err}"
         );
     }
-}
-
-/// First `select` group in config order that lists `group_name`.
-fn parent_selector<'a>(groups: &'a [serde_yaml_ng::Value], group_name: &str) -> Option<&'a str> {
-    let field = |group: &'a serde_yaml_ng::Value, key: &str| group.get(key)?.as_str();
-    groups
-        .iter()
-        .filter(|group| field(group, "type") == Some("select"))
-        .filter(|group| {
-            group
-                .get("proxies")
-                .and_then(|members| members.as_sequence())
-                .is_some_and(|members| members.iter().any(|member| member.as_str() == Some(group_name)))
-        })
-        .filter_map(|group| field(group, "name"))
-        .find(|name| *name != "GLOBAL")
 }
 
 /// Whether rule traffic passes through `group_name`, following each group's current selection.
@@ -75,8 +60,7 @@ async fn follow_group_selection(group_name: &str) -> Option<std::string::String>
     }
     let selector = {
         let runtime = Config::runtime().await.latest_arc();
-        let groups = runtime.config.as_ref()?.get("proxy-groups")?.as_sequence()?;
-        parent_selector(groups, group_name)?.to_owned()
+        parent_selector(runtime.config.as_ref()?, group_name)?.to_owned()
     };
 
     let mihomo = handle::Handle::mihomo();
@@ -202,22 +186,6 @@ async fn finish_proxy_switch(stale_proxies: Vec<std::string::String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_the_first_select_group_follows_a_group() -> Result<()> {
-        let groups: Vec<serde_yaml_ng::Value> = serde_yaml_ng::from_str(
-            "
-- { name: GLOBAL, type: select, proxies: [Auto, Proxy, Direct] }
-- { name: Auto, type: url-test, proxies: [Node] }
-- { name: Proxy, type: select, proxies: [Auto, Node] }
-- { name: Direct, type: select, proxies: [DIRECT, Auto] }
-",
-        )?;
-
-        assert_eq!(parent_selector(&groups, "Auto"), Some("Proxy"));
-        assert_eq!(parent_selector(&groups, "Proxy"), None);
-        Ok(())
-    }
 
     #[test]
     fn rules_reach_the_groups_on_their_current_path() -> Result<()> {

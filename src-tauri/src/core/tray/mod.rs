@@ -13,6 +13,7 @@ use crate::{
 };
 use clash_verge_limiter::{Limiter, SystemClock, SystemLimiter};
 use clash_verge_logging::logging_error;
+use clash_verge_proxy_view::tray_group_order;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri_plugin_mihomo::models::Proxies;
 use tokio::fs;
@@ -224,20 +225,7 @@ impl Tray {
                     .map_or(None, |res| res.ok());
 
             let runtime = Config::runtime().await.latest_arc();
-            let runtime_proxy_groups_order = runtime.config.as_ref().map(|config| {
-                config
-                    .get("proxy-groups")
-                    .and_then(|groups| groups.as_sequence())
-                    .map_or_default(|groups| {
-                        groups
-                            .iter()
-                            .filter_map(|group| group.get("name"))
-                            .filter_map(|name| name.as_str())
-                            .enumerate()
-                            .map(|(index, name)| (name.into(), index))
-                            .collect::<HashMap<String, usize>>()
-                    })
-            });
+            let runtime_proxy_groups_order = runtime.config.as_ref().map(tray_group_order);
 
             (proxy_nodes_data, runtime_proxy_groups_order)
         } else {
