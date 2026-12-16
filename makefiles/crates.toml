@@ -26,6 +26,18 @@ args = ["test", "--locked", "-p", "${@}"]
 description = "Check, lint and test one workspace crate by package name"
 dependencies = ["crate-check", "crate-clippy", "crate-test"]
 
+[tasks.crates-check]
+command = "node"
+args = ["scripts/rust/run.mjs", "check", "${@}"]
+
+[tasks.crates-clippy]
+command = "node"
+args = ["scripts/rust/run.mjs", "clippy", "${@}"]
+
+[tasks.crates-test]
+command = "node"
+args = ["scripts/rust/run.mjs", "test", "${@}"]
+
 [tasks.crates-validate]
 description = "Validate each supported crate independently"
 command = "node"

@@ -17,6 +17,23 @@ function make(...task) {
 
 function main(action, args) {
   const members = workspace()
+  if (['check', 'clippy', 'test'].includes(action)) {
+    if (args.length !== 1) throw new Error('Expected one JSON package array')
+    const packages = JSON.parse(args[0])
+    if (
+      !Array.isArray(packages) ||
+      packages.length === 0 ||
+      packages.some((pkg) => typeof pkg !== 'string') ||
+      new Set(packages).size !== packages.length
+    )
+      throw new Error('Expected a nonempty array of unique package names')
+    for (const pkg of packages) {
+      if (plan(members, [], { package: pkg }).unavailable.length)
+        throw new Error(`${pkg} requires Linux`)
+    }
+    runPackages(packages, `crate-${action}`)
+    return
+  }
   if (action === 'boundaries') {
     checkBoundaries(members)
     checkPlatforms(members)
@@ -60,6 +77,21 @@ function main(action, args) {
     return
   }
   validate(result, action === 'crates', values['dry-run'])
+}
+
+function runPackages(packages, task) {
+  const failed = []
+  for (const pkg of packages) {
+    console.log(`::group::${task} ${pkg}`)
+    try {
+      make(task, pkg)
+    } catch {
+      failed.push(pkg)
+    } finally {
+      console.log('::endgroup::')
+    }
+  }
+  if (failed.length) throw new Error(`${task} failed: ${failed.join(', ')}`)
 }
 
 function validate(result, cratesOnly, dryRun) {
