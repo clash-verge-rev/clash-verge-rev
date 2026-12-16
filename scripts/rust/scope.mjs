@@ -1,10 +1,29 @@
 import { execFileSync } from 'node:child_process'
 import { globSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 
 const logging = 'clash-verge-logging'
 const linuxOnly = process.env.RUST_LINUX_ONLY?.split(' ') ?? []
 const crossPlatform = process.env.RUST_CROSS_PLATFORM?.split(' ') ?? []
+
+export function workspace() {
+  const metadata = JSON.parse(
+    execFileSync(
+      'cargo',
+      ['metadata', '--no-deps', '--format-version', '1', '--locked'],
+      { encoding: 'utf8' },
+    ),
+  )
+  return metadata.packages
+    .filter((pkg) => metadata.workspace_members.includes(pkg.id))
+    .map(({ name, dependencies, manifest_path }) => ({
+      name,
+      dependencies,
+      dir: relative(metadata.workspace_root, dirname(manifest_path))
+        .split(sep)
+        .join('/'),
+    }))
+}
 
 function gitPaths(...args) {
   return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 << 20 })
@@ -18,10 +37,14 @@ export function changedPaths(base, head) {
   return gitPaths(...diff, '--end-of-options', base, head, '--')
 }
 
+export function stagedPaths() {
+  return gitPaths(...diff, '--cached')
+}
+
 export function pendingPaths() {
   return [
     ...new Set([
-      ...gitPaths(...diff, '--cached'),
+      ...stagedPaths(),
       ...gitPaths(...diff),
       ...gitPaths('ls-files', '--others', '--exclude-standard', '-z'),
     ]),

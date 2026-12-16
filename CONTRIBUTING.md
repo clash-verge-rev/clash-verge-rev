@@ -175,7 +175,7 @@ to the baseline only after comparing the same check on the base revision.
 
 ### Rust validation
 
-Install `cargo-make` with `cargo install cargo-make --version 0.37.24 --locked`.
+Install `cargo-make` with `cargo install cargo-make --locked`.
 Before validating the desktop app with its default features, [install project
 dependencies](#install-project-dependencies), [download the sidecars with
 `pnpm run prebuild`](#download-the-mihomo-core-binary-automatic) and run
@@ -212,6 +212,13 @@ to logging include its direct consumers. Test-only crate changes need no desktop
 build. Production changes select a desktop check in CI; locally, only known
 non-API resources such as locale files omit that check. `src-tauri` changes
 select desktop validation without pulling in unrelated crate jobs.
+
+The pre-push hook compares each pushed commit with the old remote tip, even
+without an upstream. For a new branch it uses the merge base with the remote
+default branch. For a stacked branch, set its remote parent explicitly, e.g.
+`git config branch.my-feature.stackParent origin/my-base`. Fetch the parent
+before pushing. Check out the commit being validated and keep the inputs for
+its Rust, IPC and frontend checks clean.
 
 Local validation covers the host only. CI runs portable crates on Linux,
 `clash-verge-signal` on Linux only, and config-render and sysinfo on Linux,

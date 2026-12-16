@@ -1,13 +1,13 @@
+[tasks.format-staged-rust]
+private = true
+command = "node"
+args = ["scripts/rust/run.mjs", "format-staged"]
+
 [tasks.pre-commit]
 description = "Pre-commit checks: format only"
+dependencies = ["format-staged-rust"]
 script_runner = "@duckscript"
 script = '''
-# rust related changes
-has_rust = exec git diff --cached --quiet -- "*.rs" Cargo.toml Cargo.lock
-if eq ${has_rust.code} 1
-  cm_run_task rust-format
-end
-
 # frontend checks
 cm_run_task frontend-format
 
@@ -23,26 +23,11 @@ if eq ${has_changelog.code} 1
 end
 '''
 
+[tasks.contract-check]
+command = "node"
+args = ["scripts/gen-contract.mjs", "--check"]
+
 [tasks.pre-push]
-description = "Pre-push checks: lint, typecheck, and unused files"
-script_runner = "@duckscript"
-script = '''
-has_upstream = exec git rev-parse --abbrev-ref --symbolic-full-name @{u}
-if not eq ${has_upstream.code} 0
-  echo "No upstream found, skipping diff-based checks"
-  exit 0
-end
-
-# rust related changes
-has_rust = exec git diff @{u}..HEAD --quiet -- "*.rs" Cargo.toml Cargo.lock
-if eq ${has_rust.code} 1
-  cm_run_task rust-clippy
-end
-
-# frontend related changes
-has_frontend = exec git diff @{u}..HEAD --quiet -- "*.js" "*.jsx" "*.ts" "*.tsx" "*.json" "*.css" "*.scss" "*.html"
-if eq ${has_frontend.code} 1
-  cm_run_task typecheck
-  cm_run_task knip-check
-end
-'''
+description = "Validate the ref updates supplied by Git on stdin"
+command = "node"
+args = ["scripts/rust/run.mjs", "pre-push"]
