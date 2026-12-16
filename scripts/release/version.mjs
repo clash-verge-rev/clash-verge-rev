@@ -39,9 +39,7 @@ function getGitShortCommit() {
 
 function getLatestTauriCommit() {
   try {
-    const fullHash = execSync(
-      'bash ./scripts-workflow/get_latest_tauri_commit.bash',
-    )
+    const fullHash = execSync('bash ./scripts/release/latest-tauri-commit.sh')
       .toString()
       .trim()
     const shortHash = execSync(`git rev-parse --short ${fullHash}`)

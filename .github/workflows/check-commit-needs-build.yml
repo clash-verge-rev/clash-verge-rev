@@ -85,9 +85,10 @@ jobs:
 
           echo "🔍 Finding last commit with Tauri-related changes using script..."
 
-          chmod +x scripts-workflow/get_latest_tauri_commit.bash
-
-          LAST_TAURI_COMMIT_FULL=$(./scripts-workflow/get_latest_tauri_commit.bash)
+          # Older AutoBuild callers use this workflow from dev with their own checkout.
+          helper=scripts/release/latest-tauri-commit.sh
+          [[ -f "$helper" ]] || helper=scripts-workflow/get_latest_tauri_commit.bash
+          LAST_TAURI_COMMIT_FULL=$(bash "$helper")
           if [[ $? -ne 0 ]] || [[ -z "$LAST_TAURI_COMMIT_FULL" ]]; then
             echo "❌ Failed to get Tauri-related commit, using current commit"
             LAST_TAURI_COMMIT_FULL=$(git rev-parse HEAD)

@@ -62,7 +62,7 @@ jobs:
           if [[ "${{ steps.scope.outputs.level }}" == full ]]; then
             pnpm format:check
           else
-            pnpm exec biome format scripts scripts-workflow
+            pnpm exec biome format scripts
           fi
 
       - name: Run ESLint
@@ -71,7 +71,7 @@ jobs:
           if [[ "${{ steps.scope.outputs.level }}" == full ]]; then
             pnpm lint
           else
-            pnpm exec eslint -c eslint.config.ts --max-warnings=0 scripts scripts-workflow
+            pnpm exec eslint -c eslint.config.ts --max-warnings=0 scripts
           fi
 
       - name: Run TypeScript typecheck

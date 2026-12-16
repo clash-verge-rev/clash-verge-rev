@@ -1,6 +1,6 @@
 import { context, getOctokit } from '@actions/github'
 
-import { resolveUpdateLog, resolveUpdateLogDefault } from './updatelog.mjs'
+import { resolveUpdateLog, resolveUpdateLogDefault } from './update-log.mjs'
 
 const UPDATE_TAG_NAME = 'updater'
 const UPDATE_JSON_FILE = 'update.json'

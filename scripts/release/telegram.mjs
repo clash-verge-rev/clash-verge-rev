@@ -2,7 +2,7 @@ import { readFileSync } from 'fs'
 
 import axios from 'axios'
 
-import { log_error, log_info, log_success } from './utils.mjs'
+import { log_error, log_info, log_success } from '../lib/log.mjs'
 
 const CHAT_ID_RELEASE = '@clash_verge_re' // 正式发布频道
 const CHAT_ID_TEST = '@vergetest' // 测试频道

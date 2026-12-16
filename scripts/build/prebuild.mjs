@@ -9,8 +9,9 @@ import AdmZip from 'adm-zip'
 import { HttpsProxyAgent } from 'https-proxy-agent'
 import { extract } from 'tar'
 
+import { log_debug, log_error, log_info, log_success } from '../lib/log.mjs'
+
 import { resolveServiceRelease } from './service-release.mjs'
-import { log_debug, log_error, log_info, log_success } from './utils.mjs'
 
 /** Prepares platform resources, caching versions and unchanged files unless `--force` is used. */
 
@@ -720,12 +721,12 @@ const resolveEnableLoopback = () =>
 const resolveSetDnsScript = () =>
   resolveResource({
     file: 'set_dns.sh',
-    localPath: path.join(cwd, 'scripts/set_dns.sh'),
+    localPath: path.join(cwd, 'scripts/macos/set_dns.sh'),
   })
 const resolveUnSetDnsScript = () =>
   resolveResource({
     file: 'unset_dns.sh',
-    localPath: path.join(cwd, 'scripts/unset_dns.sh'),
+    localPath: path.join(cwd, 'scripts/macos/unset_dns.sh'),
   })
 
 const tasks = [
