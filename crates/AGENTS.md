@@ -16,12 +16,11 @@
   dependency, portability, testing, or ownership boundary. Keep a module when
   the proposed boundary only relocates implementation or introduces a
   pass-through API.
-- Keep capability crates independent by default. Compose peer capabilities in
-  the application and pass inputs or callbacks through the consumer's API.
-  Depend on another workspace crate for foundational mechanisms such as logging
-  and task primitives, or for a shared domain contract required to enforce the
-  same invariant. Keep tightly coupled rules together when separating them
-  would duplicate that contract or split its ownership.
+- Crates under `crates/` may depend on only one other workspace crate:
+  `clash-verge-logging`, which provides shared logging infrastructure.
+  Compose capabilities in the application and pass inputs or callbacks through
+  the consumer's API. Keep tightly coupled rules in the same crate when
+  separating them would duplicate a contract or split its ownership.
 - Keep dependencies pointing toward domain and application contracts. Resolve
   app paths and read current settings at the application boundary. Pass in the
   required values, resources, or callbacks. For example,
@@ -56,11 +55,11 @@
 
 ## Own background work
 
-- Give ordered start, replacement, and cleanup to one task owner. Reuse
-  [`clash-verge-task`](clash-verge-task/src/lib.rs) for coalescing scheduled jobs
-  and replaceable sessions. Keep domain policy, execution callbacks, and runtime
-  startup at the call site. Select a driver whose delivery guarantees match the
-  caller's needs.
+- Give ordered start, replacement, and cleanup to one task owner. In the
+  application, use [`clash-verge-task`](clash-verge-task/src/lib.rs) for
+  coalescing scheduled jobs and replaceable sessions. Keep domain policy,
+  execution callbacks, and runtime startup at the call site. Select a driver
+  whose delivery guarantees match the caller's needs.
 - Use typed inputs. Coalesce only when intermediate requests may be skipped.
   Reply with the actual outcome when a caller waits for completion. Preserve
   transaction boundaries and keep the reply path free of locks held by the
