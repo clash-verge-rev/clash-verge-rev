@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
-import { dirname, relative, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 
 import {
@@ -9,25 +8,11 @@ import {
   checkPlatforms,
   pendingPaths,
   plan,
+  workspace,
 } from './scope.mjs'
 
-function workspace() {
-  const metadata = JSON.parse(
-    execFileSync(
-      'cargo',
-      ['metadata', '--no-deps', '--format-version', '1', '--locked'],
-      { encoding: 'utf8' },
-    ),
-  )
-  return metadata.packages
-    .filter((pkg) => metadata.workspace_members.includes(pkg.id))
-    .map(({ name, dependencies, manifest_path }) => ({
-      name,
-      dependencies,
-      dir: relative(metadata.workspace_root, dirname(manifest_path))
-        .split(sep)
-        .join('/'),
-    }))
+function make(...task) {
+  execFileSync('cargo', ['make', ...task], { stdio: 'inherit' })
 }
 
 function main(action, args) {
@@ -51,7 +36,7 @@ function main(action, args) {
       all: { type: 'boolean' },
       package: { type: 'string' },
       ...(action === 'scope'
-        ? { output: { type: 'string' } }
+        ? { output: { type: 'string' }, deep: { type: 'boolean' } }
         : { 'dry-run': { type: 'boolean' } }),
     },
   })
@@ -69,27 +54,29 @@ function main(action, args) {
       : pendingPaths()
   const result = plan(members, paths, values)
   if (action === 'scope') {
-    if (result.boundaries) checkPlatforms(members)
     const json = JSON.stringify(result)
     if (output !== undefined) writeFileSync(output, `${json}\n`)
     else console.log(json)
     return
   }
+  validate(result, action === 'crates', values['dry-run'])
+}
+
+function validate(result, cratesOnly, dryRun) {
   function run(...task) {
     console.log(`cargo make ${task.join(' ')}`)
-    if (!values['dry-run'])
-      execFileSync('cargo', ['make', ...task], { stdio: 'inherit' })
+    if (!dryRun) make(...task)
   }
   if (!result.format) return console.log('No Rust changes')
   console.log(`Host: ${result.host}; other platforms require CI`)
-  if (action !== 'crates') run(result.formatTask)
+  if (!cratesOnly) run(result.formatTask)
   if (result.boundaries) run('crate-boundaries')
   for (const pkg of result.crates) {
     if (result.unavailable.includes(pkg))
       console.log(`${pkg} requires Linux; not run`)
     else run('crate-validate', pkg)
   }
-  if (action !== 'crates' && result.localDesktop !== 'none')
+  if (!cratesOnly && result.localDesktop !== 'none')
     run(`desktop-${result.localDesktop}`)
 }
 

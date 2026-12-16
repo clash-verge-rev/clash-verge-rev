@@ -3,8 +3,12 @@ name = "clash-verge-runtime-bundle"
 version = "0.1.0"
 edition = "2024"
 
+[package.metadata.cvr]
+platform = "portable"
+
 [dependencies]
 thiserror = { workspace = true }
+clash-verge-logging = { workspace = true }
 hex = "0.4.3"
 log = { workspace = true }
 serde_yaml_ng = { workspace = true }

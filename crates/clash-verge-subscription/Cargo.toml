@@ -3,6 +3,9 @@ name = "clash-verge-subscription"
 version = "0.1.0"
 edition = "2024"
 
+[package.metadata.cvr]
+platform = "portable"
+
 [dependencies]
 thiserror = { workspace = true }
 http = "1.6.0"

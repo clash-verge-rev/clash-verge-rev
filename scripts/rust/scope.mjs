@@ -1,10 +1,29 @@
 import { execFileSync } from 'node:child_process'
-import { globSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, relative, sep } from 'node:path'
 
 const logging = 'clash-verge-logging'
-const linuxOnly = process.env.RUST_LINUX_ONLY?.split(' ') ?? []
-const crossPlatform = process.env.RUST_CROSS_PLATFORM?.split(' ') ?? []
+
+export function workspace() {
+  const metadata = JSON.parse(
+    execFileSync(
+      'cargo',
+      ['metadata', '--no-deps', '--format-version', '1', '--locked'],
+      { encoding: 'utf8' },
+    ),
+  )
+  return metadata.packages
+    .filter((pkg) => metadata.workspace_members.includes(pkg.id))
+    .map(
+      ({ name, dependencies, manifest_path, metadata: packageMetadata }) => ({
+        name,
+        dependencies,
+        metadata: packageMetadata,
+        dir: relative(metadata.workspace_root, dirname(manifest_path))
+          .split(sep)
+          .join('/'),
+      }),
+    )
+}
 
 function gitPaths(...args) {
   return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 << 20 })
@@ -18,17 +37,21 @@ export function changedPaths(base, head) {
   return gitPaths(...diff, '--end-of-options', base, head, '--')
 }
 
+function stagedPaths() {
+  return gitPaths(...diff, '--cached')
+}
+
 export function pendingPaths() {
   return [
     ...new Set([
-      ...gitPaths(...diff, '--cached'),
+      ...stagedPaths(),
       ...gitPaths(...diff),
       ...gitPaths('ls-files', '--others', '--exclude-standard', '-z'),
     ]),
   ]
 }
 
-export function isRustInput(path) {
+function isRustInput(path) {
   return (
     /^(crates|src-tauri)\/AGENTS\.md$/.test(path) ||
     (/^(crates|src-tauri)\//.test(path) && !path.endsWith('.md')) ||
@@ -62,30 +85,11 @@ function cratePackages(members) {
     .sort((a, b) => b.dir.length - a.dir.length)
 }
 
-export function checkPlatforms(members, root = '.') {
-  const packages = cratePackages(members)
-  const cfg =
-    /\b(?:cfg(?:_attr)?!?\s*\([^;{]*?|cfg_select\s*![\s\S]*?)\b(?:target_\w+|windows|unix)\b/
-  const osApi = /\bstd\s*::\s*(?:\{[^;]*?)?\bos\s*::\s*(?:\{\s*)?(?!raw\b)\w+/
-  const groupedOs =
-    /\bstd\s*::\s*(?:\{[^;]*?)?\bos\s*::\s*\{[^;]*\b(?:unix|windows|fd|linux|android|wasi|hermit|motor|trusty|uefi|vxworks|solid|teeos)\b/
-  for (const { name, dir, dependencies } of packages) {
-    if (linuxOnly.includes(name) || crossPlatform.includes(name)) continue
-    const target = dependencies.find(
-      (dep) => dep.target && dep.target !== 'cfg(loom)',
-    )
-    const exclude = packages
-      .filter((pkg) => pkg.dir.startsWith(`${dir}/`))
-      .map((pkg) => `${pkg.dir}/**`)
-    const source = globSync(`${dir}/**/*.rs`, { cwd: root, exclude }).find(
-      (file) => {
-        const code = readFileSync(join(root, file), 'utf8')
-        return cfg.test(code) || osApi.test(code) || groupedOs.test(code)
-      },
-    )
-    if (target || source)
+export function checkPlatforms(members) {
+  for (const { name, dir, metadata } of cratePackages(members)) {
+    if (!['portable', 'native', 'linux'].includes(metadata?.cvr?.platform))
       throw new Error(
-        `Declare ${name}'s platform policy in makefiles/crates.toml (${target?.target ?? source})`,
+        `Set [package.metadata.cvr] platform = "portable", "native", or "linux" in ${dir}/Cargo.toml (${name})`,
       )
   }
 }
@@ -126,12 +130,20 @@ export function plan(members, paths, options = {}) {
           selected.add(other.name)
     }
   }
-  const crates = (full ? packages.map((pkg) => pkg.name) : [...selected]).sort()
-  const matrix = crates.flatMap((name) => {
+  if (full || selected.size > 0) checkPlatforms(members)
+  const selectedPackages = packages
+    .filter((pkg) => full || selected.has(pkg.name))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  const crates = selectedPackages.map((pkg) => pkg.name)
+  const matrix = selectedPackages.flatMap((pkg) => {
     const runners = ['ubuntu-22.04']
-    if (crossPlatform.includes(name))
+    if (
+      pkg.metadata.cvr.platform === 'native' ||
+      (options.deep && pkg.metadata.cvr.platform === 'portable')
+    )
       runners.push('windows-latest', 'macos-latest')
-    return runners.map((os) => ({ package: name, os }))
+    const tauri = pkg.dependencies.some((dep) => dep.name === 'tauri')
+    return runners.map((os) => ({ package: pkg.name, os, tauri }))
   })
   const host = process.platform
   const boundaries = full || crates.length > 0
@@ -146,9 +158,11 @@ export function plan(members, paths, options = {}) {
     crates,
     matrix,
     host,
-    unavailable: crates.filter(
-      (name) => linuxOnly.includes(name) && host !== 'linux',
-    ),
+    unavailable: selectedPackages
+      .filter(
+        (pkg) => pkg.metadata.cvr.platform === 'linux' && host !== 'linux',
+      )
+      .map((pkg) => pkg.name),
     format: formatTask !== null,
     formatTask,
     boundaries,

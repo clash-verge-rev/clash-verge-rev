@@ -4,7 +4,6 @@
     "src/polyfills/*.js!",
     "scripts-workflow/renovate-assist.mjs",
     "scripts/rust/run.mjs",
-    "scripts/rust/scope.test.mjs",
     "scripts/perf/entry.tsx",
     "scripts/perf/tauri-core-shim.ts",
     "scripts/perf/vite.mts"

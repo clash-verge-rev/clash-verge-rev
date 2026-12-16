@@ -3,6 +3,7 @@ pub mod readback;
 
 pub use error::RuntimeBundleError;
 
+use clash_verge_logging::{Type, logging};
 use serde_yaml_ng::{Mapping, Value};
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, HashSet};
@@ -132,9 +133,10 @@ pub fn resolve_provider_path_conflicts(config: &mut Mapping, config_root: &Path)
             let replacement = allocate_provider_destination(&destination, &url, &mut reserved);
             for (section, name) in providers {
                 config[section][&name]["path"] = Value::String(replacement.clone());
-                log::warn!(
-                    target: "app",
-                    "[Config] provider {section}/{name:?} shared cache {destination:?} with another source; using {replacement:?}"
+                logging!(
+                    warn,
+                    Type::Config,
+                    "provider {section}/{name:?} shared cache {destination:?} with another source; using {replacement:?}"
                 );
             }
         }
@@ -280,17 +282,19 @@ fn plan_provider(
             destination
         }
         (true, None) => {
-            log::warn!(
-                target: "app",
-                "[Config] remote provider {name:?} declares no url; leaving its path to the core"
+            logging!(
+                warn,
+                Type::Config,
+                "remote provider {name:?} declares no url; leaving its path to the core"
             );
             return Ok(None);
         }
         (false, _) => {
             let Ok(source) = local_provider_source(config_root, raw_path) else {
-                log::warn!(
-                    target: "app",
-                    "[Config] local provider {name:?} is unavailable at {raw_path:?}; leaving its path to the core"
+                logging!(
+                    warn,
+                    Type::Config,
+                    "local provider {name:?} is unavailable at {raw_path:?}; leaving its path to the core"
                 );
                 return Ok(None);
             };
@@ -355,9 +359,10 @@ fn collect_ssh_private_keys(
             .filter(|source| source.is_file())
         else {
             let name = proxy.get("name").and_then(Value::as_str).unwrap_or_default();
-            log::warn!(
-                target: "app",
-                "[Config] ssh proxy {name:?} private key is unavailable below the config root; leaving it to the core"
+            logging!(
+                warn,
+                Type::Config,
+                "ssh proxy {name:?} private key is unavailable below the config root; leaving it to the core"
             );
             continue;
         };
