@@ -18,7 +18,7 @@ const isFrontend = (path) =>
 const isFrontendMakefile = (path) =>
   path === 'Makefile.toml' || /^makefiles\/(frontend|hooks)\.toml$/.test(path)
 
-export function refUpdates(input) {
+function refUpdates(input) {
   const updates = []
   for (const line of input.split('\n').filter(Boolean)) {
     const fields = line.split(' ')
@@ -59,7 +59,7 @@ function newBranchBase(ref, local, remote) {
   )
 }
 
-export function pushChecks(updates, head, pending) {
+function pushChecks(updates, head, pending) {
   const { contract } = JSON.parse(
     git('show', 'HEAD:scripts/contract-inputs.json'),
   )
