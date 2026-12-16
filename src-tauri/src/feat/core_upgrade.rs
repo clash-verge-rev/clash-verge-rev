@@ -13,6 +13,7 @@ use crate::{
 };
 use anyhow::{Context as _, Result, anyhow, bail};
 use clash_verge_logging::{Type, logging};
+use clash_verge_runtime_bundle::release::{ALPHA_BASE_URL, RELEASE_VERSION_URL, is_usable_version, package_url};
 use std::{
     env::current_exe,
     ffi::OsStr,
@@ -22,9 +23,6 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-const RELEASE_VERSION_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt";
-const ALPHA_BASE_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha";
-const RELEASE_DOWNLOAD_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/download";
 const VERSION_TIMEOUT_SECS: u64 = 20;
 const PACKAGE_TIMEOUT_SECS: u64 = 300;
 /// Well above any real core package, low enough that a wrong response cannot exhaust memory.
@@ -171,51 +169,6 @@ fn managed_core_path(core: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Pins the package to the resolved version, so a release moving on mid-upgrade cannot 404.
-fn package_url(alpha: bool, version: &str) -> Result<std::string::String> {
-    let asset = asset_base_name(alpha)?;
-    let extension = if cfg!(windows) { "zip" } else { "gz" };
-    Ok(if alpha {
-        format!("{ALPHA_BASE_URL}/{asset}-{version}.{extension}")
-    } else {
-        format!("{RELEASE_DOWNLOAD_URL}/{version}/{asset}-{version}.{extension}")
-    })
-}
-
-/// Mirrors the asset map in `scripts/prebuild.mjs` so an upgrade keeps the build variant
-/// the bundled sidecar was taken from.
-fn asset_base_name(alpha: bool) -> Result<&'static str> {
-    let arch = std::env::consts::ARCH;
-    let unsupported = || anyhow!("no mihomo release asset for {}-{arch}", std::env::consts::OS);
-
-    let name = if cfg!(target_os = "windows") {
-        match arch {
-            "x86_64" => "mihomo-windows-amd64-v2",
-            "x86" => "mihomo-windows-386",
-            "aarch64" => "mihomo-windows-arm64",
-            _ => return Err(unsupported()),
-        }
-    } else if cfg!(target_os = "macos") {
-        match arch {
-            "x86_64" if alpha => "mihomo-darwin-amd64-v1-go122",
-            "x86_64" => "mihomo-darwin-amd64-v2-go122",
-            "aarch64" => "mihomo-darwin-arm64-go122",
-            _ => return Err(unsupported()),
-        }
-    } else {
-        match arch {
-            "x86_64" => "mihomo-linux-amd64-v2",
-            "x86" => "mihomo-linux-386",
-            "aarch64" => "mihomo-linux-arm64",
-            "arm" => "mihomo-linux-armv7",
-            "riscv64" => "mihomo-linux-riscv64",
-            "loongarch64" => "mihomo-linux-loong64",
-            _ => return Err(unsupported()),
-        }
-    };
-    Ok(name)
-}
-
 /// Returns the proxy that reached GitHub so the package download reuses it.
 #[tracing::instrument(skip_all, level = "debug", fields(alpha))]
 async fn resolve_latest_version(alpha: bool) -> Result<(ProxyType, std::string::String)> {
@@ -267,15 +220,6 @@ async fn resolve_latest_version(alpha: bool) -> Result<(ProxyType, std::string::
     }
 
     Err(last_error.unwrap_or_else(|| anyhow!("failed to read the latest core version from {url}")))
-}
-
-/// Keeps error pages, and anything that could steer the package URL, out of the version.
-fn is_usable_version(version: &str) -> bool {
-    version.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && version.len() <= 64
-        && version
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
 async fn download_package(proxy: ProxyType, alpha: bool, version: &str) -> Result<Vec<u8>> {
@@ -462,38 +406,4 @@ fn read_core_version(path: &Path) -> Result<std::string::String> {
         .nth(2)
         .map(str::to_owned)
         .with_context(|| format!("unexpected version output from {}: {stdout}", path.display()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{is_usable_version, package_url};
-
-    #[test]
-    fn only_plain_version_tokens_reach_the_package_url() {
-        assert!(is_usable_version("v1.19.30"));
-        assert!(is_usable_version("alpha-c0e43eb"));
-        for rejected in [
-            "",
-            ".",
-            "..",
-            "/etc/passwd",
-            "v1.19.30 extra",
-            "<html>nope</html>",
-            &"v".repeat(65),
-        ] {
-            assert!(!is_usable_version(rejected), "accepted {rejected:?}");
-        }
-    }
-
-    #[test]
-    fn package_urls_pin_the_resolved_version() {
-        let release = package_url(false, "v1.19.30").unwrap();
-        let alpha = package_url(true, "alpha-c0e43eb").unwrap();
-        assert!(release.contains("/releases/download/v1.19.30/"), "{release}");
-        assert!(
-            release.ends_with("-v1.19.30.gz") || release.ends_with("-v1.19.30.zip"),
-            "{release}"
-        );
-        assert!(alpha.contains("/Prerelease-Alpha/"), "{alpha}");
-    }
 }

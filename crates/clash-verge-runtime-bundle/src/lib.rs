@@ -1,4 +1,5 @@
 mod error;
+pub mod release;
 
 pub use error::RuntimeBundleError;
 

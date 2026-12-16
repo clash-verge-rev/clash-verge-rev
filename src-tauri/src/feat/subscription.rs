@@ -8,13 +8,11 @@ use crate::{
         notify::{NoticeStatus, Refresh, announce},
         validate::ValidationOutcome,
     },
-    utils::{
-        help::{mask_err, mask_url},
-        network::ProxyType,
-    },
+    utils::network::ProxyType,
 };
 use anyhow::{Result, bail};
 use clash_verge_logging::{Type, logging};
+use clash_verge_subscription::redact::{mask_err, mask_url};
 use tristr::alias::String;
 
 async fn should_update_profile(uid: &str, ignore_auto_update: bool) -> Result<Option<(String, Option<PrfOption>)>> {

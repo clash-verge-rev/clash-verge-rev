@@ -1,8 +1,5 @@
 use crate::{
-    config::{
-        Config, IClashTemp, IProfiles, IVerge,
-        profiles::{raise_short_update_intervals, save_profiles},
-    },
+    config::{Config, IClashTemp, IProfiles, IVerge, profiles::save_profiles},
     constants,
     core::handle,
     logging,
@@ -261,7 +258,7 @@ pub async fn migrate_short_update_intervals() -> Result<()> {
     // Same lock order as other writers; saving inside the closure keeps a racing restore intact.
     let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
 
-    let min = constants::profile::MIN_UPDATE_INTERVAL;
+    let min = clash_verge_profile::MIN_UPDATE_INTERVAL;
     let raised = Config::profiles()
         .await
         .with_data_modify(|mut profiles: IProfiles| async move {
@@ -269,7 +266,7 @@ pub async fn migrate_short_update_intervals() -> Result<()> {
             if profiles.items.is_none() {
                 anyhow::bail!("profiles.yaml was not loaded; refusing to record the migration as done");
             }
-            let raised = raise_short_update_intervals(&mut profiles, min);
+            let raised = profiles.raise_short_update_intervals(min);
             if raised > 0 {
                 save_profiles(&profiles).await?;
             }

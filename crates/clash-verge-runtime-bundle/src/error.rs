@@ -40,4 +40,6 @@ pub enum RuntimeBundleError {
     LocalDestinationOutsideRuntime,
     #[error("local runtime provider destination is empty")]
     EmptyDestination,
+    #[error("no mihomo release asset for {os}-{arch}")]
+    UnsupportedPlatform { os: &'static str, arch: &'static str },
 }

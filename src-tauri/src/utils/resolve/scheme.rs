@@ -6,10 +6,9 @@ use tristr::alias::String;
 use crate::{
     config::{Config, PrfItem, build_remote_profile, profiles},
     core::{CoreManager, handle, timer::Timer},
-    utils::help,
 };
 use clash_verge_logging::{Type, logging, logging_error};
-use clash_verge_subscription::decode_subscription_link;
+use clash_verge_subscription::{decode_subscription_link, redact::mask_url};
 
 pub(super) async fn resolve_scheme(param: &str) -> Result<()> {
     let param_str = if param.starts_with("[") && param.len() > 4 {
@@ -19,7 +18,7 @@ pub(super) async fn resolve_scheme(param: &str) -> Result<()> {
     } else {
         param
     };
-    let masked_deep_link = help::mask_url(param_str);
+    let masked_deep_link = mask_url(param_str);
 
     logging!(debug, Type::Config, "received deep link: {masked_deep_link}");
 
