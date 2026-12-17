@@ -5,9 +5,8 @@ description: Route gh-aw design, creation, diagnosis, patching, active debugging
 
 # Agentic Workflows Router
 
-Route design, creation, updates, debugging and upgrades of GitHub Agentic Workflows, or a substantial issue for a local, self-contained SDLC.
-
-Follow the matching prompt or skill; ask if the route is unclear.
+Follow the matching guide for workflow work or a substantial local SDLC issue;
+ask if the route is unclear.
 
 ## Execution and safety
 
@@ -32,8 +31,10 @@ bootstrap's intent routing before generic update, upgrade, or optimization route
 even when the CLI is installed. Preserve the supplied guidance repository/ref
 for all debugging links and public raw fallbacks; URLs showing `main` below are
 defaults only when no guidance revision is supplied. Reuse already-loaded guides.
-The intent index is `.github/aw/debug-scenarios.md`; load only the selected
-specialized route, not every debugging reference.
+Use `.github/aw/debug-scenarios.md`; load only the selected route.
+
+If a selected route needs a missing `gh aw`, follow the token-free Bash install
+in `.github/aw/install.md`, especially in Codespaces.
 
 Repository overlay (optional): after the matched prompt/skill, load the target repository's
 `.github/aw/instructions.md` if present; use `@.github/aw/instructions.md` only in a matching checkout.
@@ -153,6 +154,7 @@ Use the task routes above first. This inventory is not required startup context.
 - `.github/aw/github-mcp-server.md`
 - `.github/aw/harbor.md`
 - `.github/aw/index-search.md`
+- `.github/aw/install.md`
 - `.github/aw/instructions.md`
 - `.github/aw/intent.md`
 - `.github/aw/jobs.md`
