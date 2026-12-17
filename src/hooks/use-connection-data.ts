@@ -57,6 +57,7 @@ const sameMetadata = (left: ConnectionMetadata, right: ConnectionMetadata) =>
   metadataValue(left.network) === metadataValue(right.network) &&
   metadataValue(left.type) === metadataValue(right.type) &&
   metadataValue(left.host) === metadataValue(right.host) &&
+  metadataValue(left.sniffHost) === metadataValue(right.sniffHost) &&
   metadataValue(left.sourceIP) === metadataValue(right.sourceIP) &&
   metadataValue(left.sourcePort) === metadataValue(right.sourcePort) &&
   metadataValue(left.destinationPort) ===
@@ -77,6 +78,7 @@ const normalizeMetadata = (
     network: metadata.network || '',
     type: metadata.type || '',
     host: metadata.host || '',
+    sniffHost: metadata.sniffHost || '',
     sourceIP: metadata.sourceIP || '',
     sourcePort: metadata.sourcePort || '',
     destinationPort: metadata.destinationPort || '',

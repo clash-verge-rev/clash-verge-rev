@@ -122,11 +122,12 @@ const ConnectionsPage = () => {
     if (!hasSearch && !hasFilter) return orderFunc([...selectedConnections])
 
     const matchConns = selectedConnections.filter((conn) => {
-      const { host, destinationIP, process, network } = conn.metadata
+      const { host, sniffHost, destinationIP, process, network } = conn.metadata
       if (networkFilter !== 'all' && network !== networkFilter) return false
       return (
         !hasSearch ||
         match(host || '') ||
+        match(sniffHost || '') ||
         match(destinationIP || '') ||
         match(process || '') ||
         conn.chains.some(match)

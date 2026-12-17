@@ -153,6 +153,7 @@ interface IConnectionsItem {
     network: string
     type: string
     host: string
+    sniffHost?: string
     sourceIP: string
     sourcePort: string
     destinationPort: string

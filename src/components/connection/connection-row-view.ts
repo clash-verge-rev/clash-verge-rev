@@ -56,7 +56,10 @@ export const getConnectionDestination = (connection: IConnectionsItem) => {
 export const getConnectionHost = (connection: IConnectionsItem) => {
   const { metadata } = connection
   const host =
-    metadata.host || metadata.destinationIP || metadata.remoteDestination
+    metadata.host ||
+    metadata.sniffHost ||
+    metadata.destinationIP ||
+    metadata.remoteDestination
   return `${host}:${metadata.destinationPort}`
 }
 
@@ -107,7 +110,8 @@ export const createConnectionRowView = (connection: IConnectionsItem) => {
     uploadSpeed,
     downloadSpeed,
     startTime: getConnectionStartTime(connection),
-    searchableHost: connection.metadata.host || '',
+    searchableHost:
+      connection.metadata.host || connection.metadata.sniffHost || '',
     searchableDestinationIP: connection.metadata.destinationIP || '',
     searchableProcess: connection.metadata.process || '',
   } satisfies ConnectionRowView
