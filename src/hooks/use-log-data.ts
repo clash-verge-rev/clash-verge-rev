@@ -1,6 +1,10 @@
 import dayjs from 'dayjs'
 import { useEffect, useRef } from 'react'
-import { MihomoWebSocket, type LogLevel } from 'tauri-plugin-mihomo-api'
+import {
+  MihomoWebSocket,
+  type Log,
+  type LogLevel,
+} from 'tauri-plugin-mihomo-api'
 
 import { getClashLogs } from '@/services/cmds'
 
@@ -49,18 +53,22 @@ const appendLogs = (
   return base.slice(dropFromBase).concat(incoming)
 }
 
-export const useLogData = () => {
+export const useLogData = (options?: { enabled?: boolean }) => {
+  const enabled = options?.enabled ?? true
   const [clashLog] = useClashLog()
   const enableLog = clashLog.enable
   const logLevel = clashLog.logLevel.toUpperCase() as LogLevel
   const allowedTypes = LOG_LEVEL_FILTERS[logLevel] ?? DEFAULT_LOG_TYPES
   const hasLoadedInitialLogsRef = useRef(false)
 
-  const { response, refresh, setData } = useMihomoWsSubscription<ILogItem[]>({
-    subscriptionKey: enableLog ? 'getClashLog' : null,
+  const { response, refresh, setData } = useMihomoWsSubscription<
+    ILogItem[],
+    Log
+  >({
+    subscriptionKey: enableLog && enabled ? 'getClashLog' : null,
     fallbackData: EMPTY_LOGS,
     connect: () => MihomoWebSocket.connect_logs(logLevel),
-    setupHandlers: ({ next, scheduleReconnect, isMounted }) => {
+    setupHandlers: ({ next, isMounted, isCurrentSocket }) => {
       let flushTimer: ReturnType<typeof setTimeout> | null = null
       const buffer: ILogItem[] = []
       let flushTimeStr: string | null = null
@@ -85,46 +93,31 @@ export const useLogData = () => {
 
       return {
         handleMessage: (data) => {
-          if (data.startsWith('Websocket error')) {
-            void scheduleReconnect()
+          if (allowedTypes.length > 0 && !allowedTypes.includes(data.type)) {
             return
           }
-
-          try {
-            const parsed = JSON.parse(data) as ILogItem
-            if (
-              allowedTypes.length > 0 &&
-              !allowedTypes.includes(parsed.type)
-            ) {
-              return
-            }
-            if (flushTimeStr === null) {
-              flushTimeStr = dayjs().format('MM-DD HH:mm:ss')
-            }
-            parsed.time = flushTimeStr
-            buffer.push(parsed)
-            if (buffer.length > MAX_LOG_NUM) {
-              buffer.splice(0, buffer.length - MAX_LOG_NUM)
-            }
-            if (!flushTimer) {
-              flushTimer = setTimeout(flush, FLUSH_DELAY_MS)
-            }
-          } catch {}
+          flushTimeStr ??= dayjs().format('MM-DD HH:mm:ss')
+          buffer.push({ ...data, time: flushTimeStr })
+          if (buffer.length > MAX_LOG_NUM) {
+            buffer.splice(0, buffer.length - MAX_LOG_NUM)
+          }
+          if (!flushTimer) {
+            flushTimer = setTimeout(flush, FLUSH_DELAY_MS)
+          }
         },
-        async onConnected() {
+        async onConnected(ws) {
           if (hasLoadedInitialLogsRef.current) {
             return
           }
-          const logs = await getClashLogs()
+          const logs = await getClashLogs().catch(() => undefined)
+          if (!logs || !isCurrentSocket(ws)) return
           hasLoadedInitialLogsRef.current = true
-          if (isMounted()) {
-            next((current) => {
-              if (!current || current.length === 0) {
-                return clampLogs(filterLogsByLevel(logs, allowedTypes))
-              }
-              return current
-            })
-          }
+          next((current) => {
+            if (!current || current.length === 0) {
+              return clampLogs(filterLogsByLevel(logs, allowedTypes))
+            }
+            return current
+          })
         },
         cleanup: clearFlushTimer,
       }

@@ -1,7 +1,6 @@
 #[cfg(test)]
 use super::claim_core_readiness_generation;
 use super::{CoreManager, PROFILE_SELECTIONS_PENDING_COMMIT, RunningMode};
-use crate::utils::retry::{RetryError, RetryPolicy, retry};
 use crate::{
     AsyncHandler,
     config::Config,
@@ -11,6 +10,7 @@ use crate::{
 };
 use anyhow::{Context as _, Result};
 use clash_verge_logging::Type;
+use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
 use futures::{
     FutureExt as _,
     future::{Map, Shared},
@@ -34,6 +34,7 @@ pub(super) fn explain_core_occupancy(error: anyhow::Error) -> anyhow::Error {
 
 #[cfg(target_os = "windows")]
 fn sidecar_config_without_tun(yaml: &str) -> Result<std::string::String> {
+    use crate::config::mihomo_yaml;
     use serde_yaml_ng::{Mapping, Value};
 
     let mut config: Mapping = serde_yaml_ng::from_str(yaml)?;
@@ -46,7 +47,7 @@ fn sidecar_config_without_tun(yaml: &str) -> Result<std::string::String> {
     tun.as_mapping_mut()
         .context("invalid Sidecar TUN configuration")?
         .insert(Value::from("enable"), Value::Bool(false));
-    Ok(serde_yaml_ng::to_string(&config)?)
+    Ok(mihomo_yaml::serialize(&config)?)
 }
 
 const SIDECAR_READINESS_ATTEMPTS: usize = 30;
@@ -91,7 +92,7 @@ where
 impl CoreManager {
     /// Restores profile selections before callers enable the system proxy.
     /// The bounded first pass continues in the background, and later calls supersede earlier ones.
-    async fn restore_selected_nodes(&self) {
+    pub(super) async fn restore_selected_nodes(&self) {
         if PROFILE_SELECTIONS_PENDING_COMMIT
             .try_with(|pending| *pending)
             .unwrap_or(false)

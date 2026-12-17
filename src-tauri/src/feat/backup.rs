@@ -1,5 +1,5 @@
 use crate::{
-    config::{Config, IClashTemp, IProfiles, IVerge},
+    config::{Config, IClashTemp, IVerge, profiles::load_profiles},
     core::{CoreManager, auto_backup, backup, proxy_control, proxy_control::SystemProxyStateUnknown},
     process::AsyncHandler,
     utils::{
@@ -46,7 +46,7 @@ async fn finalize_restored_verge_config(
     });
     clash_draft.apply();
 
-    let restored_profiles = IProfiles::new().await;
+    let restored_profiles = load_profiles().await;
     let profiles_draft = Config::profiles().await;
     profiles_draft.edit_draft(|d| {
         *d = restored_profiles;

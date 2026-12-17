@@ -1,0 +1,139 @@
+{
+  "actions": {
+    "cancel": "Huỷ",
+    "close": "Đóng",
+    "confirm": "Xác nhận",
+    "save": "Lưu",
+    "delete": "Xoá",
+    "edit": "Sửa",
+    "new": "Mới",
+    "enable": "Bật",
+    "upgrade": "Nâng cấp",
+    "restart": "Khởi động lại",
+    "resetToDefault": "Đặt lại về mặc định",
+    "refresh": "Làm mới",
+    "retry": "Thử lại",
+    "refreshPage": "Tải lại trang",
+    "showDetails": "Hiện chi tiết",
+    "hideDetails": "Ẩn chi tiết",
+    "listView": "Dạng danh sách",
+    "tableView": "Dạng bảng",
+    "pause": "Tạm dừng",
+    "resume": "Tiếp tục",
+    "closeAll": "Đóng tất cả",
+    "clear": "Xoá sạch",
+    "previous": "Trước",
+    "next": "Tiếp",
+    "check": "Kiểm tra"
+  },
+  "labels": {
+    "updateAt": "Cập nhật lúc",
+    "timeout": "Thời gian chờ",
+    "icon": "Biểu tượng",
+    "name": "Tên",
+    "readOnly": "Chỉ đọc",
+    "expireTime": "Thời điểm hết hạn",
+    "updateTime": "Thời gian cập nhật",
+    "usedTotal": "Đã dùng / Tổng",
+    "from": "Từ",
+    "password": "Mật khẩu",
+    "retryAttempts": "Số lần thử lại",
+    "downloaded": "Đã tải về",
+    "uploaded": "Đã tải lên"
+  },
+  "statuses": {
+    "enabled": "Đã bật",
+    "disabled": "Đã tắt",
+    "saving": "Đang lưu...",
+    "empty": "Trống",
+    "loading": "Đang tải..."
+  },
+  "units": {
+    "milliseconds": "ms",
+    "seconds": "giây",
+    "minutes": "phút",
+    "hours": "giờ",
+    "kilobytes": "KB",
+    "files": "Tệp"
+  },
+  "placeholders": {
+    "resetInput": "Xoá nội dung đã nhập",
+    "filter": "Điều kiện lọc",
+    "matchCase": "Phân biệt hoa thường",
+    "matchWholeWord": "Khớp toàn bộ từ",
+    "useRegex": "Dùng biểu thức chính quy"
+  },
+  "validation": {
+    "invalidRegex": "Biểu thức chính quy không hợp lệ"
+  },
+  "window": {
+    "maximize": "Phóng to",
+    "minimize": "Thu nhỏ"
+  },
+  "editorModes": {
+    "visualization": "Trực quan",
+    "advanced": "Nâng cao"
+  },
+  "feedback": {
+    "errors": {
+      "unexpected": "Đã xảy ra sự cố",
+      "label": "Lỗi",
+      "unknown": "Lỗi không xác định",
+      "details": "Chi tiết lỗi",
+      "stack": "Ngăn xếp lỗi",
+      "componentStack": "Ngăn xếp thành phần",
+      "trafficUnavailable": "Dữ liệu lưu lượng không khả dụng",
+      "operationFailed": "Thao tác thất bại",
+      "trafficStats": "Lỗi thống kê lưu lượng",
+      "trafficStatsDescription": "Thành phần thống kê lưu lượng gặp lỗi và đã bị tắt để tránh ứng dụng bị treo."
+    },
+    "notices": {
+      "raw": "{{message}}",
+      "prefixedRaw": "{{prefix}} {{message}}"
+    },
+    "notifications": {
+      "importSuccess": "Đã nhập cấu hình thành công",
+      "importSubscriptionSuccess": "Đã nhập đăng ký thành công",
+      "importWithClashProxy": "Đã nhập cấu hình qua proxy Clash",
+      "updateAvailable": "Có bản cập nhật",
+      "saved": "Đã lưu thành công",
+      "common": {
+        "copySuccess": "Sao chép thành công",
+        "saveSuccess": "Đã lưu cấu hình thành công",
+        "saveFailed": "Không lưu được cấu hình",
+        "refreshFailed": "Làm mới thất bại; đang hiển thị giá trị tải gần nhất"
+      }
+    },
+    "validation": {
+      "config": {
+        "failed": "Kiểm tra cấu hình đăng ký thất bại. Vui lòng kiểm tra tệp cấu hình đăng ký; các thay đổi đã được hoàn tác.",
+        "bootFailed": "Kiểm tra cấu hình đăng ký khi khởi động thất bại. Đã khởi động bằng cấu hình mặc định; vui lòng kiểm tra tệp cấu hình đăng ký.",
+        "processTerminated": "Tiến trình kiểm tra đã bị chấm dứt. Vui lòng kiểm tra xem phần mềm bảo mật có đang chặn core hay không, hoặc CPU và môi trường chạy của máy có hỗ trợ tệp thực thi của core hay không."
+      },
+      "script": {
+        "syntaxError": "Lỗi cú pháp script, các thay đổi đã được hoàn tác",
+        "missingMain": "Lỗi script, các thay đổi đã được hoàn tác",
+        "fileNotFound": "Thiếu tệp, các thay đổi đã được hoàn tác",
+        "fileError": "Lỗi tệp script, các thay đổi đã được hoàn tác"
+      },
+      "yaml": {
+        "syntaxError": "Lỗi cú pháp YAML, các thay đổi đã được hoàn tác",
+        "readError": "Lỗi đọc YAML, các thay đổi đã được hoàn tác",
+        "mappingError": "Lỗi ánh xạ YAML, các thay đổi đã được hoàn tác"
+      },
+      "merge": {
+        "syntaxError": "Lỗi cú pháp tệp gộp, các thay đổi đã được hoàn tác",
+        "mappingError": "Lỗi ánh xạ tệp gộp, các thay đổi đã được hoàn tác"
+      }
+    }
+  },
+  "filters": {
+    "logLevels": {
+      "all": "TẤT CẢ",
+      "debug": "DEBUG",
+      "info": "INFO",
+      "warn": "WARN",
+      "error": "ERROR"
+    }
+  }
+}

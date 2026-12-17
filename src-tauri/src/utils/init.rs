@@ -1,5 +1,8 @@
 use crate::{
-    config::{Config, IClashTemp, IProfiles, IVerge},
+    config::{
+        Config, IClashTemp, IProfiles, IVerge,
+        profiles::{raise_short_update_intervals, save_profiles},
+    },
     constants,
     core::handle,
     logging,
@@ -266,9 +269,9 @@ pub async fn migrate_short_update_intervals() -> Result<()> {
             if profiles.items.is_none() {
                 anyhow::bail!("profiles.yaml was not loaded; refusing to record the migration as done");
             }
-            let raised = profiles.raise_short_update_intervals(min);
+            let raised = raise_short_update_intervals(&mut profiles, min);
             if raised > 0 {
-                profiles.save_file().await?;
+                save_profiles(&profiles).await?;
             }
             Ok((profiles, raised))
         })

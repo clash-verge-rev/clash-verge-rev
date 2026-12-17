@@ -3,7 +3,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use crate::{RUNTIME, SHUTDOWN_LATCH};
 
-pub fn register<F, Fut>(f: F)
+pub(crate) fn register<F, Fut>(f: F)
 where
     F: Fn() -> Fut + Send + Sync + 'static,
     Fut: Future<Output = ()> + Send + 'static,

@@ -60,6 +60,10 @@ the ownership evidence the AI-slop review evaluates (see
 
 - For development and bug fixes, follow the
   [development workflow](CONTRIBUTING.md#development-workflow).
+- For Rust backend changes that affect capability ownership or dependency
+  boundaries, follow [Workspace Crate Architecture](crates/AGENTS.md).
+  For Tauri commands and desktop integration, also follow
+  [Backend Architecture Guardrails](src-tauri/AGENTS.md).
 - For code review and verification of review fixes, follow [REVIEW.md](REVIEW.md).
   Review is read-only unless changes are authorized; findings do not expand
   that authorization to unrelated fixes, commits, pushes, or GitHub updates.

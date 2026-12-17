@@ -71,7 +71,7 @@ export const SystemInfoCard = () => {
   }, [verge?.auto_check_update, triggerCheckUpdate])
 
   const goToSettings = useCallback(() => {
-    navigate('/settings')
+    Promise.resolve(navigate('/settings')).catch(console.error)
   }, [navigate])
 
   const toggleAutoLaunch = useCallback(async () => {

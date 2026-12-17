@@ -82,7 +82,7 @@ pub fn clash_core_path(core: &str) -> Result<PathBuf> {
     );
     let name = format!("{core}{}", std::env::consts::EXE_SUFFIX);
     if core == crate::config::IVerge::BUNDLED_CLASH_CORE {
-        Ok(std::env::current_exe()?.with_file_name(name))
+        Ok(tauri::utils::platform::external_bin_dir()?.join(name))
     } else {
         ::dirs::data_dir()
             .map(|root| root.join(format!("{APP_ID}-cores")).join(name))

@@ -8,7 +8,7 @@ use crate::{
     config::{
         Config,
         dns::{ProfileDnsSettings, dns_override_source},
-        profiles::PROFILE_WRITE_LOCK,
+        profiles::{PROFILE_WRITE_LOCK, current_mapping},
     },
     constants::files::DNS_CONFIG,
     core::CoreManager,
@@ -36,7 +36,7 @@ pub async fn set_dns_override(
     );
     let source = dns_override_source(
         profiles.current.as_deref().unwrap_or_default(),
-        &profiles.current_mapping().await?,
+        &current_mapping(&profiles).await?,
     )?;
     if enabled && let Some(source) = source.as_ref().filter(|source| Some(*source) != confirmation.as_ref()) {
         return Ok(DnsOverrideOutcome::ConfirmationRequired { source: source.clone() });

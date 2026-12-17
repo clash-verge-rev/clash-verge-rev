@@ -1,22 +1,25 @@
-use super::CmdResult;
-use crate::{
-    cmd::StringifyErr as _,
-    config::Config,
-    core::{
-        handle::Handle,
-        proxy_view::{GroupScope, ProxyViewBuilder, ProxyViewInput, ProxyViewV1},
-    },
-};
-use serde_yaml_ng::Mapping;
-use std::collections::{BTreeMap, HashSet};
+use super::{CmdResult, CommandFailure};
+use crate::{cmd::StringifyErr as _, config::Config, core::handle::Handle};
+use clash_verge_proxy_view::ProxyViewV1;
 
-/// Merges one selection pair into fresh backend state to avoid stale-list overwrites.
+fn selection_error(error: anyhow::Error) -> CommandFailure {
+    if error.is::<crate::feat::UnavailableChainNode>() {
+        CommandFailure::coded("PROXY_CHAIN_UNAVAILABLE", error)
+    } else {
+        CommandFailure::plain(error)
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
-pub async fn record_selected_node(group_name: String, node: String) -> CmdResult<()> {
-    crate::config::profiles::record_selected_node(&group_name, &node)
+pub async fn set_proxy_chain(
+    profile_uid: String,
+    group_names: Vec<tristr::alias::String>,
+    action: crate::feat::ChainAction,
+) -> CmdResult<Vec<tristr::alias::String>> {
+    crate::feat::set_proxy_chain(&profile_uid, &group_names, action)
         .await
-        .stringify_err()
+        .map_err(selection_error)
 }
 
 #[tauri::command]
@@ -24,93 +27,19 @@ pub async fn record_selected_node(group_name: String, node: String) -> CmdResult
 pub async fn switch_proxy_node(group_name: String, proxy_name: String, unfix: bool) -> CmdResult<()> {
     crate::feat::switch_proxy_node(&group_name, &proxy_name, unfix)
         .await
-        .stringify_err()
-}
-
-fn runtime_group_order(config: Option<&Mapping>) -> Vec<String> {
-    let mut seen = HashSet::new();
-
-    config
-        .and_then(|config| config.get("proxy-groups"))
-        .and_then(|groups| groups.as_sequence())
-        .into_iter()
-        .flatten()
-        .filter_map(|group| group.get("name"))
-        .filter_map(|name| name.as_str())
-        .filter(|name| !name.is_empty() && *name != "GLOBAL")
-        .filter(|name| seen.insert(*name))
-        .map(str::to_owned)
-        .collect()
-}
-
-/// Mirrors Mihomo: `include-all`/`include-all-providers` replace `use` with every provider, sorted.
-fn runtime_group_scopes(config: Option<&Mapping>) -> BTreeMap<String, GroupScope> {
-    let Some(config) = config else {
-        return BTreeMap::new();
-    };
-    let mut all_providers = config
-        .get("proxy-providers")
-        .and_then(|providers| providers.as_mapping())
-        .into_iter()
-        .flat_map(|providers| providers.keys())
-        .filter_map(|name| name.as_str())
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    all_providers.sort();
-    let flag = |group: &Mapping, key: &str| group.get(key).and_then(|value| value.as_bool()) == Some(true);
-
-    config
-        .get("proxy-groups")
-        .and_then(|groups| groups.as_sequence())
-        .into_iter()
-        .flatten()
-        .filter_map(|group| group.as_mapping())
-        .filter_map(|group| {
-            let name = group.get("name")?.as_str()?.to_owned();
-            let providers = if flag(group, "include-all") || flag(group, "include-all-providers") {
-                all_providers.clone()
-            } else {
-                group
-                    .get("use")
-                    .and_then(|providers| providers.as_sequence())
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|provider| provider.as_str())
-                    .map(str::to_owned)
-                    .collect()
-            };
-            let exclude_types = group
-                .get("exclude-type")
-                .and_then(|types| types.as_str())
-                .filter(|types| !types.is_empty())
-                .map_or_default(|types| types.split('|').map(str::to_owned).collect());
-            Some((
-                name,
-                GroupScope {
-                    providers,
-                    exclude_types,
-                },
-            ))
-        })
-        .collect()
+        .map_err(selection_error)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn get_proxy_view() -> CmdResult<ProxyViewV1> {
-    let runtime = Config::runtime().await;
-    let latest_runtime = runtime.latest_arc();
-    let runtime_group_order = runtime_group_order(latest_runtime.config.as_ref());
-    let group_scopes = runtime_group_scopes(latest_runtime.config.as_ref());
-
+    let runtime = Config::runtime().await.latest_arc();
     let mihomo = Handle::mihomo();
-    let (proxies, providers) = tokio::join!(mihomo.get_proxies(), mihomo.get_proxy_providers(),);
-    let proxies = proxies.stringify_err()?;
-
-    Ok(ProxyViewBuilder::build(ProxyViewInput {
-        runtime_group_order,
-        group_scopes,
-        proxies,
-        providers: providers.ok(),
-    }))
+    crate::feat::proxy_view::load_proxy_view(
+        runtime.config.as_ref(),
+        crate::feat::selectable_proxies(),
+        mihomo.get_proxy_providers(),
+    )
+    .await
+    .stringify_err()
 }

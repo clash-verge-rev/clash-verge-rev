@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type Message, type MihomoWebSocket } from 'tauri-plugin-mihomo-api'
+import type { MihomoWebSocket } from 'tauri-plugin-mihomo-api'
 
 import { setCacheData, useQuery } from '@/services/query-client'
 
 const RECONNECT_DELAY_MS = 1000
 
 interface SharedSubscriptionOwner {
-  handleMessage: (data: string) => void
+  handleMessage: (data: object) => void
   onConnected?: (ws: MihomoWebSocket) => Promise<void> | void
   cleanup?: () => void
   isMounted: () => boolean
@@ -90,24 +90,25 @@ const createSharedSubscriptionEntry = (
         return
       }
 
-      const owner = pickActiveOwner(entry)
-      await owner?.onConnected?.(ws)
-      if (entry.closed) {
-        await ws.close()
-        return
-      }
-
-      ws.addListener((msg: Message) => {
-        if (msg.type !== 'Text') return
-        const activeOwner = pickActiveOwner(entry)
-        if (!activeOwner) return
-
-        activeOwner.handleMessage(msg.data)
-      })
-
       entry.ws = ws
       clearReconnectTimer()
-    } catch (ignoreError) {
+      ws.addErrorListener((error) => {
+        if (entry.ws === ws && error.startsWith('Websocket error')) {
+          void entry.scheduleReconnect()
+        }
+      })
+
+      if (entry.ws !== ws) return
+      const startListening = () => {
+        if (entry.ws !== ws) return
+        ws.addListener((data) => {
+          if (entry.ws === ws) pickActiveOwner(entry)?.handleMessage(data)
+        })
+      }
+      const ready = pickActiveOwner(entry)?.onConnected?.(ws)
+      if (ready) void ready.then(startListening, startListening)
+      else startListening()
+    } catch {
       if (!entry.closed && !entry.ws) {
         clearReconnectTimer()
         entry.reconnectTimer = setTimeout(entry.connectWs, RECONNECT_DELAY_MS)
@@ -140,20 +141,20 @@ type NextFn<T> = (data: T | Updater<T>) => void
 
 interface HandlerContext<T> {
   next: NextFn<T>
-  scheduleReconnect: () => Promise<void>
   isMounted: () => boolean
+  isCurrentSocket: (ws: MihomoWebSocket) => boolean
 }
 
-interface HandlerResult {
-  handleMessage: (data: string) => void
+interface HandlerResult<Frame extends object> {
+  handleMessage: (data: Readonly<Frame>) => void
   onConnected?: (ws: MihomoWebSocket) => Promise<void> | void
   cleanup?: () => void
 }
 
-interface UseMihomoWsSubscriptionOptions<T> {
+interface UseMihomoWsSubscriptionOptions<T, Frame extends object> {
   subscriptionKey: string | null
   fallbackData: T
-  connect: () => Promise<MihomoWebSocket>
+  connect: () => Promise<MihomoWebSocket<Frame>>
   /**
    * When > 0, coalesce rapid WebSocket messages by wrapping the `next`
    * function passed to `setupHandlers`.  Only the most recent value is
@@ -163,11 +164,11 @@ interface UseMihomoWsSubscriptionOptions<T> {
    * when the window is backgrounded or minimized.
    */
   throttleMs?: number
-  setupHandlers: (ctx: HandlerContext<T>) => HandlerResult
+  setupHandlers: (ctx: HandlerContext<T>) => HandlerResult<Frame>
 }
 
-export const useMihomoWsSubscription = <T>(
-  options: UseMihomoWsSubscriptionOptions<T>,
+export const useMihomoWsSubscription = <T, Frame extends object>(
+  options: UseMihomoWsSubscriptionOptions<T, Frame>,
 ) => {
   const { subscriptionKey, fallbackData, connect, throttleMs, setupHandlers } =
     options
@@ -254,18 +255,14 @@ export const useMihomoWsSubscription = <T>(
       wrappedNext = baseNext
     }
 
-    const {
-      handleMessage: handleTextMessage,
-      onConnected,
-      cleanup,
-    } = setupHandlers({
+    const { handleMessage, onConnected, cleanup } = setupHandlers({
       next: wrappedNext,
-      scheduleReconnect: entry.scheduleReconnect,
       isMounted: () => isMounted,
+      isCurrentSocket: (ws) => isMounted && entry.ws === ws,
     })
 
     const owner: SharedSubscriptionOwner = {
-      handleMessage: handleTextMessage,
+      handleMessage: (data) => handleMessage(data as Frame),
       onConnected,
       cleanup: () => {
         throttleCleanup?.()

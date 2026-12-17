@@ -206,7 +206,7 @@ fn get_verge_config() -> serde_json::Value {
     serde_json::json!({"language": "en", "theme_mode": "light"})
 }
 
-pub fn run() -> std::process::ExitCode {
+pub(crate) fn run() -> std::process::ExitCode {
     #[cfg(feature = "clippy")]
     let context = tauri::test::mock_context(tauri::test::noop_assets());
     #[cfg(not(feature = "clippy"))]

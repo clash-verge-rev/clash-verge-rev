@@ -1,21 +1,16 @@
-import { useState, useCallback } from 'react'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import {
-  changeLanguage,
-  resolveLanguage,
-  supportedLanguages,
-} from '@/services/i18n'
+import { changeLanguage, resolveSupportedLanguage } from '@/services/i18n'
 
 export const useI18n = () => {
-  const { i18n, t } = useTranslation()
-  const [isLoading, setIsLoading] = useState(false)
+  const { i18n } = useTranslation()
 
   const switchLanguage = useCallback(
     async (language: string) => {
-      const targetLanguage = resolveLanguage(language)
+      const targetLanguage = resolveSupportedLanguage(language)
 
-      if (!supportedLanguages.includes(targetLanguage)) {
+      if (!targetLanguage) {
         console.warn(`Unsupported language: ${language}`)
         return
       }
@@ -24,23 +19,14 @@ export const useI18n = () => {
         return
       }
 
-      setIsLoading(true)
       try {
         await changeLanguage(targetLanguage)
       } catch (error) {
         console.error('Failed to change language:', error)
-      } finally {
-        setIsLoading(false)
       }
     },
     [i18n.language],
   )
 
-  return {
-    currentLanguage: i18n.language,
-    supportedLanguages,
-    switchLanguage,
-    isLoading,
-    t,
-  }
+  return { switchLanguage }
 }

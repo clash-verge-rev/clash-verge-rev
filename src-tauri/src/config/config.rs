@@ -1,13 +1,16 @@
-use super::{IClashTemp, IProfiles, IVerge, MixedPort};
+use super::{IClashTemp, IProfiles, IVerge, MixedPort, mihomo_yaml};
 use crate::core::notify::NoticeStatus;
 use crate::{
-    config::{PrfItem, profiles_append_item_to_safe, runtime::IRuntime},
+    config::{
+        prfitem::{build_merge_profile, build_script_profile},
+        profiles::{append_to_profile_index, load_profiles, save_profiles},
+        runtime::IRuntime,
+    },
     constants::{files, timing},
     core::{
         CoreManager,
         handle::{self, Handle},
         listener::MIXED_PORT_KEY,
-        runtime_bundle::resolve_provider_path_conflicts,
         tray,
         validate::CoreConfigValidator,
     },
@@ -19,6 +22,7 @@ use anyhow::{Result, anyhow};
 use backon::{ExponentialBuilder, Retryable as _};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging, logging_error};
+use clash_verge_runtime_bundle::resolve_provider_path_conflicts;
 use serde_yaml_ng::{Mapping, Value};
 use std::{collections::HashSet, path::PathBuf};
 use tokio::sync::{Mutex, MutexGuard, OnceCell};
@@ -45,7 +49,7 @@ impl Config {
                 Self {
                     clash_config: Draft::new(IClashTemp::new().await),
                     verge_config: Draft::new(IVerge::new().await),
-                    profiles_config: Draft::new(IProfiles::new().await),
+                    profiles_config: Draft::new(load_profiles().await),
                     runtime_config: Draft::new(IRuntime::default()),
                 }
             })
@@ -137,12 +141,12 @@ impl Config {
         }
 
         if profiles.latest_arc().get_item("Merge").is_err() {
-            let merge_item = &mut PrfItem::from_merge(Some("Merge".into()));
-            profiles_append_item_to_safe(&profiles, merge_item).await?;
+            let merge_item = &mut build_merge_profile(Some("Merge".into()));
+            append_to_profile_index(&profiles, merge_item).await?;
         }
         if profiles.latest_arc().get_item("Script").is_err() {
-            let script_item = &mut PrfItem::from_script(Some("Script".into()));
-            profiles_append_item_to_safe(&profiles, script_item).await?;
+            let script_item = &mut build_script_profile(Some("Script".into()));
+            append_to_profile_index(&profiles, script_item).await?;
         }
         Ok(())
     }
@@ -226,7 +230,7 @@ impl Config {
             {
                 return Ok(std::sync::Arc::clone(cached));
             }
-            let yaml_str = std::sync::Arc::new(serde_yaml_ng::to_string(config)?);
+            let yaml_str = std::sync::Arc::new(mihomo_yaml::serialize(config)?);
             *RUNTIME_YAML_CACHE.lock() = Some((key, std::sync::Arc::clone(&yaml_str)));
             Ok(yaml_str)
         })
@@ -246,7 +250,7 @@ impl Config {
     }
 
     pub(crate) async fn generate_with_profiles(profiles: &IProfiles) -> Result<()> {
-        let (mut config, exists_keys, logs, dns_override) = enhance::enhance(profiles).await?;
+        let (mut config, exists_keys, logs, dns_override) = enhance::render_runtime_config(profiles).await?;
 
         resolve_provider_path_conflicts(&mut config, &dirs::app_home_dir()?)?;
         sanitize_tunnels_proxy(&mut config);
@@ -310,7 +314,7 @@ impl Config {
             let _profile_write = super::profiles::PROFILE_WRITE_LOCK.lock().await;
             let profiles = Self::profiles().await;
             profiles.apply();
-            logging_error!(Type::Config, profiles.data_arc().save_file().await);
+            logging_error!(Type::Config, save_profiles(&profiles.data_arc()).await);
         });
 
         let _ = tokio::join!(save_clash_task, save_verge_task, save_profiles_task);

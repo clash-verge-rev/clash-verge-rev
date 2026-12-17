@@ -1,0 +1,61 @@
+use clash_verge_proxy_view::GroupScope;
+use serde_yaml_ng::Mapping;
+use std::collections::BTreeMap;
+use tristr::alias::String as ViewString;
+
+pub(super) fn runtime_groups(config: Option<&Mapping>) -> (Vec<ViewString>, BTreeMap<ViewString, GroupScope>) {
+    let mut order = Vec::new();
+    let mut scopes = BTreeMap::new();
+    let Some(config) = config else { return (order, scopes) };
+    let Some(groups) = config.get("proxy-groups").and_then(|groups| groups.as_sequence()) else {
+        return (order, scopes);
+    };
+    let mut all_providers = None;
+    let flag = |group: &Mapping, key: &str| group.get(key).and_then(|value| value.as_bool()) == Some(true);
+
+    for group in groups.iter().filter_map(|group| group.as_mapping()) {
+        let Some(name) = group.get("name").and_then(|name| name.as_str()) else {
+            continue;
+        };
+        let name = ViewString::from(name);
+        // Mihomo sorts all providers when either flag replaces the explicit use list.
+        let providers = if flag(group, "include-all") || flag(group, "include-all-providers") {
+            all_providers
+                .get_or_insert_with(|| {
+                    let mut names = config
+                        .get("proxy-providers")
+                        .and_then(|providers| providers.as_mapping())
+                        .into_iter()
+                        .flat_map(|providers| providers.keys())
+                        .filter_map(|name| name.as_str())
+                        .map(ViewString::from)
+                        .collect::<Vec<_>>();
+                    names.sort();
+                    names
+                })
+                .clone()
+        } else {
+            group
+                .get("use")
+                .and_then(|providers| providers.as_sequence())
+                .into_iter()
+                .flatten()
+                .filter_map(|provider| provider.as_str())
+                .map(ViewString::from)
+                .collect()
+        };
+        let exclude_types = group
+            .get("exclude-type")
+            .and_then(|types| types.as_str())
+            .filter(|types| !types.is_empty())
+            .map_or_default(|types| types.split('|').map(ViewString::from).collect());
+        let scope = GroupScope {
+            providers,
+            exclude_types,
+        };
+        if scopes.insert(name.clone(), scope).is_none() && !name.is_empty() && name != "GLOBAL" {
+            order.push(name);
+        }
+    }
+    (order, scopes)
+}

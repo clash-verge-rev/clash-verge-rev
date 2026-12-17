@@ -79,19 +79,18 @@ export const commands = {
   getProxyView: () => __TAURI_INVOKE<ProxyViewV1_Serialize>('get_proxy_view'),
   getRuntimeYaml: () => __TAURI_INVOKE<string>('get_runtime_yaml'),
   getRuntimeLogs: () => __TAURI_INVOKE<RuntimeLogs>('get_runtime_logs'),
-  getRuntimeProxyChainConfig: (proxyChainExitNode: string) =>
-    __TAURI_INVOKE<string>('get_runtime_proxy_chain_config', {
-      proxyChainExitNode,
-    }),
-  updateProxyChainConfigInRuntime: (proxyChainConfig: YamlValue | null) =>
-    __TAURI_INVOKE<ValidationOutcome>('update_proxy_chain_config_in_runtime', {
-      proxyChainConfig,
-    }),
   invokeUwpTool: () => __TAURI_INVOKE<null>('invoke_uwp_tool'),
   copyClashEnv: () => __TAURI_INVOKE<null>('copy_clash_env'),
-  /**  Merges one selection pair into fresh backend state to avoid stale-list overwrites. */
-  recordSelectedNode: (groupName: string, node: string) =>
-    __TAURI_INVOKE<null>('record_selected_node', { groupName, node }),
+  setProxyChain: (
+    profileUid: string,
+    groupNames: string[],
+    action: ChainAction,
+  ) =>
+    __TAURI_INVOKE<string[]>('set_proxy_chain', {
+      profileUid,
+      groupNames,
+      action,
+    }),
   switchProxyNode: (groupName: string, proxyName: string, unfix: boolean) =>
     __TAURI_INVOKE<null>('switch_proxy_node', { groupName, proxyName, unfix }),
   saveDnsConfig: (dnsConfig: YamlMapping) =>
@@ -202,6 +201,12 @@ export type AutoProxy = {
   enable: boolean
   url: string
 }
+
+export type ChainAction =
+  | { connect: string[] }
+  | 'disconnect'
+  | 'delete'
+  | 'clearUnused'
 
 export type ClashInfo = ClashInfo_Serialize | ClashInfo_Deserialize
 
@@ -723,6 +728,7 @@ export type PrfItem_Deserialize = {
   desc?: string | null
   url?: string | null
   selected?: PrfSelected_Deserialize[] | null
+  proxy_chains?: { [key in string]: ProxyChain_Deserialize }
   extra?: PrfExtra | null
   updated?: number | null
   option?: PrfOption_Deserialize | null
@@ -738,6 +744,7 @@ export type PrfItem_Serialize = {
   desc?: string
   url?: string
   selected?: PrfSelected_Serialize[]
+  proxy_chains?: { [key in string]: ProxyChain_Serialize }
   extra?: PrfExtra
   updated: number | null
   option?: PrfOption_Serialize
@@ -880,6 +887,20 @@ export type ProxyCapabilities = {
   smux: boolean
 }
 
+export type ProxyChain = ProxyChain_Serialize | ProxyChain_Deserialize
+
+export type ProxyChain_Deserialize = {
+  name: string
+  nodes: string[]
+  previous?: string | null
+}
+
+export type ProxyChain_Serialize = {
+  name: string
+  nodes: string[]
+  previous: string | null
+}
+
 export type ProxyGroupView =
   | ProxyGroupView_Serialize
   | ProxyGroupView_Deserialize
@@ -925,6 +946,7 @@ export type ProxyNodeSource =
 export type ProxyNodeView = ProxyNodeView_Serialize | ProxyNodeView_Deserialize
 
 export type ProxyNodeView_Deserialize = {
+  dialerProxy?: string | null
   recordId: string
   name: string
   type: string
@@ -937,6 +959,7 @@ export type ProxyNodeView_Deserialize = {
 } & ProxyCapabilities
 
 export type ProxyNodeView_Serialize = {
+  dialerProxy?: string
   recordId: string
   name: string
   type: string
@@ -1174,5 +1197,3 @@ export type WebDavFile = {
 }
 
 export type YamlMapping = { [key in string]: JsonValue }
-
-export type YamlValue = JsonValue

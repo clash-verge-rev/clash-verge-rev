@@ -23,17 +23,20 @@ fn resolve_supported_language(language: &str) -> Option<Cow<'static, str>> {
         return None;
     }
     let normalized = language.to_lowercase().replace('_', "-");
-    let segments: Vec<&str> = normalized.split('-').collect();
-    for i in (1..=segments.len()).rev() {
-        let prefix = segments[..i].join("-");
-        if let Some(alias) = locale_alias(&prefix)
+    let mut prefix = normalized.as_str();
+    loop {
+        if let Some(alias) = locale_alias(prefix)
             && let Some(found) = SUPPORTED_LOCALES.iter().find(|l| l.eq_ignore_ascii_case(alias))
         {
             return Some(found.clone());
         }
-        if let Some(found) = SUPPORTED_LOCALES.iter().find(|l| l.eq_ignore_ascii_case(&prefix)) {
+        if let Some(found) = SUPPORTED_LOCALES.iter().find(|l| l.eq_ignore_ascii_case(prefix)) {
             return Some(found.clone());
         }
+        let Some((shorter, _)) = prefix.rsplit_once('-') else {
+            break;
+        };
+        prefix = shorter;
     }
     None
 }

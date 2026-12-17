@@ -49,9 +49,10 @@ enum TlsRootMode {
 }
 
 /// ALPN stays unset: raw TLS connectors offer none, while reqwest needs the h2 offer.
+/// The provider is passed explicitly: both rustls providers are compiled in, so the process default may vary.
 pub(crate) fn build_webpki_rooted_tls_config() -> Result<rustls::ClientConfig> {
     let root_store = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()?
         .with_root_certificates(root_store)
         .with_no_client_auth();

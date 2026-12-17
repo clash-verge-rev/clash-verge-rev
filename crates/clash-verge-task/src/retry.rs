@@ -21,25 +21,29 @@ pub enum RetryError<E> {
     Stop(E),
 }
 
+impl<E> RetryError<E> {
+    fn into_inner(self) -> E {
+        match self {
+            Self::Retry(error) | Self::Stop(error) => error,
+        }
+    }
+}
+
 pub async fn retry<T: Send, E: Send, Fut: Future<Output = Result<T, RetryError<E>>> + Send>(
     policy: RetryPolicy,
     mut operation: impl FnMut(usize) -> Fut + Send,
 ) -> Result<T, E> {
     let mut result = operation(0).await;
     for (index, delay) in policy.delays().enumerate() {
-        match result {
-            Ok(_) | Err(RetryError::Stop(_)) => break,
-            Err(RetryError::Retry(_)) => {
-                if !delay.is_zero() {
-                    tokio::time::sleep(delay).await;
-                }
-            }
+        if !matches!(result, Err(RetryError::Retry(_))) {
+            break;
+        }
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
         }
         result = operation(index + 1).await;
     }
-    result.map_err(|error| match error {
-        RetryError::Retry(error) | RetryError::Stop(error) => error,
-    })
+    result.map_err(RetryError::into_inner)
 }
 
 pub async fn try_strategies<
@@ -53,15 +57,14 @@ pub async fn try_strategies<
     rest: [S; N],
     mut operation: impl FnMut(S) -> Fut + Send,
 ) -> Result<(S, T), E> {
-    retry(
-        RetryPolicy::fixed(NonZeroUsize::MIN.saturating_add(N), Duration::ZERO),
-        move |attempt| {
-            let strategy = if attempt == 0 { first } else { rest[attempt - 1] };
-            let future = operation(strategy);
-            async move { future.await.map(|value| (strategy, value)).map_err(RetryError::Retry) }
-        },
-    )
-    .await
+    let mut result = operation(first).await.map(|value| (first, value));
+    for strategy in rest {
+        if result.is_ok() {
+            break;
+        }
+        result = operation(strategy).await.map(|value| (strategy, value));
+    }
+    result
 }
 
 pub async fn retry_with_state<S: Send, T: Send, E: Send>(
@@ -71,19 +74,15 @@ pub async fn retry_with_state<S: Send, T: Send, E: Send>(
 ) -> Result<T, E> {
     let mut result = operation(&mut state, 0).await;
     for (index, delay) in policy.delays().enumerate() {
-        match result {
-            Ok(_) | Err(RetryError::Stop(_)) => break,
-            Err(RetryError::Retry(_)) => {
-                if !delay.is_zero() {
-                    tokio::time::sleep(delay).await;
-                }
-            }
+        if !matches!(result, Err(RetryError::Retry(_))) {
+            break;
+        }
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
         }
         result = operation(&mut state, index + 1).await;
     }
-    result.map_err(|error| match error {
-        RetryError::Retry(error) | RetryError::Stop(error) => error,
-    })
+    result.map_err(RetryError::into_inner)
 }
 
 pub fn retry_sync<T, E>(
@@ -92,41 +91,39 @@ pub fn retry_sync<T, E>(
 ) -> Result<T, E> {
     let mut result = operation(0);
     for (index, delay) in policy.delays().enumerate() {
-        match result {
-            Ok(_) | Err(RetryError::Stop(_)) => break,
-            Err(RetryError::Retry(_)) => {
-                if !delay.is_zero() {
-                    std::thread::sleep(delay);
-                }
-            }
+        if !matches!(result, Err(RetryError::Retry(_))) {
+            break;
+        }
+        if !delay.is_zero() {
+            std::thread::sleep(delay);
         }
         result = operation(index + 1);
     }
-    result.map_err(|error| match error {
-        RetryError::Retry(error) | RetryError::Stop(error) => error,
-    })
+    result.map_err(RetryError::into_inner)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::future::ready;
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn retries_stop_at_success_terminal_error_or_attempt_limit() {
-        let policy = RetryPolicy::fixed(NonZeroUsize::MIN.saturating_add(2), Duration::ZERO);
+        let delay = Duration::from_millis(50);
+        let policy = RetryPolicy::fixed(NonZeroUsize::MIN.saturating_add(2), delay);
+        let started = tokio::time::Instant::now();
         let mut calls = 0;
         let success = retry(policy, |attempt| {
             calls += 1;
-            async move {
-                if attempt == 1 {
-                    Ok(7)
-                } else {
-                    Err(RetryError::Retry(attempt))
-                }
-            }
+            ready(if attempt == 1 {
+                Ok(7)
+            } else {
+                Err(RetryError::Retry(attempt))
+            })
         })
         .await;
         assert_eq!((success, calls), (Ok(7), 2));
+        assert_eq!(started.elapsed(), delay);
         calls = 0;
         let stopped = retry(policy, |_| {
             calls += 1;
@@ -134,6 +131,7 @@ mod tests {
         })
         .await;
         assert_eq!((stopped, calls), (Err("terminal"), 1));
+        assert_eq!(started.elapsed(), delay);
         calls = 0;
         let exhausted = retry(policy, |attempt| {
             calls += 1;
@@ -141,6 +139,7 @@ mod tests {
         })
         .await;
         assert_eq!((exhausted, calls), (Err(2), 3));
+        assert_eq!(started.elapsed(), delay * 3);
     }
 
     #[tokio::test]
@@ -161,11 +160,9 @@ mod tests {
         let result = retry_with_state(policy, Vec::new(), |visited, attempt| {
             Box::pin(async move {
                 visited.push(attempt);
-                if visited.len() == 3 {
-                    Ok(visited.clone())
-                } else {
-                    Err(RetryError::Retry(()))
-                }
+                (visited.len() == 3)
+                    .then(|| visited.clone())
+                    .ok_or(RetryError::Retry(()))
             })
         })
         .await;

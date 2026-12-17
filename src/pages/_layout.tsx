@@ -27,10 +27,55 @@ import {
   usePendingFailures,
 } from './_layout/hooks'
 
+import 'dayjs/locale/ar'
+import 'dayjs/locale/de'
+import 'dayjs/locale/es'
+import 'dayjs/locale/fa'
+import 'dayjs/locale/id'
+import 'dayjs/locale/ja'
+import 'dayjs/locale/ko'
+import 'dayjs/locale/pt'
 import 'dayjs/locale/ru'
+import 'dayjs/locale/tr'
+import 'dayjs/locale/vi'
 import 'dayjs/locale/zh-cn'
+import 'dayjs/locale/zh-tw'
 
 dayjs.extend(relativeTime)
+
+/**
+ * App locale codes that differ from the Day.js bundle names. `dayjs.locale()`
+ * keeps the previous locale when the name is unknown, so passing `jp` or
+ * `zhtw` silently left relative timestamps in English.
+ */
+const DAYJS_LOCALE_ALIASES: Record<string, string> = {
+  jp: 'ja',
+  zh: 'zh-cn',
+  zhtw: 'zh-tw',
+}
+
+/** Bundles imported above; languages without one (Tatar) fall back to English. */
+const DAYJS_LOCALES = new Set([
+  'ar',
+  'de',
+  'en',
+  'es',
+  'fa',
+  'id',
+  'ja',
+  'ko',
+  'pt',
+  'ru',
+  'tr',
+  'vi',
+  'zh-cn',
+  'zh-tw',
+])
+
+const resolveDayjsLocale = (language: string) => {
+  const locale = DAYJS_LOCALE_ALIASES[language] ?? language
+  return DAYJS_LOCALES.has(locale) ? locale : 'en'
+}
 
 const OS = getSystem()
 
@@ -66,7 +111,9 @@ const Layout = () => {
     (payload: [string, string]) => {
       const [status, msg] = payload
       try {
-        handleNoticeMessage(status, msg, navigate)
+        handleNoticeMessage(status, msg, (path, options) => {
+          Promise.resolve(navigate(path, options)).catch(console.error)
+        })
       } catch (error) {
         console.error('[通知处理] 失败:', error)
       }
@@ -79,8 +126,8 @@ const Layout = () => {
 
   useEffect(() => {
     if (language) {
-      dayjs.locale(language === 'zh' ? 'zh-cn' : language)
-      switchLanguage(language)
+      dayjs.locale(resolveDayjsLocale(language))
+      void switchLanguage(language)
     }
   }, [language, switchLanguage])
 

@@ -8,9 +8,8 @@
 let cachedDebugEnabled: boolean | undefined
 
 const parseStringFlag = (value: unknown) => {
-  const normalized = String(value ?? '')
-    .trim()
-    .toLowerCase()
+  if (typeof value !== 'string') return value === true || value === 1
+  const normalized = value.trim().toLowerCase()
   if (!normalized) return false
   return normalized === '1' || normalized === 'true' || normalized === 'yes'
 }

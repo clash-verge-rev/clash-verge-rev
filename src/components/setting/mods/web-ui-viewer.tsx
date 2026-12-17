@@ -165,7 +165,7 @@ export function WebUIViewer({ ref }: { ref?: Ref<DialogRef> }) {
             onlyEdit
             onChange={(v) => {
               setEditing(false)
-              handleAdd(v || '')
+              handleAdd(v || '').catch(showNotice.error)
             }}
             onCancel={() => setEditing(false)}
           />

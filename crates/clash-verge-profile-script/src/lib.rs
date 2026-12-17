@@ -1,79 +1,64 @@
-use crate::{process::AsyncHandler, utils::tmpl};
-
-use super::field::use_lowercase;
-use anyhow::Result;
 use boa_engine::{Context, JsString, JsValue, Source, js_string, native_function::NativeFunction, property::Attribute};
 use clash_verge_logging::{Type, logging};
-use parking_lot::Mutex;
 use serde_yaml_ng::Mapping;
-use std::sync::Arc;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use tristr::alias::String;
 
 const MAX_OUTPUTS: usize = 1000;
 const MAX_OUTPUT_SIZE: usize = 1024 * 1024; // 1MB
+const MAX_PROFILE_NAME_BYTES: usize = 1024;
 const MAX_JSON_SIZE: usize = 10 * 1024 * 1024; // 10MB
 const MAX_LOOP_ITERATIONS: u64 = 10_000_000;
 const SCRIPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
-type ScriptResult = (Mapping, Vec<String>, Vec<(String, String)>);
-type EvalOutcome = (Result<Mapping, std::string::String>, Vec<(String, String)>);
+/// Script logs are retained when evaluation or result conversion fails.
+pub type ScriptLogs = Vec<(String, String)>;
 
-/// Never fails: exceptions are logged and the input config is returned unchanged.
-pub(super) async fn use_script(script: String, config: Mapping, name: String) -> ScriptResult {
-    // The template is identity-plus-lowercasing; skip the Boa round-trip.
-    if script == tmpl::ITEM_SCRIPT {
-        return (use_lowercase(config), vec![], vec![]);
+type EvalOutcome = (Result<Mapping, std::string::String>, ScriptLogs);
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum MainDeclaration {
+    Present,
+    Missing,
+}
+
+/// Evaluates the source and checks that the entry point is callable.
+pub fn validate(source: &str) -> Result<MainDeclaration, std::string::String> {
+    let mut context = Context::default();
+    let _ = context.eval(Source::from_bytes(
+        "var console = Object.freeze({log(...data){},info(...data){},error(...data){},debug(...data){},warn(...data){},table(...data){}});",
+    ));
+    context
+        .eval(Source::from_bytes(source))
+        .map_err(|err| err.to_string())?;
+    let has_main = context
+        .eval(Source::from_bytes("typeof main === 'function'"))
+        .map_err(|err| err.to_string())?
+        .to_boolean();
+    Ok(if has_main {
+        MainDeclaration::Present
+    } else {
+        MainDeclaration::Missing
+    })
+}
+
+/// Runs one script on the blocking pool. The timeout bounds waiting for its result.
+pub async fn execute(script: String, config: serde_json::Value, name: String) -> EvalOutcome {
+    if json_approx_size(&config) > MAX_JSON_SIZE {
+        return (
+            Err("Configuration size exceeds maximum allowed size".to_owned()),
+            vec![],
+        );
     }
-
-    let json = match serde_json::to_value(&config) {
-        Ok(mut json) => {
-            if let Some(map) = json.as_object_mut() {
-                let mut lowered = serde_json::Map::with_capacity(map.len());
-                for (key, value) in std::mem::take(map) {
-                    let mut key = key;
-                    key.make_ascii_lowercase();
-                    lowered.insert(key, value);
-                }
-                *map = lowered;
-            }
-            if json_approx_size(&json) <= MAX_JSON_SIZE {
-                json
-            } else {
-                let message = "Configuration size exceeds maximum allowed size";
-                return (config, vec![], vec![("exception".into(), message.into())]);
-            }
-        }
-        Err(err) => return (config, vec![], vec![("exception".into(), err.to_string().into())]),
-    };
-
-    let evaluated = AsyncHandler::spawn_blocking(move || eval_script(&script, &json, &name));
-    let (outcome, mut logs) = match tokio::time::timeout(SCRIPT_TIMEOUT, evaluated).await {
+    let evaluated = tokio::task::spawn_blocking(move || eval_script(&script, &config, &name));
+    match tokio::time::timeout(SCRIPT_TIMEOUT, evaluated).await {
         Ok(Ok(evaluated)) => evaluated,
         Ok(Err(join_err)) => (Err(format!("script task panicked: {join_err}")), vec![]),
-        Err(_elapsed) => (
+        Err(_) => (
             Err(format!("script execution timed out after {SCRIPT_TIMEOUT:?}")),
             vec![],
         ),
-    };
-
-    match outcome {
-        Ok(result) => {
-            // Compared against the config as handed in, not the lowercased copy the script saw.
-            let changed_keys = result
-                .iter()
-                .filter(|(key, value)| config.get(key) != Some(value))
-                .filter_map(|(key, _)| {
-                    let mut key: String = key.as_str()?.into();
-                    key.make_ascii_lowercase();
-                    Some(key)
-                })
-                .collect();
-            (result, changed_keys, logs)
-        }
-        Err(reason) => {
-            logs.push(("exception".into(), reason.into()));
-            (config, vec![], logs)
-        }
     }
 }
 
@@ -85,13 +70,11 @@ fn eval_script(script: &str, config_json: &serde_json::Value, name: &String) -> 
         .runtime_limits_mut()
         .set_loop_iteration_limit(MAX_LOOP_ITERATIONS);
 
-    let outputs = Arc::new(Mutex::new(vec![]));
-    let total_size = Arc::new(Mutex::new(0usize));
-
-    let outputs_clone = Arc::clone(&outputs);
-    let total_size_clone = Arc::clone(&total_size);
-
-    let bail = |reason: std::string::String| (Err(reason), outputs.lock().to_vec());
+    let logs = Rc::new(RefCell::new(Vec::new()));
+    let console_logs = Rc::clone(&logs);
+    let logged_bytes = Cell::new(0);
+    let take_logs = || logs.take();
+    let bail = |reason: std::string::String| (Err(reason), take_logs());
 
     let _ = context.register_global_builtin_callable("__verge_log__".into(), 2, unsafe {
         NativeFunction::from_closure(move |_: &JsValue, args: &[JsValue], context: &mut Context| {
@@ -111,23 +94,21 @@ fn eval_script(script: &str, config_json: &serde_json::Value, name: &String) -> 
                 boa_engine::JsError::from_opaque(JsString::from("Failed to convert data to string").into())
             })?;
 
-            // 检查输出限制
-            if outputs_clone.lock().len() >= MAX_OUTPUTS {
+            let mut entries = console_logs.borrow_mut();
+            if entries.len() >= MAX_OUTPUTS {
                 return Err(boa_engine::JsError::from_opaque(
                     JsString::from("Maximum number of log outputs exceeded").into(),
                 ));
             }
 
-            let mut size = total_size_clone.lock();
-            let new_size = *size + level.len() + data.len();
+            let new_size = logged_bytes.get() + level.len() + data.len();
             if new_size > MAX_OUTPUT_SIZE {
                 return Err(boa_engine::JsError::from_opaque(
                     JsString::from("Maximum output size exceeded").into(),
                 ));
             }
-            *size = new_size;
-            drop(size);
-            outputs_clone.lock().push((level.into(), data.into()));
+            logged_bytes.set(new_size);
+            entries.push((level.into(), data.into()));
             Ok(JsValue::undefined())
         })
     });
@@ -151,16 +132,14 @@ fn eval_script(script: &str, config_json: &serde_json::Value, name: &String) -> 
         return bail(format!("failed to bind config for script: {err}"));
     }
 
-    // 仅处理 name 参数中的特殊字符
-    let safe_name = escape_js_string_for_single_quote(name);
-    if safe_name.len() > 1024 {
+    let Some(escaped_profile_name) = escape_profile_name(name) else {
         return bail("Name parameter too long".to_owned());
-    }
+    };
 
     let code = format!(
         r"try{{
         {script};
-        main(globalThis.__verge_config__,'{safe_name}')
+        main(globalThis.__verge_config__,'{escaped_profile_name}')
       }} catch(err) {{
         `__error_flag__ ${{err.toString()}}`
       }}"
@@ -214,7 +193,7 @@ fn eval_script(script: &str, config_json: &serde_json::Value, name: &String) -> 
     }
 
     match serde_json::from_value::<Mapping>(result) {
-        Ok(config) => (Ok(use_lowercase(config)), outputs.lock().to_vec()),
+        Ok(config) => (Ok(config), take_logs()),
         Err(err) => {
             logging!(
                 error,
@@ -235,21 +214,92 @@ fn json_approx_size(value: &serde_json::Value) -> usize {
             .map(|(key, value)| key.len() + 4 + json_approx_size(value))
             .sum(),
         serde_json::Value::Array(items) => items.iter().map(json_approx_size).sum(),
-        serde_json::Value::Number(n) => n.to_string().len(),
+        serde_json::Value::Number(n) => {
+            if let Some(n) = n.as_u64() {
+                n.checked_ilog10().unwrap_or(0) as usize + 1
+            } else if let Some(n) = n.as_i64() {
+                n.unsigned_abs().checked_ilog10().unwrap_or(0) as usize + 2
+            } else {
+                n.to_string().len()
+            }
+        }
         serde_json::Value::Bool(_) | serde_json::Value::Null => 4,
     }
 }
 
-// 安全地转义字符串
-fn escape_js_string_for_single_quote(s: &str) -> String {
-    // 限制处理的字符串长度
-    if s.len() > 10240 {
-        return s[..10240].replace('\\', "\\\\").replace('\'', "\\'").into();
+fn escape_profile_name(name: &str) -> Option<String> {
+    if name.len() > MAX_PROFILE_NAME_BYTES {
+        return None;
+    }
+    let escaped = name
+        .replace('\\', "\\\\")
+        .replace('\'', "\\'")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r");
+    (escaped.len() <= MAX_PROFILE_NAME_BYTES).then(|| escaped.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MainDeclaration, eval_script, validate};
+
+    #[test]
+    fn profile_name_limit_counts_escaped_bytes() {
+        assert!(super::escape_profile_name(&"订阅".repeat(171)).is_none());
+        assert!(super::escape_profile_name(&"'".repeat(512)).is_some());
+        assert!(super::escape_profile_name(&"'".repeat(513)).is_none());
     }
 
-    s.replace('\\', "\\\\")
-        .replace('\'', "\\'")
-        .replace('\n', "\\n") // 添加换行符转义
-        .replace('\r', "\\r") // 添加回车转义
-        .into()
+    #[test]
+    fn numeric_size_matches_the_rendered_number() {
+        for number in [
+            0.into(),
+            10.into(),
+            (-10).into(),
+            i64::MIN.into(),
+            u64::MAX.into(),
+            serde_json::json!(1.25),
+        ] {
+            assert_eq!(super::json_approx_size(&number), number.to_string().len());
+        }
+    }
+
+    #[test]
+    fn console_entries_survive_a_script_error() {
+        let (result, logs) = eval_script(
+            "function main() { console.log(1); console.warn(2); throw Error(); }",
+            &serde_json::json!({}),
+            &"profile".into(),
+        );
+        assert!(result.is_err());
+        assert_eq!(logs, [("log".into(), "1".into()), ("warn".into(), "2".into())]);
+    }
+
+    #[test]
+    fn validation_checks_the_evaluated_main_binding() {
+        assert_eq!(
+            validate("const  main = config => config;"),
+            Ok(MainDeclaration::Present)
+        );
+        assert_eq!(validate("// function main goes here"), Ok(MainDeclaration::Missing));
+        assert_eq!(validate("const main = 42;"), Ok(MainDeclaration::Missing));
+    }
+
+    #[test]
+    fn validation_supports_console_methods_at_top_level() {
+        assert_eq!(
+            validate("console.warn('setup'); console.table([1]); function main(config) { return config; }"),
+            Ok(MainDeclaration::Present)
+        );
+    }
+
+    #[test]
+    fn validation_distinguishes_missing_main_from_evaluation_failure() {
+        assert_eq!(
+            validate("console.log('setup'); const main = config => config;"),
+            Ok(MainDeclaration::Present)
+        );
+        assert_eq!(validate("console.log('setup');"), Ok(MainDeclaration::Missing));
+        assert!(validate("throw new Error('setup failed'); function main(config) { return config; }").is_err());
+    }
 }

@@ -98,8 +98,9 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
 
       mutateVerge()
       await new Promise((resolve) => setTimeout(resolve, 500))
-      invalidateClashConfig()
-      mutateVersion()
+      Promise.all([invalidateClashConfig(), mutateVersion()]).catch(
+        console.error,
+      )
     } catch (err) {
       showNotice.error(err)
     } finally {

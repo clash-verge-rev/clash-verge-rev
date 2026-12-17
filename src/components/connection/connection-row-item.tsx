@@ -1,12 +1,15 @@
 import { CloseRounded } from '@mui/icons-material'
 import { IconButton } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import { memo, useCallback } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { closeConnection } from 'tauri-plugin-mihomo-api'
 
 import { RelativeTime } from './connection-relative-time'
-import type { ConnectionRowView } from './connection-row-view'
+import {
+  createConnectionRowView,
+  type ConnectionRowView,
+} from './connection-row-view'
 import type { ConnectionRuleKind } from './connection-rule'
 
 interface Props {
@@ -70,7 +73,7 @@ const actionStyle = {
   transform: 'translateY(-50%)',
 } as const
 
-export const ConnectionRowItem = memo(
+const ConnectionRowItem = memo(
   function ConnectionRowItem({ row, closed, onShowDetail }: Props) {
     const { t } = useTranslation()
     const onDelete = useLockFn(async () => closeConnection(row.id))
@@ -129,3 +132,11 @@ export const ConnectionRowItem = memo(
     prev.closed === next.closed &&
     prev.onShowDetail === next.onShowDetail,
 )
+
+export const VisibleConnectionRowItem = memo(function VisibleConnectionRowItem({
+  connection,
+  ...props
+}: Omit<Props, 'row'> & { connection: IConnectionsItem }) {
+  const row = useMemo(() => createConnectionRowView(connection), [connection])
+  return <ConnectionRowItem row={row} {...props} />
+})

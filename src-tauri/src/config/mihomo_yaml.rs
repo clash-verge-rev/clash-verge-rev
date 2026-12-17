@@ -1,9 +1,10 @@
 use serde::Serialize;
 use serde_yaml_ng::Result;
 
-pub fn to_mihomo_config_string<T: Serialize>(data: &T) -> Result<String> {
-    let yaml = serde_yaml_ng::to_string(data)?;
-    Ok(quote_fake_ip_filter_wildcards(&yaml))
+pub(crate) use serde_yaml_ng::to_string as serialize;
+
+pub(crate) fn serialize_for_export<T: Serialize>(data: &T) -> Result<String> {
+    Ok(quote_fake_ip_filter_wildcards(&serialize(data)?))
 }
 
 fn quote_fake_ip_filter_wildcards(yaml: &str) -> String {
@@ -12,7 +13,7 @@ fn quote_fake_ip_filter_wildcards(yaml: &str) -> String {
     let mut fake_ip_filter_indent = 0;
 
     for line in yaml.lines() {
-        let indent = leading_spaces(line);
+        let indent = line.len() - line.trim_start_matches(' ').len();
         let trimmed = &line[indent..];
 
         if in_fake_ip_filter && indent <= fake_ip_filter_indent && !trimmed.starts_with("- ") {
@@ -22,54 +23,47 @@ fn quote_fake_ip_filter_wildcards(yaml: &str) -> String {
         if !in_fake_ip_filter && trimmed == "fake-ip-filter:" {
             in_fake_ip_filter = true;
             fake_ip_filter_indent = indent;
+        }
+
+        if in_fake_ip_filter
+            && indent >= fake_ip_filter_indent
+            && let Some(item) = trimmed.strip_prefix("- ")
+            && needs_quotes(item)
+        {
+            result.push_str(&line[..indent + 2]);
+            push_quoted(&mut result, item);
+        } else {
             result.push_str(line);
-            result.push('\n');
-            continue;
         }
-
-        if in_fake_ip_filter && indent >= fake_ip_filter_indent && trimmed.starts_with("- ") {
-            result.push_str(&line[..indent]);
-            result.push_str("- ");
-            result.push_str(&quote_wildcard_item(&trimmed[2..]));
-            result.push('\n');
-            continue;
-        }
-
-        result.push_str(line);
         result.push('\n');
     }
 
     result
 }
 
-fn leading_spaces(line: &str) -> usize {
-    line.len() - line.trim_start_matches(' ').len()
+fn needs_quotes(item: &str) -> bool {
+    !item.starts_with(['"', '\'']) && (item.contains('*') || item.starts_with(['+', '.']))
 }
 
-fn quote_wildcard_item(item: &str) -> String {
-    if !item.starts_with('\"') && !item.starts_with('\'') && contains_wildcard(item) {
-        quote_string(item)
-    } else {
-        item.to_string()
+fn push_quoted(output: &mut String, item: &str) {
+    output.push('\'');
+    for (index, part) in item.split('\'').enumerate() {
+        if index != 0 {
+            output.push_str("''");
+        }
+        output.push_str(part);
     }
-}
-
-fn quote_string(s: &str) -> String {
-    "\'".to_string() + s.replace('\'', "''").as_str() + "\'"
-}
-
-fn contains_wildcard(value: &str) -> bool {
-    value.contains('*') || value.starts_with('+') || value.starts_with('.')
+    output.push('\'');
 }
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
-    use super::to_mihomo_config_string;
+    use super::serialize_for_export;
 
     fn roundtrip(input: &str) {
         let value: serde_yaml_ng::Value = serde_yaml_ng::from_str(input).expect("input yaml should parse");
-        let output = to_mihomo_config_string(&value).expect("yaml should serialize");
+        let output = serialize_for_export(&value).expect("yaml should serialize");
         let reparsed: serde_yaml_ng::Value = serde_yaml_ng::from_str(&output).expect("serialized yaml should parse");
 
         assert_eq!(reparsed, value);
@@ -90,7 +84,7 @@ dns:
         roundtrip(input);
 
         let value: serde_yaml_ng::Value = serde_yaml_ng::from_str(input).expect("input yaml should parse");
-        let output = to_mihomo_config_string(&value).expect("yaml should serialize");
+        let output = serialize_for_export(&value).expect("yaml should serialize");
 
         assert!(output.contains("- '*.lan'"));
         assert!(output.contains("- '+.market.xiaomi.com'"));

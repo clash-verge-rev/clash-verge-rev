@@ -72,7 +72,7 @@
     "menu": {
       "home": "홈",
       "select": "선택",
-      "shareQrCode": "Share QR Code",
+      "shareQrCode": "QR 코드 공유",
       "editInfo": "정보 편집",
       "editFile": "파일 편집",
       "editRules": "규칙 편집",
@@ -215,7 +215,7 @@
       "title": "스크립트 콘솔"
     },
     "qrViewer": {
-      "title": "Subscription QR Code"
+      "title": "구독 QR 코드"
     }
   }
 }

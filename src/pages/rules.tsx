@@ -28,8 +28,7 @@ const RulesPage = () => {
   // 页面可见时刷新规则数据：挂载时可见或从隐藏恢复可见各触发一次
   useEffect(() => {
     if (pageVisible) {
-      refreshRules()
-      refreshRuleProviders()
+      Promise.all([refreshRules(), refreshRuleProviders()]).catch(console.error)
     }
   }, [refreshRules, refreshRuleProviders, pageVisible])
 

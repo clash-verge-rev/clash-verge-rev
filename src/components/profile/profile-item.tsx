@@ -63,7 +63,7 @@ const round = keyframes`
 
 type ContextMenuItem = {
   label: string
-  handler: () => void
+  handler: () => void | Promise<void>
   disabled: boolean
 }
 
@@ -222,7 +222,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
     e.stopPropagation()
 
     if (!showNextUpdate) {
-      fetchNextUpdateTime()
+      void fetchNextUpdateTime()
     }
 
     setShowNextUpdate(!showNextUpdate)
@@ -230,7 +230,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
 
   useEffect(() => {
     if (showNextUpdate) {
-      fetchNextUpdateTime()
+      void fetchNextUpdateTime()
     }
   }, [
     fetchNextUpdateTime,
@@ -248,7 +248,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
       clearTimeout(refreshTimeoutRef.current)
     }
     refreshTimeoutRef.current = window.setTimeout(() => {
-      fetchNextUpdateTime(true)
+      void fetchNextUpdateTime(true)
     }, 1000)
 
     return () => {
@@ -260,7 +260,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
 
   useEffect(() => {
     if (completedUpdateRevision === 0 || !isNextUpdateShown()) return
-    fetchNextUpdateTime()
+    void fetchNextUpdateTime()
   }, [completedUpdateRevision, fetchNextUpdateTime])
 
   const hasUrl = !!itemData.url
@@ -392,14 +392,10 @@ const ProfileItemBase = (props: ProfileItemProps) => {
 
   const onOpenFile = useLockFn(async () => {
     setAnchorEl(null)
-    try {
-      await mutate(() => viewProfile(itemData.uid!), {
-        id: 'view-profile',
-        errorNotice: false,
-      })
-    } catch (err) {
-      showNotice.error(err)
-    }
+    await mutate(() => viewProfile(itemData.uid!), {
+      id: 'view-profile',
+      errorNotice: false,
+    })
   })
 
   /// 0 不使用任何代理
@@ -430,8 +426,9 @@ const ProfileItemBase = (props: ProfileItemProps) => {
         errorNotice: false,
       })
 
-      void mutateProfiles()
+      mutateProfiles().catch(console.error)
     } catch {
+      // Manual update failures are reported by the backend notice.
     } finally {
       setLoading(false)
     }
@@ -505,12 +502,16 @@ const ProfileItemBase = (props: ProfileItemProps) => {
             },
             {
               label: menuLabels.update,
-              handler: () => onUpdate(0),
+              handler: () => {
+                void onUpdate(0)
+              },
               disabled: false,
             },
             {
               label: menuLabels.updateViaProxy,
-              handler: () => onUpdate(2),
+              handler: () => {
+                void onUpdate(2)
+              },
               disabled: false,
             },
             {
@@ -758,7 +759,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
                 if (activating || loading) {
                   return
                 }
-                onUpdate(1)
+                void onUpdate(1)
               }}
             >
               <RefreshRounded color="inherit" />
@@ -864,7 +865,9 @@ const ProfileItemBase = (props: ProfileItemProps) => {
         {menuItems.map((item) => (
           <MenuItem
             key={item.label}
-            onClick={item.handler}
+            onClick={() => {
+              item.handler()?.catch(showNotice.error)
+            }}
             disabled={item.disabled}
             sx={[
               {

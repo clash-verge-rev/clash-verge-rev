@@ -1,3 +1,7 @@
+mod error;
+
+pub use error::LoggerError;
+
 use std::{
     collections::VecDeque,
     fmt,
@@ -10,7 +14,6 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Result, bail};
 use flexi_logger::{
     Cleanup, Criterion, DeferredNow, FileSpec, Naming,
     writers::{FileLogWriter, FileLogWriterBuilder, LogWriter as _},
@@ -177,7 +180,7 @@ impl Logger {
 
     /// Installs the global tracing pipeline. `RUST_LOG` (parsed as a bare
     /// level) overrides the configured level.
-    pub fn init(&self, cfg: &LoggerConfig) -> Result<()> {
+    pub fn init(&self, cfg: &LoggerConfig) -> Result<(), LoggerError> {
         let log_level = std::env::var("RUST_LOG")
             .ok()
             .and_then(|v| LevelFilter::from_str(v.trim()).ok())
@@ -186,14 +189,15 @@ impl Logger {
         let pipeline = tracing_estuary::PipelineBuilder::new()
             .default_level(log_level)
             .file_writer(self.generate_file_log_writer())
-            .init()?;
+            .init()
+            .map_err(|error| LoggerError::Pipeline(error.into_boxed_dyn_error()))?;
         self.pipeline.set(pipeline).ok();
         Ok(())
     }
 
     /// Installs the sidecar file writer and the panic hook. Safe to call when
     /// the pipeline is owned elsewhere (e.g. a devtools-provided subscriber).
-    pub fn init_sidecar(&self, cfg: &LoggerConfig) -> Result<()> {
+    pub fn init_sidecar(&self, cfg: &LoggerConfig) -> Result<(), LoggerError> {
         self.store_config(cfg);
         self.ensure_sidecar_writer(self.generate_sidecar_builder())?;
 
@@ -245,7 +249,7 @@ impl Logger {
     /// Ensures the sidecar writer exists and points at `builder`'s config:
     /// built once, then reset in place — flexi's flusher thread cannot be
     /// stopped, so every dropped writer would leak a thread and an fd.
-    fn ensure_sidecar_writer(&self, builder: FileLogWriterBuilder) -> Result<()> {
+    fn ensure_sidecar_writer(&self, builder: FileLogWriterBuilder) -> Result<(), LoggerError> {
         let sidecar = self.sidecar_file_writer.write();
         match sidecar.as_ref() {
             Some(writer) => {
@@ -296,27 +300,29 @@ impl Logger {
     }
 
     /// only update app log level
-    pub fn update_log_level(&self, level: LevelFilter) -> Result<()> {
+    pub fn update_log_level(&self, level: LevelFilter) -> Result<(), LoggerError> {
         if let Some(pipeline) = self.pipeline.get() {
-            pipeline.filter.set_default_level(level)?;
+            pipeline
+                .filter
+                .set_default_level(level)
+                .map_err(|error| LoggerError::Pipeline(error.into_boxed_dyn_error()))?;
         } else {
-            bail!("failed to get tracing pipeline, make sure it init");
+            return Err(LoggerError::PipelineUnavailable);
         };
         Ok(())
     }
 
     /// Rebuilds both file writers with the new limits.
-    pub fn update_log_config(&self, log_max_size: u64, log_max_count: usize) -> Result<()> {
+    pub fn update_log_config(&self, log_max_size: u64, log_max_count: usize) -> Result<(), LoggerError> {
         self.log_max_size.store(log_max_size, Ordering::SeqCst);
         self.log_max_count.store(log_max_count, Ordering::SeqCst);
         if let Some(pipeline) = self.pipeline.get() {
             let log_file_writer = self.generate_file_log_writer();
             if let Some(sink) = pipeline.sink.as_ref() {
-                sink.reset(log_file_writer)
-                    .map_err(|error| anyhow::anyhow!("failed to reset log writer: {error}"))?;
+                sink.reset(log_file_writer).map_err(LoggerError::ResetWriter)?;
             }
         } else {
-            bail!("failed to get tracing pipeline, make sure it init");
+            return Err(LoggerError::PipelineUnavailable);
         };
         self.ensure_sidecar_writer(self.generate_sidecar_builder())?;
         Ok(())

@@ -1,0 +1,70 @@
+{
+  "page": {
+    "title": "Kết nối"
+  },
+  "components": {
+    "fields": {
+      "host": "Máy chủ",
+      "dlSpeed": "Tốc độ tải về",
+      "ulSpeed": "Tốc độ tải lên",
+      "chains": "Chuỗi proxy",
+      "rule": "Quy tắc",
+      "process": "Tiến trình",
+      "time": "Thời gian",
+      "source": "Nguồn",
+      "destination": "Đích",
+      "destinationPort": "Cổng đích",
+      "type": "Loại"
+    },
+    "order": {
+      "default": "Mặc định",
+      "uploadSpeed": "Tốc độ tải lên",
+      "downloadSpeed": "Tốc độ tải về"
+    },
+    "actions": {
+      "active": "Đang hoạt động",
+      "closed": "Đã đóng",
+      "closeConnection": "Đóng kết nối"
+    },
+    "columnManager": {
+      "title": "Cột hiển thị",
+      "dragHandle": "Tay nắm kéo"
+    }
+  },
+  "ruleDialog": {
+    "title": "Thêm quy tắc…",
+    "matchBy": "Khớp theo",
+    "domain": "Tên miền",
+    "unavailable": "Không khả dụng",
+    "destination": "Thêm vào phần quy tắc chèn đầu của “{{name}}”.",
+    "newConnections": "Kết nối mới sẽ khớp với cấu hình đã cập nhật.",
+    "processPathHint": "Khớp mọi đích mà tiến trình tại đường dẫn này truy cập.",
+    "processNameHint": "Khớp mọi đích mà tiến trình có tên này truy cập.",
+    "ruleModeHint": "Định tuyến theo quy tắc chỉ có hiệu lực ở chế độ Quy tắc.",
+    "addAndApply": "Thêm và áp dụng",
+    "profileChanged": "Cấu hình đang dùng đã thay đổi. Hãy đóng hộp thoại này và thêm quy tắc lại.",
+    "applyFailed": "Không áp dụng được quy tắc. Lựa chọn của bạn vẫn được giữ.",
+    "unsupportedValue": "Giá trị này chứa ký tự không thể dùng trong quy tắc nhanh.",
+    "saved": "Đã lưu quy tắc và áp dụng cấu hình.",
+    "noMetadata": "Kết nối này không có thông tin tên miền, tiến trình hoặc IP để tạo quy tắc.",
+    "noProfile": "Không có cấu hình đang dùng nào cho phép sửa phần mở rộng quy tắc.",
+    "entry": "Cấu hình quy tắc…",
+    "modifyTitle": "Sửa quy tắc",
+    "domainScope": "Phạm vi tên miền",
+    "exactDomain": "Chỉ tên miền này",
+    "allSubdomains": "Tên miền này và toàn bộ tên miền con",
+    "rootDomain": "Tên miền gốc và toàn bộ tên miền con ({{domain}})",
+    "policyUnavailable": "Chính sách này không còn khả dụng. Hãy chọn chính sách khác.",
+    "editDestination": "Cập nhật quy tắc hiện có trong “{{name}}”, giữ nguyên vị trí.",
+    "saveAndApply": "Lưu và áp dụng",
+    "sourceIp": "IP nguồn",
+    "destinationIp": "IP đích",
+    "sourceHint": "Khớp mọi yêu cầu từ IP hoặc mạng con này, kể cả yêu cầu từ ứng dụng khác. Không lọc theo cổng.",
+    "destinationHint": "Khớp IP hoặc mạng con đích này trên mọi tên miền. Không lọc theo cổng.",
+    "fullPath": "Đường dẫn đầy đủ",
+    "connectionHost": "Tên miền của kết nối hiện tại: {{host}}",
+    "invalidDomain": "Hãy nhập tên miền hiện tại hoặc tên miền cha có ít nhất hai nhãn.",
+    "matchingDomain": "Tên miền khớp",
+    "invalidIp": "Hãy nhập IP/độ dài tiền tố hợp lệ: 0–32 cho IPv4 hoặc 0–128 cho IPv6."
+  }
+}

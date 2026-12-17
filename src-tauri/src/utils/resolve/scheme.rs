@@ -1,15 +1,15 @@
 use crate::core::notify::NoticeStatus;
 use anyhow::Result;
-use percent_encoding::percent_decode_str;
 use tauri::Url;
 use tristr::alias::String;
 
 use crate::{
-    config::{Config, PrfItem, profiles},
+    config::{Config, PrfItem, build_remote_profile, profiles},
     core::{CoreManager, handle, timer::Timer},
     utils::help,
 };
 use clash_verge_logging::{Type, logging, logging_error};
+use clash_verge_subscription::decode_subscription_link;
 
 pub(super) async fn resolve_scheme(param: &str) -> Result<()> {
     let param_str = if param.starts_with("[") && param.len() > 4 {
@@ -26,7 +26,7 @@ pub(super) async fn resolve_scheme(param: &str) -> Result<()> {
     let link_parsed = Url::parse(param_str)
         .map_err(|e| anyhow::anyhow!("failed to parse deep link: {e:?}, param: {masked_deep_link}"))?;
 
-    let Some((url, name)) = extract_subscription_info(&link_parsed) else {
+    let Some(link) = decode_subscription_link(&link_parsed) else {
         logging!(
             warn,
             Type::Config,
@@ -35,49 +35,9 @@ pub(super) async fn resolve_scheme(param: &str) -> Result<()> {
         return Ok(());
     };
 
-    import_subscription(&url, name.as_ref()).await;
+    let name = link.name.map(String::from);
+    import_subscription(&link.url, name.as_ref()).await;
     Ok(())
-}
-
-fn extract_subscription_info(link_parsed: &Url) -> Option<(std::string::String, Option<String>)> {
-    if !matches!(link_parsed.scheme(), "clash" | "clash-verge") {
-        return None;
-    }
-
-    let name = link_parsed
-        .query_pairs()
-        .find(|(key, _)| key == "name")
-        .map(|(_, value)| value.into());
-    let url = extract_subscription_url(link_parsed)?;
-    Some((url, name))
-}
-
-fn extract_subscription_url(link_parsed: &Url) -> Option<std::string::String> {
-    let query = link_parsed.query()?;
-    let prefix = "url=";
-    let pos = query.find(prefix)?;
-    let raw_url = query[pos + prefix.len()..].trim();
-    Some(decode_subscription_url(raw_url))
-}
-
-fn decode_subscription_url(raw_url: &str) -> std::string::String {
-    // Avoid double-decoding nested subscription URLs; decode only when needed.
-    if Url::parse(raw_url).is_ok() {
-        return raw_url.to_string();
-    }
-
-    let mut candidate = raw_url.to_string();
-    for _ in 0..2 {
-        let next = percent_decode_str(&candidate).decode_utf8_lossy().to_string();
-        if next == candidate {
-            break;
-        }
-        candidate = next;
-        if Url::parse(&candidate).is_ok() {
-            break;
-        }
-    }
-    candidate
 }
 
 async fn import_subscription(url: &str, name: Option<&String>) {
@@ -91,14 +51,14 @@ async fn import_subscription(url: &str, name: Option<&String>) {
     };
 
     let uid = item.uid.clone().unwrap_or_default();
-    if let Err(e) = profiles::profiles_append_item_safe(&mut item).await {
+    if let Err(e) = profiles::append_profile(&mut item).await {
         logging!(error, Type::Config, "failed to import subscription url: {:?}", e);
         Config::profiles().await.discard();
         handle::Handle::notice(NoticeStatus::ImportSubUrlError, e.to_string());
         return;
     }
 
-    if let Err(e) = profiles::profiles_save_file_safe().await {
+    if let Err(e) = profiles::save_committed_profiles().await {
         logging!(error, Type::Config, "failed to save imported subscription: {e:#}");
         handle::Handle::notice(NoticeStatus::ImportSubUrlError, e.to_string());
         return;
@@ -113,7 +73,7 @@ async fn import_subscription(url: &str, name: Option<&String>) {
 }
 
 async fn fetch_profile_item(url: &str, name: Option<&String>) -> Option<PrfItem> {
-    match PrfItem::from_url(url, name, None, None).await {
+    match build_remote_profile(url, name, None, None).await {
         Ok(item) => Some(item),
         Err(e) => {
             logging!(error, Type::Config, "failed to parse profile from url: {:?}", e);

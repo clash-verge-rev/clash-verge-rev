@@ -15,8 +15,9 @@ import {
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import * as yaml from 'js-yaml'
+import { isEqual, isPlainObject } from 'lodash-es'
 import type { Ref } from 'react'
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -262,8 +263,10 @@ const DEFAULT_FORM_VALUES: DnsFormValues = {
   hosts: '',
 }
 
+const DEFAULT_CONFIG = { dns: DEFAULT_DNS_CONFIG, hosts: {} }
+
 function buildDnsConfig(values: DnsFormValues) {
-  const dnsConfig: any = {
+  return {
     enable: values.enable,
     listen: values.listen,
     'enhanced-mode': values.enhancedMode,
@@ -291,21 +294,24 @@ function buildDnsConfig(values: DnsFormValues) {
     'proxy-server-nameserver': parseList(values.proxyServerNameserver),
     'direct-nameserver': parseList(values.directNameserver),
   }
-
-  return dnsConfig
 }
 
-function buildDnsYaml(values: DnsFormValues) {
-  const config: Record<string, any> = {}
+function changedFields(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+) {
+  return Object.fromEntries(
+    Object.entries(after).filter(
+      ([key, value]) => !isEqual(before[key], value),
+    ),
+  )
+}
 
-  const dnsConfig = buildDnsConfig(values)
-  if (Object.keys(dnsConfig).length > 0) {
-    config.dns = dnsConfig
-  }
-
-  config.hosts = parseHosts(values.hosts)
-
-  return yaml.dump(config, { forceQuotes: true })
+function isLegacyDnsConfig(config: Record<string, any>) {
+  return (
+    !Object.hasOwn(config, 'dns') &&
+    Object.keys(config).some((key) => key !== 'hosts')
+  )
 }
 
 export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
@@ -325,17 +331,46 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const [visualization, setVisualization] = useState(true)
   const editorRef = useRef<MonacoEditorInstance | null>(null)
   const [values, setValues] = useState<DnsFormValues>(DEFAULT_FORM_VALUES)
+  const [yamlContent, setYamlContent] = useState('')
+  const loadIdRef = useRef(0)
+  const baselineRef = useRef<{
+    config: Record<string, any>
+    values: DnsFormValues
+  }>({
+    config: DEFAULT_CONFIG,
+    values: DEFAULT_FORM_VALUES,
+  })
 
-  // Prevent YAML-to-form sync before configuration loads.
-  const [yamlContent, setYamlContent] = useReducer(
-    (_: string, next: string) => next,
-    '{ isInitValue: true }',
-  )
+  function buildVisualConfig() {
+    // Compare form projections: defaults and normalized lists are not edits.
+    const { config, values: initial } = baselineRef.current
+    const { 'fallback-filter': initialFilter, ...initialDns } =
+      buildDnsConfig(initial)
+    const { 'fallback-filter': filter, ...dns } = buildDnsConfig(values)
+    const changes = changedFields(initialDns, dns)
+    const filterChanges = changedFields(initialFilter, filter)
+    const legacy = isLegacyDnsConfig(config)
+    const originalDns = legacy ? config : config.dns
+    if (Object.keys(filterChanges).length) {
+      changes['fallback-filter'] = {
+        ...originalDns?.['fallback-filter'],
+        ...filterChanges,
+      }
+    }
 
-  const updateValuesFromConfig = useCallback((config: any) => {
-    if (!config) return undefined
+    const next = { ...config }
+    if (Object.keys(changes).length) {
+      if (legacy) Object.assign(next, changes)
+      else next.dns = { ...originalDns, ...changes }
+    }
+    if (!isEqual(parseHosts(values.hosts), parseHosts(initial.hosts))) {
+      next.hosts = parseHosts(values.hosts)
+    }
+    return next
+  }
 
-    const dnsConfig = config.dns || {}
+  const updateValuesFromConfig = useCallback((config: Record<string, any>) => {
+    const dnsConfig = (isLegacyDnsConfig(config) ? config : config.dns) || {}
     const hostsConfig = config.hosts || {}
 
     const enhancedMode =
@@ -406,25 +441,38 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
         formatNameserverPolicy(dnsConfig['nameserver-policy']) || '',
       hosts: formatHosts(hostsConfig) || '',
     }
+    baselineRef.current = { config, values: next }
     setValues(next)
-    return next
   }, [])
 
   const resetToDefaults = useCallback(() => {
-    setValues(DEFAULT_FORM_VALUES)
-    setYamlContent(buildDnsYaml(DEFAULT_FORM_VALUES))
-  }, [])
+    updateValuesFromConfig(DEFAULT_CONFIG)
+    setYamlContent(yaml.dump(DEFAULT_CONFIG, { forceQuotes: true }))
+  }, [updateValuesFromConfig])
 
-  const updateValuesFromYaml = useCallback(() => {
-    try {
-      const parsedYaml = yaml.load(yamlContent) as any
-      if (!parsedYaml || parsedYaml.isInitValue) return
+  const parseConfig = useCallback(
+    (content: string) => {
+      const config = yaml.load(content)
+      if (!isPlainObject(config)) {
+        throw new Error(t('settings.modals.dns.errors.invalid'))
+      }
+      return config as Record<string, any>
+    },
+    [t],
+  )
 
-      updateValuesFromConfig(parsedYaml)
-    } catch {
-      showNotice.error('settings.modals.dns.errors.invalidYaml')
-    }
-  }, [yamlContent, updateValuesFromConfig])
+  const updateValuesFromYaml = useCallback(
+    (content: string) => {
+      try {
+        updateValuesFromConfig(parseConfig(content))
+        return true
+      } catch {
+        showNotice.error('settings.modals.dns.errors.invalidYaml')
+        return false
+      }
+    },
+    [parseConfig, updateValuesFromConfig],
+  )
 
   useEffect(() => {
     return () => {
@@ -434,25 +482,21 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
   }, [])
 
   const initDnsConfig = useCallback(async () => {
+    const id = ++loadIdRef.current
     setInitializing(true)
-    try {
-      const dnsConfig = await getDnsConfigContent()
-
-      if (dnsConfig !== null) {
-        const config = yaml.load(dnsConfig) as any
-
-        const loaded = updateValuesFromConfig(config)
-        setYamlContent(loaded ? buildDnsYaml(loaded) : dnsConfig)
-      } else {
-        resetToDefaults()
-      }
-    } catch (err) {
+    const content = await getDnsConfigContent().catch((err) => {
       console.error('Failed to initialize DNS config', err)
+      return null
+    })
+    if (id !== loadIdRef.current) return
+    setInitializing(false)
+    if (content === null) {
       resetToDefaults()
-    } finally {
-      setInitializing(false)
+    } else {
+      setYamlContent(content)
+      if (!updateValuesFromYaml(content)) setVisualization(false)
     }
-  }, [resetToDefaults, updateValuesFromConfig])
+  }, [resetToDefaults, updateValuesFromYaml])
 
   useSettingDialog(ref, 'dns-viewer', open, () => ({
     open: () => {
@@ -464,24 +508,9 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
 
   const onSave = useLockFn(async () => {
     try {
-      let config: Record<string, any>
-
-      if (visualization) {
-        config = {}
-
-        const dnsConfig = buildDnsConfig(values)
-        if (Object.keys(dnsConfig).length > 0) {
-          config.dns = dnsConfig
-        }
-
-        config.hosts = parseHosts(values.hosts)
-      } else {
-        const parsedConfig = yaml.load(yamlContent)
-        if (typeof parsedConfig !== 'object' || parsedConfig === null) {
-          throw new Error(t('settings.modals.dns.errors.invalid'))
-        }
-        config = parsedConfig as Record<string, any>
-      }
+      const config = visualization
+        ? buildVisualConfig()
+        : parseConfig(yamlContent)
 
       await mutate(() => saveDnsConfig(config), {
         id: 'save-dns-config',
@@ -529,7 +558,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
           id: 'apply-dns-config',
           errorNotice: false,
         })
-        mutateClash()
+        mutateClash().catch(console.error)
       }
 
       setOpen(false)
@@ -570,6 +599,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
   return (
     <BaseDialog
       open={open}
+      loading={initializing}
       disableEnforceFocus={!visualization}
       title={
         <Box
@@ -597,9 +627,11 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               data-setting-target="dns-mode"
               onClick={() => {
                 if (visualization) {
-                  setYamlContent(buildDnsYaml(values))
-                } else {
-                  updateValuesFromYaml()
+                  setYamlContent(
+                    yaml.dump(buildVisualConfig(), { forceQuotes: true }),
+                  )
+                } else if (!updateValuesFromYaml(yamlContent)) {
+                  return
                 }
                 setVisualization(!visualization)
               }}

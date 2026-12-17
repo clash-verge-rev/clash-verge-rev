@@ -1,0 +1,61 @@
+{
+  "components": {
+    "navigation": {
+      "tabs": {
+        "home": "Trang chủ",
+        "proxies": "Proxy",
+        "profiles": "Cấu hình",
+        "connections": "Kết nối",
+        "rules": "Quy tắc",
+        "logs": "Nhật ký",
+        "unlock": "Kiểm tra",
+        "settings": "Cài đặt"
+      },
+      "menu": {
+        "reorderMode": "Chế độ sắp xếp menu",
+        "restoreDefaultOrder": "Khôi phục thứ tự mặc định",
+        "unlock": "Mở khoá thứ tự menu",
+        "lock": "Khoá thứ tự menu",
+        "collapseNavBar": "Thu gọn thanh điều hướng",
+        "expandNavBar": "Mở rộng thanh điều hướng"
+      }
+    },
+    "serviceMigration": {
+      "locationRefusedMessage": "Dịch vụ không thể khởi chạy core vì đường dẫn cài đặt hoặc quyền của thư mục không vượt qua bước kiểm tra an toàn. Hãy cài lại dịch vụ để khôi phục tệp và quyền, sau đó thử lại. Windows có thể sẽ hỏi quyền quản trị viên.",
+      "notAutoStartedMessage": "Kiểu khởi động của dịch vụ Clash Verge đã bị đổi sang Thủ công hoặc Đã tắt (thường do các công cụ tối ưu hệ thống), nên dịch vụ không còn khởi động cùng Windows; phiên này đang dùng Sidecar. Hãy cài lại dịch vụ để khôi phục khởi động tự động. Windows có thể sẽ hỏi quyền quản trị viên.",
+      "title": "Cần cập nhật dịch vụ",
+      "message": "Phiên bản dịch vụ Clash Verge không khớp với phiên bản mà ứng dụng này yêu cầu. Chọn Cài lại dịch vụ để gỡ dịch vụ hiện tại và cài đúng phiên bản, hoặc tiếp tục dùng Sidecar cho phiên này.",
+      "checkingMessage": "Đang kiểm tra trạng thái dịch vụ hệ thống và chế độ chạy hiện tại. Vui lòng chờ…",
+      "unavailableMessage": "Dịch vụ Clash Verge cần thiết hiện không khả dụng. Hãy cài đặt hoặc sửa chữa dịch vụ, hoặc tiếp tục dùng Sidecar cho phiên này.",
+      "reinstall": "Cài lại dịch vụ",
+      "repair": "Sửa chữa dịch vụ",
+      "continueSidecar": "Tiếp tục với Sidecar",
+      "success": "Đã cập nhật dịch vụ Clash Verge thành công",
+      "errors": {
+        "actionFailed": "Thao tác với dịch vụ thất bại",
+        "stateRefreshFailed": "Không làm mới được trạng thái dịch vụ",
+        "restartFailed": "Không khởi động lại được core",
+        "revalidationFailed": "Không làm mới được trạng thái chạy",
+        "sidecarFailed": "Không thể tiếp tục với Sidecar"
+      }
+    },
+    "sysproxyPrivilege": {
+      "title": "Không thể đặt proxy hệ thống",
+      "message": "macOS đã từ chối thay đổi do thiếu quyền. Cài dịch vụ Clash Verge sẽ cho phép dịch vụ thay đổi proxy với quyền quản trị viên, và thông báo này sẽ không xuất hiện lại.",
+      "serviceReadyMessage": "Dịch vụ Clash Verge đã sẵn sàng, nhưng core vẫn đang chạy dưới dạng sidecar nên việc đặt proxy hệ thống bị từ chối. Chuyển sang chế độ dịch vụ sẽ khắc phục — không cần cài lại.",
+      "alternative": "Hoặc bạn có thể tắt “yêu cầu mật khẩu quản trị viên để thay đổi cài đặt toàn hệ thống” trong Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Nâng cao.",
+      "later": "Để sau",
+      "installing": "Đang cài dịch vụ hệ thống. Quá trình này có thể yêu cầu mật khẩu quản trị viên.",
+      "restarting": "Đã cài dịch vụ. Đang khởi động lại core thông qua dịch vụ…",
+      "applying": "Đang áp dụng thay đổi proxy hệ thống của bạn…",
+      "tunTitle": "Chế độ TUN cần dịch vụ hệ thống",
+      "tunMessage": "Chế độ TUN cần dịch vụ hệ thống Clash Verge để tiếp nhận toàn bộ lưu lượng mạng. Sau khi cài xong, chế độ TUN sẽ được bật giúp bạn."
+    }
+  },
+  "feedback": {
+    "errors": {
+      "restartCoreStopFailed": "Không thể dừng core một cách an toàn nên đã huỷ việc khởi động lại",
+      "quitCoreStopFailed": "Không thể dừng core một cách an toàn nên đã huỷ việc thoát"
+    }
+  }
+}

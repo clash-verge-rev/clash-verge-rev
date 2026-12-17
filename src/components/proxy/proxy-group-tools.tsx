@@ -9,7 +9,7 @@ import VisibilityOffRounded from '@mui/icons-material/VisibilityOffRounded'
 import VisibilityRounded from '@mui/icons-material/VisibilityRounded'
 import WifiTetheringOffRounded from '@mui/icons-material/WifiTetheringOffRounded'
 import WifiTetheringRounded from '@mui/icons-material/WifiTetheringRounded'
-import { Box, IconButton, type SxProps, TextField } from '@mui/material'
+import { Box, IconButton, TextField } from '@mui/material'
 import { useDebounceFn } from 'ahooks'
 import { memo, useEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
@@ -26,7 +26,6 @@ import type { ProxySortType } from './use-filter-sort'
 import type { HeadState } from './use-head-state'
 
 interface Props {
-  sx?: SxProps
   side?: 'left' | 'right'
   url?: string
   groupName: string
@@ -38,7 +37,6 @@ interface Props {
 
 export const ProxyGroupTools = memo(function ProxyGroupTools(props: Props) {
   const {
-    sx,
     side = 'right',
     url,
     groupName,
@@ -142,7 +140,6 @@ export const ProxyGroupTools = memo(function ProxyGroupTools(props: Props) {
         height: 36,
         flex: 1,
         ml: side === 'left' ? 0 : 2,
-        ...sx,
       }}
     >
       {side === 'right' && textInput}
