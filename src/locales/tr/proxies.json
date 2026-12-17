@@ -68,6 +68,11 @@
       }
     },
     "chain": {
+      "overview": "Proxy zincirleri",
+      "saved": "Kayıtlı",
+      "disconnectAll": "Tümünü ayır",
+      "clearUnused": "Kullanılmayanları sil",
+      "confirmClear": "Bu profildeki etkin olmayan zincirler ({{count}}) silinsin mi? Etkin zincirler korunur.",
       "header": "Zincir Vekil Yapılandırması",
       "warning": "Zincir vekil ağ hızını belirgin biçimde düşürür. Açık bir ihtiyacınız yoksa ya da bu yapılandırmayı bilmiyorsanız devre dışı bırakın.",
       "confirmEnable": "Anladım, etkinleştir",
@@ -76,8 +81,7 @@
       "instruction": "Vekil zincirine eklemek için düğümlere sırayla tıklayın",
       "minimumNodes": "Zincir vekil en az 2 düğüm gerektirir",
       "minimumNodesHint": "Zincir vekil en az 2 düğüm gerektirir. Lütfen bir düğüm daha ekleyin.",
-      "connectFailed": "Vekil zincirine bağlanılamadı",
-      "disconnectFailed": "Vekil zinciriyle bağlantı kesilemedi",
+      "unavailable": "Zincir kullanılamıyor. Eksik düğümleri değiştirin.",
       "duplicateNode": "Vekil düğümü zincirde zaten var",
       "entryNode": "Giriş",
       "exitNode": "Çıkış"

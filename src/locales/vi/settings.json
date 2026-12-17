@@ -305,6 +305,11 @@
       "variants": {
         "release": "Bản phát hành",
         "alpha": "Bản Alpha"
+      },
+      "download": {
+        "title": "Tải core",
+        "message": "{{name}} không được tích hợp sẵn trong ứng dụng. Bạn cần tải về trước khi sử dụng.",
+        "confirm": "Tải về"
       }
     },
     "liteMode": {
@@ -688,6 +693,7 @@
         "alreadyLatestVersion": "Đang dùng phiên bản core mới nhất",
         "changeSuccess": "Đã đổi core thành công",
         "changeFailed": "Đổi core thất bại",
+        "coreFallback": "Ứng dụng không còn tích hợp sẵn Mihomo Alpha nên đã chuyển về Mihomo. Để tải Mihomo Alpha, hãy chọn lại trong phần cài đặt Clash Core.",
         "geoDataUpdated": "Đã cập nhật GeoData"
       },
       "clashService": {
