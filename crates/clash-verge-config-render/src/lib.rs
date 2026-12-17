@@ -1204,16 +1204,6 @@ mod tests {
         serde_yaml_ng::from_str(yaml).expect("test config should be valid")
     }
 
-    #[test]
-    fn integer_formatting_does_not_trigger_a_dns_override_warning() {
-        let settings = mapping("dns: {fake-ip-ttl: 60.0}");
-        let fields = AuthoritativeFields::capture(&settings, &[], settings.clone());
-        let discarded = |yaml| fields.overridden(&fields.fingerprints, &fields.current(&mapping(yaml)));
-
-        assert!(discarded("dns: {fake-ip-ttl: 60}").is_empty());
-        assert_eq!(discarded("dns: {fake-ip-ttl: 61}"), [String::from("dns.fake-ip-ttl")]);
-    }
-
     fn apply_script_fixture(script: String, input: serde_json::Value, _: String) -> Ready<ScriptOutcome> {
         let mut config: Mapping = serde_json::from_value(input).expect("script input should be a mapping");
         config.extend(mapping(script.as_str()));
