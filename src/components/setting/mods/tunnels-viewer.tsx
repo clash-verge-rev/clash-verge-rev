@@ -20,6 +20,7 @@ import { useProxiesData } from '@/providers/app-data-context'
 import { probeListener, type ListenerTransport } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 import {
+  isChainNodeName,
   isInteractableMember,
   rebindMemberOccurrence,
   resolveMember,
@@ -120,7 +121,14 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
 
   const { proxyView } = useProxiesData(open)
 
-  const proxyGroups = useMemo(() => proxyView?.groups ?? [], [proxyView])
+  const proxyGroups = useMemo(
+    () =>
+      proxyView?.groups.map((group) => ({
+        ...group,
+        members: group.members.filter(({ name }) => !isChainNodeName(name)),
+      })) ?? [],
+    [proxyView],
+  )
 
   const groupNames = useMemo<string[]>(
     () => proxyGroups.map((group) => group.name),

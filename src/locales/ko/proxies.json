@@ -68,6 +68,11 @@
       }
     },
     "chain": {
+      "overview": "프록시 체인 목록",
+      "saved": "저장됨",
+      "disconnectAll": "모두 연결 해제",
+      "clearUnused": "미사용 체인 삭제",
+      "confirmClear": "현재 프로필에서 비활성 체인 {{count}}개를 삭제할까요? 활성 체인은 유지됩니다.",
       "header": "체인 프록시 구성",
       "warning": "체인 프록시는 네트워크 속도를 크게 저하시킬 수 있습니다. 명확한 업무상 필요가 없거나 이 구성을 이해하지 못한다면 비활성화 상태로 두세요.",
       "confirmEnable": "이해했습니다, 활성화",
@@ -76,8 +81,7 @@
       "instruction": "프록시 체인에 추가하려면 순서대로 노드를 클릭하세요",
       "minimumNodes": "체인 프록시는 최소 2개의 노드가 필요합니다",
       "minimumNodesHint": "체인 프록시는 최소 2개의 노드가 필요합니다. 하나 더 추가하세요.",
-      "connectFailed": "프록시 체인 연결 실패",
-      "disconnectFailed": "프록시 체인 연결 해제 실패",
+      "unavailable": "프록시 체인을 사용할 수 없습니다. 누락된 노드를 교체하세요.",
       "duplicateNode": "프록시 노드가 체인에 이미 존재합니다",
       "entryNode": "입구",
       "exitNode": "출구"
