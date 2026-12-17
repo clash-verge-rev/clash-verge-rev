@@ -26,8 +26,9 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-const CLASH_RS_RELEASE: &str = "https://api.github.com/repos/oxi-proxy/clash-rs/releases/tags/latest";
-const CLASH_RS_DOWNLOAD: &str = "https://github.com/oxi-proxy/clash-rs/releases/download/latest";
+const RELEASES_PER_PAGE: usize = 10;
+const CLASH_RS_RELEASES: &str = "https://api.github.com/repos/oxi-proxy/clash-rs/releases";
+const CLASH_RS_DOWNLOAD: &str = "https://github.com/oxi-proxy/clash-rs/releases/download";
 const RELEASE_VERSION_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt";
 const ALPHA_BASE_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha";
 const RELEASE_DOWNLOAD_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/download";
@@ -213,8 +214,8 @@ enum CoreRelease {
 
 impl CoreRelease {
     async fn resolve(core: &str) -> Result<(ProxyType, Self)> {
-        if core == IVerge::CLASH_RS {
-            let (proxy, release) = resolve_metadata(CLASH_RS_RELEASE, ClashRsRelease::parse).await?;
+        if IVerge::is_clash_rs(core) {
+            let (proxy, release) = ClashRsRelease::resolve(core == IVerge::CLASH_RS_ALPHA).await?;
             return Ok((proxy, Self::ClashRs(release)));
         }
         let alpha = core.ends_with("-alpha");
@@ -256,25 +257,70 @@ impl CoreRelease {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct GithubRelease {
+    tag_name: String,
+    draft: bool,
+    prerelease: bool,
+    published_at: Option<String>,
+    assets: Vec<GithubAsset>,
+}
+
+#[derive(serde::Deserialize)]
+struct GithubAsset {
+    name: String,
+    digest: Option<String>,
+}
+
 struct ClashRsRelease {
+    tag: String,
     asset: String,
     sha256: String,
     license_sha256: String,
 }
 
 impl ClashRsRelease {
-    fn parse(body: &str) -> Result<Self> {
-        #[derive(serde::Deserialize)]
-        struct Release {
-            assets: Vec<Asset>,
+    async fn resolve(alpha: bool) -> Result<(ProxyType, Self)> {
+        if alpha {
+            return resolve_metadata(&format!("{CLASH_RS_RELEASES}/tags/latest"), Self::parse_alpha).await;
         }
-        #[derive(serde::Deserialize)]
-        struct Asset {
-            name: String,
-            digest: Option<String>,
+        // GitHub's designated latest release need not be a versioned release.
+        let mut page = 1;
+        loop {
+            let url = format!("{CLASH_RS_RELEASES}?per_page={RELEASES_PER_PAGE}&page={page}");
+            let (proxy, release) = resolve_metadata(&url, Self::parse_stable_page).await?;
+            if let Some(release) = release {
+                return Ok((proxy, release));
+            }
+            page += 1;
         }
+    }
 
-        let release: Release = serde_json::from_str(body).context("invalid ClashRS release metadata")?;
+    fn parse_alpha(body: &str) -> Result<Self> {
+        let release: GithubRelease = serde_json::from_str(body).context("invalid ClashRS Alpha release metadata")?;
+        anyhow::ensure!(
+            !release.draft && release.tag_name == "latest",
+            "expected the ClashRS latest tag"
+        );
+        Self::from_release(release)
+    }
+
+    fn parse_stable_page(body: &str) -> Result<Option<Self>> {
+        let releases: Vec<GithubRelease> = serde_json::from_str(body).context("invalid ClashRS release list")?;
+        let last_page = releases.len() < RELEASES_PER_PAGE;
+        let latest = releases
+            .into_iter()
+            .filter(|r| !r.draft && !r.prerelease && r.tag_name.starts_with('v') && r.published_at.is_some())
+            .max_by(|a, b| a.published_at.cmp(&b.published_at));
+        anyhow::ensure!(
+            latest.is_some() || !last_page,
+            "no published ClashRS release with a v-prefixed tag"
+        );
+        latest.map(Self::from_release).transpose()
+    }
+
+    fn from_release(release: GithubRelease) -> Result<Self> {
+        anyhow::ensure!(is_usable_version(&release.tag_name), "invalid ClashRS release tag");
         let digest = |name: &str| {
             let asset = release
                 .assets
@@ -294,6 +340,7 @@ impl ClashRsRelease {
         Ok(Self {
             sha256: digest(&asset)?,
             license_sha256: digest("LICENSE")?,
+            tag: release.tag_name,
             asset,
         })
     }
@@ -304,9 +351,10 @@ impl ClashRsRelease {
         target: &Path,
         on_event: &(dyn Fn(DownloadEvent) + Sync),
     ) -> Result<StagedCore> {
-        let license = download_package(proxy, &format!("{CLASH_RS_DOWNLOAD}/LICENSE"), &|_| {}).await?;
+        let base = format!("{CLASH_RS_DOWNLOAD}/{}", self.tag);
+        let license = download_package(proxy, &format!("{base}/LICENSE"), &|_| {}).await?;
         verify_sha256(&license, &self.license_sha256, "LICENSE")?;
-        let bytes = download_package(proxy, &format!("{CLASH_RS_DOWNLOAD}/{}", self.asset), on_event).await?;
+        let bytes = download_package(proxy, &format!("{base}/{}", self.asset), on_event).await?;
         verify_sha256(&bytes, &self.sha256, &self.asset)?;
         let staged = stage_executable(target, |file| file.write_all(&bytes).context("failed to stage ClashRS"))?;
         let output = new_command(&staged.path)
@@ -317,10 +365,15 @@ impl ClashRsRelease {
             output.status.success() && output.stdout.starts_with(b"clash-rs "),
             "unexpected ClashRS version output"
         );
-        let license_path = target.with_file_name("ClashRS-LICENSE.txt");
+        let license_name = if self.tag == "latest" {
+            "ClashRS-Alpha-LICENSE.txt"
+        } else {
+            "ClashRS-LICENSE.txt"
+        };
+        let license_path = target.with_file_name(license_name);
         let (path, mut file) = create_staging_file(
             target.parent().context("missing core directory")?,
-            OsStr::new("ClashRS-LICENSE.txt"),
+            OsStr::new(license_name),
         )?;
         let staged_license = StagedCore { path };
         file.write_all(&license)?;
@@ -659,23 +712,52 @@ mod tests {
         let suffix = if cfg!(windows) { "-static-crt.exe" } else { "" };
         let asset = format!("clash-rs-{}{suffix}", env!("CLASH_RS_TARGET"));
         let digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-        let mut release = serde_json::json!({"assets":[
+        let mut release = serde_json::json!({"tag_name":"latest","draft":false,"prerelease":true,"assets":[
             {"name":"LICENSE","digest":digest},
             {"name":"clash-rs-other","digest":digest}
         ]});
-        assert!(ClashRsRelease::parse(&release.to_string()).is_err());
+        assert!(ClashRsRelease::parse_alpha(&release.to_string()).is_err());
         release["assets"][1]["name"] = asset.into();
-        let parsed = ClashRsRelease::parse(&release.to_string())?;
+        let parsed = ClashRsRelease::parse_alpha(&release.to_string())?;
         verify_sha256(b"abc", &parsed.sha256, &parsed.asset)?;
         assert!(verify_sha256(b"abcd", &parsed.sha256, &parsed.asset).is_err());
+        assert_eq!(parsed.tag, "latest");
         release["assets"][0]["digest"] = serde_json::Value::Null;
-        assert!(ClashRsRelease::parse(&release.to_string()).is_err());
+        assert!(ClashRsRelease::parse_alpha(&release.to_string()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn stable_clash_rs_selects_the_newest_published_v_tag_only() -> anyhow::Result<()> {
+        let suffix = if cfg!(windows) { "-static-crt.exe" } else { "" };
+        let asset = format!("clash-rs-{}{suffix}", env!("CLASH_RS_TARGET"));
+        let digest = format!("sha256:{}", "a".repeat(64));
+        let entry = |tag: &str, day: u8, draft: bool, prerelease: bool| {
+            serde_json::json!({
+                "tag_name":tag, "draft":draft, "prerelease":prerelease,
+                "published_at":format!("2026-01-{day:02}T00:00:00Z"),
+                "assets":[{"name":"LICENSE","digest":digest},{"name":asset,"digest":digest}]
+            })
+        };
+        let releases = serde_json::json!([
+            entry("v1.0", 1, false, false),
+            entry("latest", 6, false, true),
+            entry("nightly", 5, false, false),
+            entry("v2.0", 4, true, false),
+            entry("v2.0-rc", 3, false, true),
+            entry("v1.1", 2, false, false)
+        ]);
+        let stable = ClashRsRelease::parse_stable_page(&releases.to_string())?.unwrap();
+        assert_eq!(stable.tag, "v1.1");
+        assert!(ClashRsRelease::parse_alpha(&releases[0].to_string()).is_err());
+        assert!(ClashRsRelease::parse_stable_page("[]").is_err());
         Ok(())
     }
 
     #[tokio::test]
     async fn clash_rs_update_compares_the_installed_bytes_with_the_release_digest() -> anyhow::Result<()> {
         let release = CoreRelease::ClashRs(ClashRsRelease {
+            tag: "v0.13.0".into(),
             asset: "clash-rs".into(),
             sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into(),
             license_sha256: String::new(),

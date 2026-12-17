@@ -46,7 +46,16 @@ const VALID_CORE = [
     core: 'verge-mihomo-alpha',
     chipKey: 'settings.modals.clashCore.variants.alpha',
   },
-  { name: 'ClashRS', core: 'clash-rs' },
+  {
+    name: 'ClashRS',
+    core: 'clash-rs',
+    chipKey: 'settings.modals.clashCore.variants.release',
+  },
+  {
+    name: 'ClashRS Alpha',
+    core: 'clash-rs-alpha',
+    chipKey: 'settings.modals.clashCore.variants.alpha',
+  },
 ]
 
 export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
@@ -238,7 +247,7 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
       contentSx={{
         pb: 0,
         width: 400,
-        height: 180,
+        maxHeight: 360,
         overflowY: 'auto',
         userSelect: 'text',
         marginTop: '-8px',
@@ -265,7 +274,7 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
             {changingCore === each.core ? (
               <CircularProgress size={20} sx={{ mr: 1 }} />
             ) : (
-              each.chipKey && <Chip label={t(each.chipKey)} size="small" />
+              <Chip label={t(each.chipKey)} size="small" />
             )}
           </ListItemButton>
         ))}

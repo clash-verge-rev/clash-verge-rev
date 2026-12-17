@@ -218,7 +218,7 @@ impl CoreManager {
         let config_file = Config::generate_file().await?;
         let clash_core = Config::verge().await.latest_arc().get_valid_clash_core();
         let config_dir = dirs::app_home_dir()?;
-        let is_clash_rs = clash_core.as_str() == crate::config::IVerge::CLASH_RS;
+        let is_clash_rs = crate::config::IVerge::is_clash_rs(clash_core.as_str());
         #[cfg(unix)]
         if !is_clash_rs {
             discard_unwritable_core_cache(&config_dir);
