@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 
 import { frontendScope } from './frontend.mjs'
-import { changedPaths, pendingPaths, readPush, stagedPaths } from './hooks.mjs'
+import { changedPaths, pendingPaths, runPush, stagedPaths } from './hooks.mjs'
 import {
   checkBoundaries,
   checkPlatforms,
@@ -31,16 +31,24 @@ function main(action, args) {
     return
   }
   if (action === 'pre-push') {
-    const checks = readPush(process.env.CVR_PUSH_REMOTE)
-    if (!checks) return
-    if (checks.contract) make('contract-check')
-    if (checks.rust.length) validate(plan(workspace(), checks.rust))
-    if (checks.frontend)
-      make(
-        '--allow-private',
-        checks.frontend === 'full' ? 'frontend-check' : 'knip-check',
-      )
-    return
+    return runPush(process.env.CVR_PUSH_REMOTE, (checks, isolated) => {
+      if (isolated && (checks.contract || checks.frontend))
+        execFileSync(
+          'pnpm',
+          ['install', '--frozen-lockfile', '--ignore-scripts'],
+          {
+            stdio: 'inherit',
+            shell: process.platform === 'win32',
+          },
+        )
+      if (checks.contract) make('contract-check')
+      if (checks.rust.length) validate(plan(workspace(), checks.rust))
+      if (checks.frontend)
+        make(
+          '--allow-private',
+          checks.frontend === 'full' ? 'frontend-check' : 'knip-check',
+        )
+    })
   }
   const members = workspace()
   if (['check', 'clippy', 'test'].includes(action)) {
@@ -139,7 +147,7 @@ function validate(result, cratesOnly, dryRun) {
 }
 
 try {
-  main(process.argv[2], process.argv.slice(3))
+  await main(process.argv[2], process.argv.slice(3))
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1

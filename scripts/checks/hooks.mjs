@@ -1,6 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { posix } from 'node:path'
+import { existsSync, mkdtempSync, readFileSync, rmdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, posix } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 
 import { frontendScope, isFrontend } from './frontend.mjs'
 import { isRustInput, plan, workspace } from './rust.mjs'
@@ -93,7 +95,7 @@ function newBranchBase(ref, local, remote) {
   return git('merge-base', local, base)
 }
 
-function pushChecks(updates, head, pending) {
+function pushChecks(paths, pending) {
   const { contract } = JSON.parse(
     git('show', 'HEAD:scripts/contract/inputs.json'),
   )
@@ -104,18 +106,6 @@ function pushChecks(updates, head, pending) {
       posix.matchesGlob(glob.includes('**') ? nested : path, glob),
     )
   }
-  const relevant = (path) =>
-    isRustInput(path) || isContract(path) || isFrontend(path)
-  const changed = new Set()
-  for (const { commit, paths } of updates) {
-    if (!paths.some(relevant)) continue
-    if (commit !== head)
-      throw new Error(
-        'Check out the pushed commit before validating its changes.',
-      )
-    for (const path of paths) changed.add(path)
-  }
-  const paths = [...changed]
   const checks = {
     rust: paths.filter(isRustInput),
     contract: paths.some(isContract),
@@ -147,14 +137,123 @@ function pushChecks(updates, head, pending) {
   return checks
 }
 
-export function readPush(remote) {
+// Only exclude known unrelated sources. Unknown files invalidate every task.
+function remainingChecks(commit, checks, passed) {
+  for (const previous of passed) {
+    const paths = changedPaths(previous.commit, commit)
+    if (
+      previous.frontend === checks.frontend &&
+      paths.every((path) => /^(crates|src-tauri)\/.*\.rs$/.test(path))
+    )
+      checks.frontend = null
+    if (
+      !paths.every(
+        (path) =>
+          /^src\/.*\.tsx?$/.test(path) && path !== 'src/services/bindings.ts',
+      )
+    )
+      continue
+    if (previous.contract) checks.contract = false
+    if (
+      checks.rust.length === previous.rust.length &&
+      checks.rust.every((path) => previous.rust.includes(path))
+    )
+      checks.rust = []
+  }
+  return checks
+}
+
+export async function runPush(remote, validate) {
   if (!remote) throw new Error('Expected a remote from the Git pre-push hook')
   const updates = refUpdates(readFileSync(0, 'utf8'))
   if (!updates.length) return
-  const changes = updates.map(({ ref, local, remote: old }) => {
+  const head = git('rev-parse', 'HEAD')
+  const changes = new Map([[head, new Set()]])
+  for (const { ref, local, remote: old } of updates) {
     const base = /^0+$/.test(old) ? newBranchBase(ref, local, remote) : old
     const commit = git('rev-parse', '--verify', `${local}^{commit}`)
-    return { commit, paths: changedPaths(base, commit) }
-  })
-  return pushChecks(changes, git('rev-parse', 'HEAD'), pendingPaths())
+    if (!changes.has(commit)) changes.set(commit, new Set())
+    for (const path of changedPaths(base, commit)) changes.get(commit).add(path)
+  }
+  const root = process.cwd()
+  const passed = []
+  let directory
+  let interrupted
+  const cancel = (signal) => {
+    interrupted = signal
+  }
+  try {
+    for (const [commit, paths] of changes) {
+      if (!paths.size) continue
+      const local = commit === head
+      if (
+        !local &&
+        updates.length > 1 &&
+        git(
+          'diff',
+          '--name-only',
+          head,
+          commit,
+          '--',
+          'scripts/checks',
+          'scripts/contract/inputs.json',
+        )
+      )
+        throw new Error(
+          `Different validation rules at ${commit}; push it separately from its own checkout.`,
+        )
+      const pending = local ? pendingPaths() : []
+      const checks = remainingChecks(
+        commit,
+        pushChecks([...paths], pending),
+        passed,
+      )
+      if (!checks.rust.length && !checks.contract && !checks.frontend) continue
+      if (!local) {
+        if (updates.length === 1)
+          throw new Error(
+            'Check out the pushed commit before validating its changes.',
+          )
+        if (!directory) {
+          process.on('SIGINT', cancel)
+          process.on('SIGTERM', cancel)
+          directory = mkdtempSync(join(tmpdir(), 'verge-push-'))
+          git('worktree', 'add', '--quiet', '--detach', directory, commit)
+          // A hook in a linked checkout inherits Git paths pinned to that checkout.
+          delete process.env.GIT_DIR
+          delete process.env.GIT_WORK_TREE
+          delete process.env.GIT_INDEX_FILE
+          process.chdir(directory)
+        } else {
+          git('switch', '--quiet', '--detach', commit)
+        }
+        if (git('rev-parse', 'HEAD') !== commit || pendingPaths().length)
+          throw new Error(`Expected a clean checkout of ${commit}`)
+      }
+      console.log(`Validating ${commit}`)
+      validate(checks, !local)
+      if (!local) {
+        // Synchronous validators defer delivery of pending signals.
+        await setImmediate()
+        if (interrupted)
+          throw new Error(`Validation interrupted by ${interrupted}`)
+      }
+      // Only isolated checkouts install from the lockfile.
+      if (!pending.length)
+        passed.push({
+          commit,
+          ...checks,
+          frontend: local ? null : checks.frontend,
+        })
+    }
+  } finally {
+    if (directory) {
+      process.chdir(root)
+      if (existsSync(join(directory, '.git')))
+        git('worktree', 'remove', '--force', directory)
+      else if (existsSync(directory)) rmdirSync(directory)
+    }
+    process.off('SIGINT', cancel)
+    process.off('SIGTERM', cancel)
+  }
 }
