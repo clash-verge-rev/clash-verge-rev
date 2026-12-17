@@ -1,4 +1,5 @@
 mod chain;
+pub(crate) mod proxy_chain;
 
 use self::chain::load_chain_item;
 use crate::core::handle::Handle;
@@ -188,7 +189,7 @@ pub async fn render_runtime_config(
     );
     let dns_config = read_dns_settings(dns_override.enabled()).await;
     let RenderedConfig {
-        config,
+        mut config,
         exists_keys,
         logs,
         discarded_keys,
@@ -199,6 +200,9 @@ pub async fn render_runtime_config(
         clash_verge_profile_script::execute,
     )
     .await;
+    if let Ok(item) = profiles.get_item(profile_uid) {
+        proxy_chain::apply(&mut config, item);
+    }
     notify_discarded_keys(discarded_keys);
 
     Ok((config, exists_keys, logs, dns_override))

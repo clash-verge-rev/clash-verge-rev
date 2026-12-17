@@ -68,6 +68,11 @@
       }
     },
     "chain": {
+      "overview": "Proxy-Ketten",
+      "saved": "Gespeichert",
+      "disconnectAll": "Alle trennen",
+      "clearUnused": "Ungenutzte löschen",
+      "confirmClear": "Inaktive Ketten aus diesem Profil löschen ({{count}})? Aktive Ketten bleiben erhalten.",
       "header": "Proxy-Kette konfigurieren",
       "warning": "Eine Proxy-Kette verringert die Netzwerkgeschwindigkeit deutlich. Wenn Sie keinen klaren Bedarf haben oder diese Konfiguration nicht verstehen, lassen Sie sie deaktiviert.",
       "confirmEnable": "Verstanden, aktivieren",
@@ -76,8 +81,7 @@
       "instruction": "Klicken Sie die Knoten nacheinander an, um sie zur Proxy-Kette hinzuzufügen",
       "minimumNodes": "Eine Proxy-Kette braucht mindestens 2 Knoten",
       "minimumNodesHint": "Eine Proxy-Kette braucht mindestens 2 Knoten. Bitte fügen Sie einen weiteren Knoten hinzu.",
-      "connectFailed": "Verbindung mit der Proxy-Kette fehlgeschlagen",
-      "disconnectFailed": "Trennen der Proxy-Kette fehlgeschlagen",
+      "unavailable": "Kette nicht verfügbar. Ersetze die fehlenden Knoten.",
       "duplicateNode": "Der Proxy-Knoten ist bereits in der Kette",
       "entryNode": "Eingang",
       "exitNode": "Ausgang"

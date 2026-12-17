@@ -68,6 +68,11 @@
       }
     },
     "chain": {
+      "overview": "代理鏈總覽",
+      "saved": "已儲存",
+      "disconnectAll": "全部中斷",
+      "clearUnused": "清理未使用",
+      "confirmClear": "要刪除目前訂閱中 {{count}} 條未啟用的代理鏈嗎？已啟用的代理鏈會保留。",
       "header": "鏈式代理設定",
       "warning": "鏈式代理會顯著降低網速。如果您沒有明確的業務需求，或不了解此項設定，請保持關閉",
       "confirmEnable": "我明白，開啟",
@@ -76,8 +81,7 @@
       "instruction": "依序點擊節點新增到鏈式代理中",
       "minimumNodes": "鏈式代理至少需要 2 個節點",
       "minimumNodesHint": "鏈式代理至少需要 2 個節點，請再新增一個節點。",
-      "connectFailed": "連線鏈式代理失敗",
-      "disconnectFailed": "中斷鏈式代理失敗",
+      "unavailable": "代理鏈無法使用，請替換缺少的節點。",
       "duplicateNode": "該節點已在鏈式代理表中",
       "entryNode": "入口",
       "exitNode": "出口"

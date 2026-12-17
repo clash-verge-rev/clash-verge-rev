@@ -22,6 +22,10 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::cancel_update_download,
             cmd::restart_core,
             cmd::upgrade_clash_core,
+            cmd::is_clash_core_installed,
+            cmd::download_clash_core,
+            cmd::cancel_clash_core_download,
+            cmd::take_core_fallback_notice,
             cmd::get_runtime_state,
             cmd::get_pending_failures,
             cmd::get_sidecar_failure,
@@ -41,11 +45,9 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::get_proxy_view,
             cmd::get_runtime_yaml,
             cmd::get_runtime_logs,
-            cmd::get_runtime_proxy_chain_config,
-            cmd::update_proxy_chain_config_in_runtime,
             cmd::invoke_uwp_tool,
             cmd::copy_clash_env,
-            cmd::record_selected_node,
+            cmd::set_proxy_chain,
             cmd::switch_proxy_node,
             cmd::save_dns_config,
             cmd::apply_dns_config,
@@ -105,10 +107,6 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
 #[derive(serde::Serialize, serde::Deserialize, specta::Type)]
 #[serde(transparent)]
 pub struct YamlMapping(#[specta(type = std::collections::HashMap<String, JsonValue>)] pub serde_yaml_ng::Mapping);
-
-#[derive(serde::Serialize, serde::Deserialize, specta::Type)]
-#[serde(transparent)]
-pub struct YamlValue(#[specta(type = JsonValue)] pub serde_yaml_ng::Value);
 
 #[derive(serde::Serialize, specta::Type)]
 pub struct WebDavFile {

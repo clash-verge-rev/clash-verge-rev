@@ -68,16 +68,20 @@
       }
     },
     "chain": {
+      "overview": "プロキシチェーン一覧",
+      "saved": "保存済み",
+      "disconnectAll": "すべて切断",
+      "clearUnused": "未使用のチェーンを削除",
+      "confirmClear": "現在のプロファイルから無効なチェーンを {{count}} 件削除しますか？有効なチェーンは残ります。",
       "header": "Chain Proxy Config",
       "warning": "Chain proxy will significantly reduce network speed. If you do not have a clear business need, or do not understand this configuration, keep it disabled.",
       "confirmEnable": "I understand, enable",
-      "keepDisabled": "Keep disabled",
+      "keepDisabled": "無効のままにする",
       "empty": "Chain proxy will significantly reduce network speed. If you do not have a clear business need, or do not understand this configuration, keep it disabled.",
       "instruction": "Click nodes in order to add to proxy chain",
       "minimumNodes": "Chain proxy requires at least 2 nodes",
       "minimumNodesHint": "Chain proxy requires at least 2 nodes. Please add one more node.",
-      "connectFailed": "Failed to connect to proxy chain",
-      "disconnectFailed": "Failed to disconnect from proxy chain",
+      "unavailable": "プロキシチェーンを使用できません。見つからないノードを置き換えてください。",
       "duplicateNode": "Proxy node already exists in chain",
       "entryNode": "入口",
       "exitNode": "出口"
