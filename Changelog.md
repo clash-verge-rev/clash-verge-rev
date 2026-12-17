@@ -26,6 +26,7 @@
 <details>
 <summary><strong> 🐞 修复问题 </strong></summary>
 
+- 修复扩展脚本计算的监听端口可能导致配置校验失败
 
 </details>
 
