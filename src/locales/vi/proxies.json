@@ -68,6 +68,11 @@
       }
     },
     "chain": {
+      "overview": "Chuỗi proxy",
+      "saved": "Đã lưu",
+      "disconnectAll": "Ngắt kết nối tất cả",
+      "clearUnused": "Xóa chuỗi không dùng",
+      "confirmClear": "Xóa {{count}} chuỗi chưa bật trong hồ sơ này? Các chuỗi đang bật sẽ được giữ lại.",
       "header": "Cấu hình proxy chuỗi",
       "warning": "Proxy chuỗi sẽ làm giảm đáng kể tốc độ mạng. Nếu bạn không có nhu cầu rõ ràng hoặc không hiểu cấu hình này, hãy để tắt.",
       "confirmEnable": "Tôi đã hiểu, hãy bật",
@@ -76,8 +81,7 @@
       "instruction": "Bấm lần lượt vào các node để thêm vào chuỗi proxy",
       "minimumNodes": "Proxy chuỗi cần tối thiểu 2 node",
       "minimumNodesHint": "Proxy chuỗi cần tối thiểu 2 node. Vui lòng thêm một node nữa.",
-      "connectFailed": "Không kết nối được tới chuỗi proxy",
-      "disconnectFailed": "Không ngắt được kết nối khỏi chuỗi proxy",
+      "unavailable": "Chuỗi proxy không khả dụng. Hãy thay thế các nút bị thiếu.",
       "duplicateNode": "Node proxy này đã có trong chuỗi",
       "entryNode": "Đầu vào",
       "exitNode": "Đầu ra"
