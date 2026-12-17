@@ -185,7 +185,7 @@ export const selectChainMembers = (
   })
 }
 
-export const sameSource = (
+const sameSource = (
   left: ProxyNodeView['source'],
   right: ProxyNodeView['source'],
 ) =>
