@@ -213,9 +213,7 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
               startIcon={<SwitchAccessShortcutRounded />}
               loadingPosition="start"
               loading={upgrading}
-              disabled={
-                clash_core === 'clash-rs' || restarting || changingCore !== null
-              }
+              disabled={restarting || changingCore !== null}
               sx={{ marginRight: '8px' }}
               data-setting-target="core-upgrade"
               onClick={onUpgrade}

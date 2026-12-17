@@ -50,38 +50,30 @@ pub struct CoreUpgradeReport {
 pub async fn upgrade_core(force: bool) -> Result<CoreUpgradeReport> {
     let _serialized = UPGRADE_LOCK.lock().await;
     let core = Config::verge().await.latest_arc().get_valid_clash_core();
-    anyhow::ensure!(
-        matches!(core.as_str(), "verge-mihomo" | "verge-mihomo-alpha"),
-        "The built-in updater only supports Mihomo."
-    );
-    tracing::Span::current().record("core", tracing::field::display(&core));
-    let alpha = core.ends_with("-alpha");
+    let span = tracing::Span::current();
+    span.record("core", tracing::field::display(&core));
     let target = dirs::clash_core_path(&core)?;
-
-    // A core already broken by the in-place updater cannot report a version; upgrading is the repair.
-    let installed = read_core_version(&target).unwrap_or_else(|error| {
+    let (proxy, release) = CoreRelease::resolve(&core).await?;
+    let installed = release.installed_id(&target).await.unwrap_or_else(|error| {
         logging!(warn, Type::Core, "core upgrade: unreadable installed core: {error:#}");
-        std::string::String::new()
+        String::new()
     });
 
-    let (proxy, latest) = resolve_latest_version(alpha).await?;
-    let span = tracing::Span::current();
     span.record("from", tracing::field::display(&installed));
-    span.record("to", tracing::field::display(&latest));
-    logging!(debug, Type::Core, "core upgrade: latest version resolved via {proxy:?}");
+    span.record("to", release.id());
+    logging!(debug, Type::Core, "core upgrade: latest release resolved via {proxy:?}");
 
-    if !force && installed == latest {
+    if !force && installed == release.id() {
         return Ok(CoreUpgradeReport { upgraded: false });
     }
 
-    let package = download_package(proxy, &package_url(alpha, &latest)?, &|_| {}).await?;
-    let staged = stage_core(&target, &package, &latest)?;
+    let staged = release.stage(proxy, &target, &|_| {}).await?;
 
     // A hard link keeps the previous core reachable without touching the inode the running
     // core executes from, so publishing below stays one atomic rename.
     let rollback = target.with_file_name(format!(".{core}.rollback"));
     let _ = std::fs::remove_file(&rollback);
-    // Nothing to roll back to when the core we are replacing could not report a version.
+    // A missing or unreadable core can be repaired, but cannot serve as a rollback copy.
     let restorable = !installed.is_empty() && std::fs::hard_link(&target, &rollback).is_ok();
 
     // Decided before anything can crash: after a failed restart the mode reads NotRunning, which
@@ -210,14 +202,58 @@ async fn install_core(core: &str, target: &Path, on_event: &(dyn Fn(DownloadEven
     if let Some(directory) = target.parent() {
         std::fs::create_dir_all(directory).with_context(|| format!("failed to create {}", directory.display()))?;
     }
-    if core == IVerge::CLASH_RS {
-        let (proxy, release) = resolve_metadata(CLASH_RS_RELEASE, ClashRsRelease::parse).await?;
-        return release.stage(proxy, target, on_event).await?.publish(target);
+    let (proxy, release) = CoreRelease::resolve(core).await?;
+    release.stage(proxy, target, on_event).await?.publish(target)
+}
+
+enum CoreRelease {
+    Mihomo { alpha: bool, version: String },
+    ClashRs(ClashRsRelease),
+}
+
+impl CoreRelease {
+    async fn resolve(core: &str) -> Result<(ProxyType, Self)> {
+        if core == IVerge::CLASH_RS {
+            let (proxy, release) = resolve_metadata(CLASH_RS_RELEASE, ClashRsRelease::parse).await?;
+            return Ok((proxy, Self::ClashRs(release)));
+        }
+        let alpha = core.ends_with("-alpha");
+        let (proxy, version) = resolve_latest_version(alpha).await?;
+        Ok((proxy, Self::Mihomo { alpha, version }))
     }
-    let alpha = core.ends_with("-alpha");
-    let (proxy, latest) = resolve_latest_version(alpha).await?;
-    let package = download_package(proxy, &package_url(alpha, &latest)?, on_event).await?;
-    stage_core(target, &package, &latest)?.publish(target)
+
+    fn id(&self) -> &str {
+        match self {
+            Self::Mihomo { version, .. } => version,
+            Self::ClashRs(release) => &release.sha256,
+        }
+    }
+
+    async fn installed_id(&self, target: &Path) -> Result<String> {
+        match self {
+            Self::Mihomo { .. } => read_core_version(target),
+            Self::ClashRs(_) => {
+                // The latest tag moves, and the same version can be rebuilt with different bytes.
+                let path = target.to_owned();
+                tokio::task::spawn_blocking(move || clash_verge_service_ipc::management::sha256_file(&path)).await?
+            }
+        }
+    }
+
+    async fn stage(
+        &self,
+        proxy: ProxyType,
+        target: &Path,
+        on_event: &(dyn Fn(DownloadEvent) + Sync),
+    ) -> Result<StagedCore> {
+        match self {
+            Self::Mihomo { alpha, version } => {
+                let package = download_package(proxy, &package_url(*alpha, version)?, on_event).await?;
+                stage_core(target, &package, version)
+            }
+            Self::ClashRs(release) => release.stage(proxy, target, on_event).await,
+        }
+    }
 }
 
 struct ClashRsRelease {
@@ -616,7 +652,7 @@ fn read_core_version(path: &Path) -> Result<std::string::String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ClashRsRelease, is_usable_version, package_url, verify_sha256};
+    use super::{ClashRsRelease, CoreRelease, is_usable_version, package_url, verify_sha256};
 
     #[test]
     fn clash_rs_requires_the_native_asset_and_verified_bytes() -> anyhow::Result<()> {
@@ -634,6 +670,23 @@ mod tests {
         assert!(verify_sha256(b"abcd", &parsed.sha256, &parsed.asset).is_err());
         release["assets"][0]["digest"] = serde_json::Value::Null;
         assert!(ClashRsRelease::parse(&release.to_string()).is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn clash_rs_update_compares_the_installed_bytes_with_the_release_digest() -> anyhow::Result<()> {
+        let release = CoreRelease::ClashRs(ClashRsRelease {
+            asset: "clash-rs".into(),
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into(),
+            license_sha256: String::new(),
+        });
+        let (path, file) = super::create_staging_file(&std::env::temp_dir(), std::ffi::OsStr::new("clash-rs"))?;
+        drop(file);
+        let installed = super::StagedCore { path };
+        std::fs::write(&installed.path, b"abc")?;
+        assert_eq!(release.installed_id(&installed.path).await?, release.id());
+        std::fs::write(&installed.path, b"abd")?;
+        assert_ne!(release.installed_id(&installed.path).await?, release.id());
         Ok(())
     }
 
