@@ -26,6 +26,7 @@
 <details>
 <summary><strong> 🐞 修复问题 </strong></summary>
 
+- 修复开机时加载地理规则较慢导致内核启动失败
 
 </details>
 
