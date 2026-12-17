@@ -9,6 +9,7 @@ pub use policy::RemoteUpdate;
 pub use subscription_schedule::SubscriptionSchedule;
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use tristr::alias::String;
 
 macro_rules! patch_opt_field {
@@ -36,6 +37,8 @@ pub struct PrfItem {
     pub url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selected: Option<Vec<PrfSelected>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub proxy_chains: BTreeMap<String, ProxyChain>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extra: Option<PrfExtra>,
     pub updated: Option<usize>,
@@ -45,6 +48,13 @@ pub struct PrfItem {
     pub home: Option<String>,
     #[serde(skip)]
     pub file_data: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, specta::Type)]
+pub struct ProxyChain {
+    pub name: String,
+    pub nodes: Vec<String>,
+    pub previous: Option<String>,
 }
 
 #[derive(Default, Debug, Clone, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
@@ -129,6 +139,14 @@ impl PrfItem {
     current_field!(current_rules, rules);
     current_field!(current_proxies, proxies);
     current_field!(current_groups, groups);
+
+    pub fn selected_chains(&self) -> impl Iterator<Item = (&str, &ProxyChain)> {
+        self.selected.iter().flatten().filter_map(|pick| {
+            let group = pick.name.as_deref()?;
+            let chain = self.proxy_chains.get(group)?;
+            (pick.now.as_ref() == Some(&chain.name)).then_some((group, chain))
+        })
+    }
 }
 
 /// Define the `profiles.yaml` schema
