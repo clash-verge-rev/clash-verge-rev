@@ -176,7 +176,7 @@ fn eval_script(script: &str, config_json: &serde_json::Value, name: &String) -> 
     if !result.is_object() {
         return bail("main function should return object".to_owned());
     }
-    let result = match result.to_json(&mut context) {
+    let mut result = match result.to_json(&mut context) {
         Ok(Some(result)) => result,
         Ok(None) => return bail("main function should return object".to_owned()),
         Err(err) => {
@@ -192,6 +192,7 @@ fn eval_script(script: &str, config_json: &serde_json::Value, name: &String) -> 
         return bail("Script result exceeds maximum allowed size".to_owned());
     }
 
+    normalize_script_integers(&mut result);
     match serde_json::from_value::<Mapping>(result) {
         Ok(config) => (Ok(config), take_logs()),
         Err(err) => {
@@ -202,6 +203,25 @@ fn eval_script(script: &str, config_json: &serde_json::Value, name: &String) -> 
             );
             bail("Script execution failed".to_owned())
         }
+    }
+}
+
+// Boa can store integer results as Float64. Mihomo rejects YAML like `port: 27295.0`.
+fn normalize_script_integers(value: &mut serde_json::Value) {
+    const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
+    match value {
+        serde_json::Value::Object(map) => map.values_mut().for_each(normalize_script_integers),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(normalize_script_integers),
+        serde_json::Value::Number(n) if n.is_f64() => {
+            if let Some(f) = n.as_f64()
+                && f.abs() <= MAX_SAFE_INTEGER
+                && f.fract() == 0.0
+            {
+                *n = (f as i64).into();
+            }
+        }
+        _ => {}
     }
 }
 
@@ -262,6 +282,22 @@ mod tests {
         ] {
             assert_eq!(super::json_approx_size(&number), number.to_string().len());
         }
+    }
+
+    #[test]
+    fn computed_listener_ports_remain_integers() {
+        let (result, _) = eval_script(
+            r"function main() {
+                const port = 20000 + ((-1 >>> 0) % 10000);
+                return { listeners: [{ port }, { port: String(port) }], ratio: 1.25 };
+            }",
+            &serde_json::json!({}),
+            &"profile".into(),
+        );
+        let config = result.unwrap();
+        assert_eq!(config["listeners"][0]["port"].as_u64(), Some(27295));
+        assert_eq!(config["listeners"][1]["port"].as_str(), Some("27295"));
+        assert_eq!(config["ratio"].as_f64(), Some(1.25));
     }
 
     #[test]
