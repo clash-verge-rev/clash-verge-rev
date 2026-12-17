@@ -50,7 +50,10 @@ fn sidecar_config_without_tun(yaml: &str) -> Result<std::string::String> {
     Ok(mihomo_yaml::serialize(&config)?)
 }
 
-const SIDECAR_READINESS_ATTEMPTS: usize = 30;
+// A missing IPC endpoint fails immediately while Mihomo is still loading geodata.
+const SIDECAR_READINESS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+const SIDECAR_READINESS_ATTEMPTS: usize =
+    (SIDECAR_READINESS_TIMEOUT.as_millis() / SIDECAR_READINESS_INTERVAL.as_millis()) as usize + 1;
 
 #[cfg(target_os = "windows")]
 async fn retry_service_start<Start, StartFuture>(
@@ -118,6 +121,7 @@ where
     let attempts = NonZeroUsize::new(max_attempts)
         .context("sidecar readiness was configured with no attempts")
         .context("Mihomo API did not become ready")?;
+    let deadline = tokio::time::Instant::now() + SIDECAR_READINESS_TIMEOUT;
     retry(RetryPolicy::fixed(attempts, retry_delay), |attempt| {
         let future = probe();
         async move {
@@ -129,7 +133,11 @@ where
                     attempt + 1,
                     max_attempts
                 );
-                RetryError::Retry(error)
+                if tokio::time::Instant::now() >= deadline {
+                    RetryError::Stop(error)
+                } else {
+                    RetryError::Retry(error)
+                }
             })
         }
     })
@@ -248,8 +256,8 @@ impl CoreManager {
             )
         })?;
         let (terminated, termination) = tokio::sync::oneshot::channel();
-        let exit = execution.release_after_exit(child.pid(), termination);
-        self.sidecar.lock().exit = Some(share_exit(exit));
+        let exit = share_exit(execution.release_after_exit(child.pid(), termination));
+        self.sidecar.lock().exit = Some(exit.clone());
         #[cfg(target_os = "windows")]
         let job = {
             match create_and_assign_sidecar_job(child.pid()) {
@@ -320,8 +328,19 @@ impl CoreManager {
             .await
             .context("Mihomo readiness probe timed out")??;
             Ok(())
-        })
-        .await;
+        });
+        let readiness = tokio::select! {
+            biased;
+            result = exit => {
+                if result.is_ok() {
+                    proxy_control::stop_guard().await;
+                    self.core_stopped();
+                    anyhow::bail!("Sidecar exited before the Mihomo API became ready");
+                }
+                result.context("Sidecar exit monitoring failed")
+            }
+            result = readiness => result,
+        };
         if let Err(readiness_error) = readiness {
             proxy_control::stop_guard().await;
             self.core_stopped();
