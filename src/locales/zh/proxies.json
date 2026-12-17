@@ -20,8 +20,8 @@
       }
     },
     "rules": {
-      "title": "代理规则",
-      "select": "选择规则"
+      "title": "代理组",
+      "select": "切换组"
     },
     "labels": {
       "proxyCount": "节点数量",
@@ -68,16 +68,20 @@
       }
     },
     "chain": {
+      "overview": "代理链概览",
+      "saved": "已保存",
+      "disconnectAll": "全部断开",
+      "clearUnused": "清理未使用",
+      "confirmClear": "删除当前订阅中 {{count}} 条未启用的代理链？已启用的代理链会保留。",
       "header": "代理链配置",
       "warning": "链式代理会显著降低网速。如果您没有明确的业务需求，或不了解此项配置，请保持关闭",
       "confirmEnable": "我明白，开启",
       "keepDisabled": "保持关闭",
       "empty": "链式代理会显著降低网速。如果您没有明确的业务需求，或不了解此项配置，请保持关闭",
-      "instruction": "顺序点击节点添加到代理链中",
+      "instruction": "依次点击节点添加到代理链，点击链中的节点名称可替换。",
       "minimumNodes": "链式代理至少需要 2 个节点",
       "minimumNodesHint": "链式代理至少需要 2 个节点，请再添加一个节点。",
-      "connectFailed": "连接链式代理失败",
-      "disconnectFailed": "断开链式代理失败",
+      "unavailable": "代理链不可用，请替换缺失的节点。",
       "duplicateNode": "该节点已在链式代理表中",
       "entryNode": "入口",
       "exitNode": "出口"
