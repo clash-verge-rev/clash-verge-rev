@@ -182,9 +182,21 @@ struct FieldFingerprints {
 }
 
 fn fingerprint(value: Option<&Value>) -> Option<u64> {
+    const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
     let value = value?;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    value.hash(&mut hasher);
+    // A script can return an unchanged setting such as 60.0 as the integer 60.
+    if let Value::Number(n) = value
+        && n.is_f64()
+        && let Some(f) = n.as_f64()
+        && f.abs() <= MAX_SAFE_INTEGER
+        && f.fract() == 0.0
+    {
+        Value::from(f as i64).hash(&mut hasher);
+    } else {
+        value.hash(&mut hasher);
+    }
     Some(hasher.finish())
 }
 
@@ -1190,6 +1202,16 @@ mod tests {
 
     fn mapping(yaml: &str) -> serde_yaml_ng::Mapping {
         serde_yaml_ng::from_str(yaml).expect("test config should be valid")
+    }
+
+    #[test]
+    fn integer_formatting_does_not_trigger_a_dns_override_warning() {
+        let settings = mapping("dns: {fake-ip-ttl: 60.0}");
+        let fields = AuthoritativeFields::capture(&settings, &[], settings.clone());
+        let discarded = |yaml| fields.overridden(&fields.fingerprints, &fields.current(&mapping(yaml)));
+
+        assert!(discarded("dns: {fake-ip-ttl: 60}").is_empty());
+        assert_eq!(discarded("dns: {fake-ip-ttl: 61}"), [String::from("dns.fake-ip-ttl")]);
     }
 
     fn apply_script_fixture(script: String, input: serde_json::Value, _: String) -> Ready<ScriptOutcome> {

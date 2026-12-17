@@ -289,7 +289,8 @@ mod tests {
         let (result, _) = eval_script(
             r"function main() {
                 const port = 20000 + ((-1 >>> 0) % 10000);
-                return { listeners: [{ port }, { port: String(port) }], ratio: 1.25 };
+                const max = Number.MAX_SAFE_INTEGER;
+                return { listeners: [{ port }, { port: String(port) }], ratio: 1.25, bounds: [max, max + 1] };
             }",
             &serde_json::json!({}),
             &"profile".into(),
@@ -298,6 +299,8 @@ mod tests {
         assert_eq!(config["listeners"][0]["port"].as_u64(), Some(27295));
         assert_eq!(config["listeners"][1]["port"].as_str(), Some("27295"));
         assert_eq!(config["ratio"].as_f64(), Some(1.25));
+        assert_eq!(config["bounds"][0].as_u64(), Some(9_007_199_254_740_991));
+        assert!(config["bounds"][1].is_f64());
     }
 
     #[test]
