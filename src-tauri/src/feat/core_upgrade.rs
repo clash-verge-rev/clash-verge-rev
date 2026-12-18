@@ -31,6 +31,7 @@ use binaries::Binary;
 
 const PROXIES: &[ProxyType] = &[ProxyType::Localhost, ProxyType::System, ProxyType::None];
 const VERSION_TIMEOUT_SECS: u64 = 20;
+const MAX_VERSION_BYTES: usize = 128;
 const PACKAGE_STALL_SECS: u64 = 30;
 /// Well above any real core package, low enough that a wrong response cannot exhaust memory.
 const MAX_PACKAGE_BYTES: usize = 64 * 1024 * 1024;
@@ -272,6 +273,47 @@ impl Binary {
         }
     }
 
+    async fn resolve_metadata(&self, proxies: &[ProxyType]) -> Result<(ProxyType, Release)> {
+        let mut last_error = None;
+        for &proxy in proxies {
+            match self.fetch_release(proxy).await {
+                Ok(release) => return Ok((proxy, release)),
+                Err(error) => {
+                    logging!(
+                        debug,
+                        Type::Core,
+                        "core upgrade: metadata via {proxy:?} failed: {error:#}"
+                    );
+                    last_error = Some(error);
+                }
+            }
+        }
+        Err(last_error.unwrap_or_else(|| anyhow!("no proxy candidates")))
+            .with_context(|| format!("failed to resolve core metadata from {}", self.metadata))
+    }
+
+    async fn fetch_release(&self, proxy: ProxyType) -> Result<Release> {
+        let network = NetworkManager::new();
+        let response = network
+            .get(&self.metadata, proxy, Some(VERSION_TIMEOUT_SECS), None, false)
+            .await?;
+        anyhow::ensure!(
+            response.status().is_success(),
+            "{} returned status {}",
+            self.metadata,
+            response.status()
+        );
+        if let Some(url) = &self.version_url {
+            let bytes = network
+                .get_bytes(url, proxy, VERSION_TIMEOUT_SECS, MAX_VERSION_BYTES, &|_, _| {})
+                .await
+                .with_context(|| format!("failed to download {url}"))?;
+            self.native_release(response.text(), &bytes)
+        } else {
+            self.parse_archive(response.text())
+        }
+    }
+
     async fn prepare(
         &self,
         target: &Path,
@@ -281,9 +323,7 @@ impl Binary {
         proxies: &[ProxyType],
     ) -> Result<PreparedCore> {
         // Resolve once so every source must serve the same version and digest.
-        let (proxy, release) = resolve_metadata(&self.metadata, proxies, |body| self.parse_release(body))
-            .await
-            .with_context(|| format!("failed to resolve core metadata from {}", self.metadata))?;
+        let (proxy, release) = self.resolve_metadata(proxies).await?;
         let mut errors = Vec::new();
         for source in &self.sources {
             let root = source.trim_end_matches('/');
@@ -356,46 +396,6 @@ fn verify_sha256(bytes: &[u8], expected: &str, name: &str) -> Result<()> {
     let actual = crate::utils::help::hex_encode(&Sha256::digest(bytes));
     anyhow::ensure!(actual == expected, "SHA256 mismatch for {name}");
     Ok(())
-}
-
-async fn resolve_metadata<T>(
-    url: &str,
-    proxies: &[ProxyType],
-    parse: impl Fn(&str) -> Result<T>,
-) -> Result<(ProxyType, T)> {
-    let mut last_error = None;
-
-    for &proxy in proxies {
-        let attempt = NetworkManager::new()
-            .get(url, proxy, Some(VERSION_TIMEOUT_SECS), None, false)
-            .await;
-
-        match attempt {
-            Ok(response) if response.status().is_success() => match parse(response.text()) {
-                Ok(value) => return Ok((proxy, value)),
-                Err(error) => last_error = Some(error),
-            },
-            Ok(response) => {
-                logging!(
-                    debug,
-                    Type::Core,
-                    "core upgrade: version probe via {proxy:?}: status {}",
-                    response.status()
-                );
-                last_error = Some(anyhow!("{url} returned status {}", response.status()));
-            }
-            Err(error) => {
-                logging!(
-                    debug,
-                    Type::Core,
-                    "core upgrade: version probe via {proxy:?} failed: {error:#}"
-                );
-                last_error = Some(error.context(format!("{proxy:?} could not reach {url}")));
-            }
-        }
-    }
-
-    Err(last_error.unwrap_or_else(|| anyhow!("failed to read the latest core version from {url}")))
 }
 
 /// Versions and platform suffixes must each stay within a single URL segment.
@@ -621,13 +621,7 @@ fn parse_version(stdout: &str, clash_rs: bool) -> Option<String> {
         return None;
     }
     let version = fields.next()?;
-    if !version.starts_with(|c: char| c.is_ascii_digit()) {
-        return None;
-    }
-    if let Some((_, sha)) = version.split_once("-alpha+sha.") {
-        return (!sha.is_empty() && sha.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("alpha-{sha}"));
-    }
-    Some(format!("v{version}"))
+    (fields.next().is_none() && version.starts_with(|c: char| c.is_ascii_digit())).then(|| version.to_owned())
 }
 
 #[cfg(test)]
@@ -640,9 +634,13 @@ mod tests {
         for (stdout, clash_rs, expected) in [
             ("Mihomo Meta v1.19.35 windows amd64", false, Some("v1.19.35")),
             ("Mihomo Meta alpha-148bb6b windows amd64", false, Some("alpha-148bb6b")),
-            ("clash-rs 0.13.0", true, Some("v0.13.0")),
-            ("clash-rs 0.13.0-alpha+sha.62e1d0f", true, Some("alpha-62e1d0f")),
-            ("clash-rs 0.13.0-alpha+sha.", true, None),
+            ("clash-rs 0.13.0", true, Some("0.13.0")),
+            (
+                "clash-rs 0.13.0-alpha+sha.62e1d0f",
+                true,
+                Some("0.13.0-alpha+sha.62e1d0f"),
+            ),
+            ("clash-rs 0.13.0 extra", true, None),
             ("Mihomo Meta v1.19.35", true, None),
         ] {
             assert_eq!(parse_version(stdout, clash_rs).as_deref(), expected);

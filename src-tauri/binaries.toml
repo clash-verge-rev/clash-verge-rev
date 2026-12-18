@@ -53,8 +53,9 @@ targets.x86_64 = "darwin-amd64-v1-go122"
 targets.aarch64 = "darwin-arm64-go122"
 
 [core.clash-rs]
-metadata_type = "githubapi"
-metadata = "https://api.github.com/repos/oxi-proxy/clash-rs/releases/latest"
+metadata_type = "sumsfile"
+metadata = "https://github.com/oxi-proxy/clash-rs/releases/latest/download/SHA256SUMS"
+version_url = "https://github.com/oxi-proxy/clash-rs/releases/latest/download/version.txt"
 
 [[core.clash-rs.windows]]
 sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
@@ -76,8 +77,9 @@ targets.x86_64 = "x86_64-apple-darwin"
 targets.aarch64 = "aarch64-apple-darwin"
 
 [core.clash-rs-alpha]
-metadata_type = "githubapi"
-metadata = "https://api.github.com/repos/oxi-proxy/clash-rs/releases/tags/latest"
+metadata_type = "sumsfile"
+metadata = "https://github.com/oxi-proxy/clash-rs/releases/download/latest/SHA256SUMS"
+version_url = "https://github.com/oxi-proxy/clash-rs/releases/download/latest/version.txt"
 
 [[core.clash-rs-alpha.windows]]
 sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
