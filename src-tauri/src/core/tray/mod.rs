@@ -420,6 +420,17 @@ impl Tray {
         #[cfg(not(target_os = "macos"))]
         let builder = builder.icon(icon);
 
+        #[cfg(target_os = "linux")]
+        let builder = {
+            // GNOME AppIndicators defers updates until the menu opens, but GNOME cannot open an empty menu.
+            let texts = MenuTexts::new();
+            let menu = tauri::menu::MenuBuilder::new(app_handle)
+                .text(MenuIds::DASHBOARD, texts.dashboard)
+                .text(MenuIds::EXIT, texts.exit)
+                .build()?;
+            builder.menu(&menu)
+        };
+
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         let show_menu_on_left_click = verge.tray_event.as_ref().is_some_and(|v| v == "tray_menu");
 

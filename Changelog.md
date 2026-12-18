@@ -35,6 +35,10 @@
 - 修复 macOS 关闭主窗口时系统菜单栏上下跳动
 - 修复 macOS 托盘图标过大
 
+**🐧 Linux**
+
+- 修复 Linux GNOME 桌面下点击托盘图标无法打开菜单
+
 </details>
 
 <details>
