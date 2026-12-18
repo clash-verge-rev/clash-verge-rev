@@ -16,12 +16,9 @@
   dependency, portability, testing, or ownership boundary. Keep a module when
   the proposed boundary only relocates implementation or introduces a
   pass-through API.
-- Keep capability crates independent by default. Compose peer capabilities in
-  the application and pass inputs or callbacks through the consumer's API.
-  Depend on another workspace crate for foundational mechanisms such as logging
-  and task primitives, or for a shared domain contract required to enforce the
-  same invariant. Keep tightly coupled rules together when separating them
-  would duplicate that contract or split its ownership.
+- Extend the crate that owns the invariant before creating another one.
+  Keep tightly coupled rules together when separating them would duplicate
+  a contract or split its ownership.
 - Keep dependencies pointing toward domain and application contracts. Resolve
   app paths and read current settings at the application boundary. Pass in the
   required values, resources, or callbacks. For example,
@@ -30,6 +27,20 @@
 - Run framework-independent tests without starting the desktop app. A platform
   adapter can own runtime startup when its resource lifetime requires it, as
   [signal](clash-verge-signal/src/lib.rs) does for Linux shutdown.
+
+## Keep crates independent
+
+- Under `crates/`, the only permitted dependency on another workspace member
+  is `clash-verge-logging`. Logging itself must not depend on any other member.
+  This covers normal, build, and dev dependencies, including optional,
+  renamed, and target-specific entries. Crates can still inherit external
+  dependency versions and lints from the workspace.
+- Compose capabilities in the application. Translate one crate's output into
+  the next crate's inputs there. Do not reach into a sibling or `src-tauri`
+  for source files, generated bindings, or test fixtures.
+- Pass only the values or operations a capability needs. For example, the
+  application loads profile data and supplies render inputs; the renderer
+  need not know the profile store or how to load it.
 
 ## Design the API
 
@@ -56,11 +67,11 @@
 
 ## Own background work
 
-- Give ordered start, replacement, and cleanup to one task owner. Reuse
-  [`clash-verge-task`](clash-verge-task/src/lib.rs) for coalescing scheduled jobs
-  and replaceable sessions. Keep domain policy, execution callbacks, and runtime
-  startup at the call site. Select a driver whose delivery guarantees match the
-  caller's needs.
+- Give ordered start, replacement, and cleanup to one task owner. In the
+  application, use [`clash-verge-task`](clash-verge-task/src/lib.rs) for
+  coalescing scheduled jobs and replaceable sessions. Keep domain policy,
+  execution callbacks, and runtime startup at the call site. Select a driver
+  whose delivery guarantees match the caller's needs.
 - Use typed inputs. Coalesce only when intermediate requests may be skipped.
   Reply with the actual outcome when a caller waits for completion. Preserve
   transaction boundaries and keep the reply path free of locks held by the
@@ -69,6 +80,16 @@
 - Distinguish requested effects from completed effects in typed outcomes.
   Define how failures, cancellation, and timeouts affect publication, retry,
   rollback, or reconciliation.
+
+## Verify independence
+
+- Check dependency declarations even when inactive on the host. Build and
+  test each affected crate separately: a combined build can mask missing
+  features. Crate tests must not require a running app, Core or user config.
+- Exercise the public contract with crate-local inputs. Separately verify
+  the production caller, especially which inputs it passes and when it
+  persists or publishes results. A successful build alone does not verify
+  these effects.
 
 ## Validate new crates
 
@@ -81,8 +102,6 @@
 - Fuzz the final candidate again. Use the baseline corpus and compare outputs,
   diagnostics, and errors with the baseline where behavior should be preserved.
 
-Verify the extracted contract through its public API when practical. Use
-`cargo test -p <crate>` for focused tests and keep native behavior checks at the
-app boundary. For timing, prefer Tokio's paused clock for task drivers or a
+For timing, prefer Tokio's paused clock for task drivers or a
 small clock interface where time is an input, as in
 [`clash-verge-limiter`](clash-verge-limiter/src/lib.rs).
