@@ -223,7 +223,7 @@ impl IProfiles {
         true
     }
 
-    pub fn plan_delete_item(&mut self, uid: &str) -> Result<ProfileDeletePlan, ProfileNotFound> {
+    pub fn remove_item_and_plan_cleanup(&mut self, uid: &str) -> Result<ProfileDeletePlan, ProfileNotFound> {
         let deleting_current = self.current.as_deref().is_none_or(|current| current == uid);
         let missing_profile = || ProfileNotFound { uid: uid.to_owned() };
         let items = self.items.as_mut().ok_or_else(missing_profile)?;
@@ -411,7 +411,7 @@ items:
   - {uid: next, type: local, file: next.yaml}
 ",
         )?;
-        let plan = profiles.plan_delete_item("active")?;
+        let plan = profiles.remove_item_and_plan_cleanup("active")?;
         assert!(plan.deleting_current);
         assert_eq!(
             plan.files,

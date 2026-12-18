@@ -161,7 +161,7 @@ pub async fn delete_profile(index: std::string::String) -> CmdResult {
     let result = profiles
         .with_data_modify::<_, _, _, anyhow::Error>(|mut candidate| async move {
             let original = candidate.clone();
-            let plan = candidate.plan_delete_item(&index)?;
+            let plan = candidate.remove_item_and_plan_cleanup(&index)?;
             let should_update = plan.deleting_current;
             let guard = if should_update {
                 match CoreManager::global()
