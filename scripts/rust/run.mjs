@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 
-import { readPush } from './hooks.mjs'
+import { frontendScope, readPush } from './hooks.mjs'
 import {
   changedPaths,
   checkBoundaries,
@@ -19,6 +19,11 @@ function make(...task) {
 }
 
 function main(action, args) {
+  if (action === 'frontend-scope') {
+    if (args.length !== 1) throw new Error('Expected one base revision')
+    console.log(frontendScope(changedPaths(args[0], 'HEAD')) ?? 'none')
+    return
+  }
   if (action === 'format-staged') {
     const paths = stagedPaths().filter(
       (path) => isRustInput(path) && path.endsWith('.rs'),
@@ -32,7 +37,11 @@ function main(action, args) {
     if (!checks) return
     if (checks.contract) make('contract-check')
     if (checks.rust.length) validate(plan(workspace(), checks.rust))
-    if (checks.frontend) make('--allow-private', 'frontend-check')
+    if (checks.frontend)
+      make(
+        '--allow-private',
+        checks.frontend === 'full' ? 'frontend-check' : 'knip-check',
+      )
     return
   }
   const members = workspace()

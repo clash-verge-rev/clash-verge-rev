@@ -12,9 +12,27 @@ import {
 
 const git = (...args) =>
   execFileSync('git', args, { encoding: 'utf8' }).replace(/\n$/, '')
-const isFrontend = (path) =>
-  /\.(jsx?|tsx?|[mc][jt]s|json|s?css|sass|html)$/.test(path) ||
-  /^pnpm-(lock|workspace)\.yaml$/.test(path)
+
+const isFrontendApp = (path) =>
+  (/^(src|tests)\//.test(path) && !/\.mdx?$/.test(path)) ||
+  path === '.github/workflows/frontend-check.yml' ||
+  /^(package\.json|pnpm-(lock|workspace)\.yaml|\.npmrc)$/.test(path) ||
+  /^(biome|knip|tsconfig(\.[^/]+)?)\.jsonc?$/.test(path) ||
+  /^(eslint|vite|vitest)\.config\.[^/]+$/.test(path) ||
+  /^scripts\/(generate-i18n-keys|cleanup-unused-i18n|check-architecture|gen-contract)\.mjs$/.test(
+    path,
+  )
+const isFrontendScript = (path) =>
+  path === 'makefiles/frontend.toml' ||
+  /^scripts(-workflow)?\/.*\.(jsx?|tsx?|[mc][jt]s|json|s?css|sass|html)$/.test(
+    path,
+  )
+const isFrontend = (path) => isFrontendApp(path) || isFrontendScript(path)
+
+export function frontendScope(paths) {
+  if (paths.some(isFrontendApp)) return 'full'
+  return paths.some(isFrontendScript) ? 'scripts' : null
+}
 
 function refUpdates(input) {
   const updates = []
@@ -101,7 +119,7 @@ function pushChecks(updates, head, pending) {
   const checks = {
     rust: paths.filter(isRustInput),
     contract: paths.some(isContract),
-    frontend: paths.some(isFrontend),
+    frontend: frontendScope(paths),
   }
   const members =
     (checks.rust.length || checks.contract) && pending.some(isRustInput)
@@ -109,7 +127,11 @@ function pushChecks(updates, head, pending) {
       : null
   const desktopOnly = members && !plan(members, checks.rust).boundaries
   const dirty = pending.find((path) => {
-    if (path.startsWith('.github/workflows/') || path.endsWith('.md'))
+    if (
+      (path.startsWith('.github/workflows/') &&
+        path !== '.github/workflows/frontend-check.yml') ||
+      path.endsWith('.md')
+    )
       return false
     if (path === 'Makefile.toml' || path.startsWith('makefiles/'))
       return Boolean(checks.rust.length || checks.contract || checks.frontend)
