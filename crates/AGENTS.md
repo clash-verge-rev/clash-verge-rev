@@ -32,6 +32,11 @@
   speculative DTOs or generic helpers. Use closures for single operations,
   traits for cooperating methods, `impl Future` for caller scheduling and
   dynamic dispatch for heterogeneous implementations.
+- Read changed APIs at real call sites. Name operations for their effects,
+  including mutation and resource acquisition. Make argument roles, precedence
+  and outcomes clear. Use named fields or variants when positional flags,
+  placeholders or tuples hide a meaningful distinction. Keep simple predicates
+  simple and avoid forwarding layers that add no contract.
 - Expose snapshots, operations or guards. Avoid redundant cloning and
   serialization without weakening snapshot or transaction isolation. Measure
   before adding inline hints, pools, caches or parallelism for speed.
