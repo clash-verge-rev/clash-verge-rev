@@ -12,19 +12,11 @@ struct Manifest {
     core: HashMap<String, Platforms>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-enum MetadataType {
-    SumsFile,
-    GithubApi,
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Platforms {
-    metadata: String,
-    version_url: Option<String>,
-    metadata_type: MetadataType,
+    checksums: Option<String>,
+    version_file: Option<String>,
     #[serde(default)]
     windows: Vec<ArchitectureGroup>,
     #[serde(default)]
@@ -42,39 +34,20 @@ struct ArchitectureGroup {
 
 pub(super) struct Binary {
     pub sources: Vec<String>,
-    pub metadata: String,
-    pub version_url: Option<String>,
+    pub release_url: reqwest::Url,
+    version_only: bool,
     pub clash_rs: bool,
-    metadata_type: MetadataType,
     alpha: bool,
     pub asset: String,
     pub extension: &'static str,
 }
 
-#[derive(Deserialize)]
-struct GithubRelease {
-    tag_name: String,
-    draft: bool,
-    prerelease: bool,
-    assets: Vec<GithubAsset>,
-}
-
-#[derive(Deserialize)]
-struct GithubAsset {
-    name: String,
-    digest: Option<String>,
-}
-
-fn sha256(hash: Option<&str>, name: &str) -> Result<String> {
-    hash.filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-        .map(str::to_ascii_lowercase)
-        .with_context(|| format!("missing or invalid SHA256 for {name}"))
-}
-
-impl GithubAsset {
-    fn sha256(&self) -> Option<&str> {
-        self.digest.as_deref()?.strip_prefix("sha256:")
-    }
+fn sha256(hash: &str, name: &str) -> Result<String> {
+    ensure!(
+        hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid SHA256 for {name}"
+    );
+    Ok(hash.to_ascii_lowercase())
 }
 
 fn checksums(body: &str) -> impl Iterator<Item = (&str, &str)> {
@@ -92,7 +65,7 @@ fn digest(body: &str, name: &str) -> Result<String> {
         .next()
         .with_context(|| format!("missing {name} in SHA256SUMS"))?;
     ensure!(matches.next().is_none(), "duplicate {name} in SHA256SUMS");
-    sha256(Some(hash), name)
+    sha256(hash, name)
 }
 
 fn stable_version(version: &str) -> bool {
@@ -104,25 +77,18 @@ fn stable_version(version: &str) -> bool {
 
 impl Binary {
     pub fn parse_archive(&self, body: &str) -> Result<Release> {
-        match self.metadata_type {
-            MetadataType::SumsFile => self.mihomo_release(checksums(body).map(|(file, hash)| (file, Some(hash)))),
-            MetadataType::GithubApi => {
-                let release: GithubRelease = serde_json::from_str(body).context("invalid GitHub release metadata")?;
-                ensure!(
-                    !release.draft && release.prerelease == self.alpha,
-                    "wrong release channel for {}",
-                    self.asset
-                );
-                let parsed =
-                    self.mihomo_release(release.assets.iter().map(|asset| (asset.name.as_str(), asset.sha256())))?;
-                ensure!(
-                    parsed.tag == release.tag_name,
-                    "Mihomo asset does not match tag {}",
-                    release.tag_name
-                );
-                Ok(parsed)
-            }
+        if self.version_only {
+            let version = body.trim();
+            ensure!(stable_version(version), "invalid stable version in version.txt");
+            return Ok(Release {
+                tag: version.to_owned(),
+                version: version.to_owned(),
+                asset: format!("{}-{version}.{}", self.asset, self.extension),
+                sha256: None,
+                native: None,
+            });
         }
+        self.mihomo_release(checksums(body))
     }
 
     pub fn native_release(&self, sums: &str, bytes: &[u8]) -> Result<Release> {
@@ -160,7 +126,7 @@ impl Binary {
             tag,
             version: version.to_owned(),
             asset: self.asset.clone(),
-            sha256: digest(sums, &self.asset)?,
+            sha256: Some(digest(sums, &self.asset)?),
             native: Some(NativeLicense {
                 sha256: digest(sums, "LICENSE")?,
                 name: self.license_name(),
@@ -168,7 +134,7 @@ impl Binary {
         })
     }
 
-    fn mihomo_release<'a>(&self, entries: impl Iterator<Item = (&'a str, Option<&'a str>)>) -> Result<Release> {
+    fn mihomo_release<'a>(&self, entries: impl Iterator<Item = (&'a str, &'a str)>) -> Result<Release> {
         let prefix = format!("{}-", self.asset);
         let extension = format!(".{}", self.extension);
         let mut matches = entries.filter_map(|(file, hash)| {
@@ -189,7 +155,7 @@ impl Binary {
             tag: if self.alpha { "Prerelease-Alpha" } else { version }.to_owned(),
             version: version.to_owned(),
             asset: file.to_owned(),
-            sha256: sha256(hash, file)?,
+            sha256: Some(sha256(hash, file)?),
             native: None,
         })
     }
@@ -221,20 +187,7 @@ impl Binary {
         ensure!(matches.next().is_none(), "{key} has duplicate entries for {arch}");
         ensure!(!group.sources.is_empty(), "{key} has no sources for {arch}");
         let clash_rs = IVerge::is_clash_rs(core);
-        ensure!(
-            !clash_rs || platforms.metadata_type == MetadataType::SumsFile,
-            "{key} requires metadata_type = sumsfile for ClashRS"
-        );
-        ensure!(
-            clash_rs == platforms.version_url.is_some(),
-            "{key} version_url is required only for ClashRS"
-        );
-        for source in group
-            .sources
-            .iter()
-            .chain([&platforms.metadata])
-            .chain(&platforms.version_url)
-        {
+        let parse_url = |source: &str| -> Result<reqwest::Url> {
             let url = reqwest::Url::parse(source).with_context(|| format!("{key} invalid source {source:?}"))?;
             ensure!(
                 source.starts_with("https://")
@@ -246,15 +199,27 @@ impl Binary {
                     && url.password().is_none(),
                 "{key} expected an HTTPS URL, got {source:?}"
             );
+            Ok(url)
+        };
+        for source in &group.sources {
+            parse_url(source)?;
         }
+        let (release_url, version_only) = match (platforms.checksums, platforms.version_file) {
+            (Some(url), None) => (parse_url(&url)?, false),
+            (None, Some(url)) if !clash_rs && !core.ends_with("-alpha") => (parse_url(&url)?, true),
+            _ => anyhow::bail!("{key} requires checksums or, for stable Mihomo only, version_file"),
+        };
+        ensure!(
+            !clash_rs || release_url.path().ends_with("/SHA256SUMS"),
+            "{key} expected a SHA256SUMS URL for ClashRS"
+        );
         let suffix = &group.targets[arch];
         ensure!(is_plain_token(suffix), "{key} invalid suffix for {arch}: {suffix:?}");
         let prefix = core.strip_suffix("-alpha").unwrap_or(core);
         Ok(Self {
             sources: group.sources,
-            metadata: platforms.metadata,
-            version_url: platforms.version_url,
-            metadata_type: platforms.metadata_type,
+            release_url,
+            version_only,
             clash_rs,
             alpha: core.ends_with("-alpha"),
             asset: format!("{prefix}-{suffix}"),
@@ -274,8 +239,8 @@ impl Binary {
 #[cfg(test)]
 mod tests {
     use super::super::verify_sha256;
-    use super::{Binary, IVerge, MANIFEST, MetadataType};
-    use anyhow::Result;
+    use super::{Binary, IVerge, MANIFEST};
+    use anyhow::{Context as _, Result};
 
     const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
@@ -297,7 +262,7 @@ mod tests {
         assert_eq!(release.version, "0.13.0");
         assert_eq!(release.tag, "v0.13.0");
         let license = release.native.ok_or_else(|| anyhow::anyhow!("missing license"))?;
-        for hash in [release.sha256, license.sha256] {
+        for hash in [release.sha256.context("missing core digest")?, license.sha256] {
             verify_sha256(b"abc", &hash, "asset")?;
             assert!(verify_sha256(b"bad", &hash, "asset").is_err());
         }
@@ -347,7 +312,7 @@ mod tests {
         let release = binary.parse_archive(&format!("{variant}\r\n{entry}\r\n"))?;
         assert_eq!(release.asset, file);
         assert_eq!(release.version, "alpha-148bb6b");
-        assert_eq!(release.sha256, ABC);
+        assert_eq!(release.sha256.as_deref(), Some(ABC));
         for invalid in [
             variant,
             format!("{entry}\n{entry}"),
@@ -368,9 +333,12 @@ mod tests {
         let binary = binary?;
         let endpoint = if alpha { "download/latest" } else { "latest/download" };
         let root = "https://github.com/oxi-proxy/clash-rs/releases";
-        assert_eq!(binary.metadata_type, MetadataType::SumsFile);
-        assert_eq!(binary.metadata, format!("{root}/{endpoint}/SHA256SUMS"));
-        assert_eq!(binary.version_url, Some(format!("{root}/{endpoint}/version.txt")));
+
+        assert_eq!(binary.release_url.as_str(), format!("{root}/{endpoint}/SHA256SUMS"));
+        assert_eq!(
+            binary.release_url.join("version.txt")?.as_str(),
+            format!("{root}/{endpoint}/version.txt")
+        );
         assert_eq!(binary.sources[0], root);
         assert_eq!(binary.asset, format!("clash-rs-{native}"));
         let version = if alpha {
@@ -381,7 +349,7 @@ mod tests {
         let sums = native_sums(&binary.asset, version.as_bytes());
         let release = binary.native_release(&sums, version.as_bytes())?;
         assert_eq!(release.asset, binary.asset);
-        assert_eq!(release.sha256, ABC);
+        assert_eq!(release.sha256.as_deref(), Some(ABC));
         Ok(())
     }
 
@@ -433,28 +401,22 @@ mod tests {
                     let ext = if os == "windows" { "zip" } else { "gz" };
                     let asset = format!("mihomo-{suffix}-{version}.{ext}");
                     let body = if alpha {
-                        assert_eq!(binary.metadata_type, MetadataType::SumsFile);
                         assert_eq!(
-                            binary.metadata,
+                            binary.release_url.as_str(),
                             format!("{root}/download/Prerelease-Alpha/checksums.txt")
                         );
                         format!("{ABC}  ./{asset}")
                     } else {
-                        assert_eq!(binary.metadata_type, MetadataType::GithubApi);
                         assert_eq!(
-                            binary.metadata,
-                            "https://api.github.com/repos/MetaCubeX/mihomo/releases/latest"
+                            binary.release_url.as_str(),
+                            format!("{root}/latest/download/version.txt")
                         );
-                        serde_json::json!({
-                            "tag_name": tag, "draft": false, "prerelease": false,
-                            "assets": [{"name": asset, "digest": format!("sha256:{ABC}")}]
-                        })
-                        .to_string()
+                        format!("{version}\n")
                     };
                     let release = binary.parse_archive(&body)?;
                     assert_eq!(release.tag, tag);
                     assert_eq!(release.asset, asset);
-                    assert_eq!(release.sha256, ABC);
+                    assert_eq!(release.sha256.as_deref(), alpha.then_some(ABC));
                     assert!(release.native.is_none());
                 }
             }
@@ -465,8 +427,7 @@ mod tests {
     #[test]
     fn sources_are_scoped_to_the_os_and_architecture() -> Result<()> {
         let input = r#"[core.mihomo]
-metadata_type = "sumsfile"
-metadata = "https://release.example/checksums.txt"
+checksums = "https://release.example/checksums.txt"
 [[core.mihomo.windows]]
 sources = ["https://windows.example"]
 targets.x86_64 = "windows-amd64-v2"
@@ -488,21 +449,29 @@ targets.aarch64 = "linux-arm64"
     }
 
     #[test]
-    fn manifest_requires_one_match_with_trusted_sources() -> Result<()> {
-        for invalid in [
-            MANIFEST
-                .lines()
-                .filter(|line| !line.starts_with("version_url ="))
-                .collect::<Vec<_>>()
-                .join("\n"),
-            MANIFEST.replace("sumsfile", "githubapi"),
-            MANIFEST.replace("version_url = \"https:", "version_url = \"http:"),
-        ] {
-            assert!(Binary::lookup(&invalid, "clash-rs", "windows", "x86_64").is_err());
+    fn only_stable_mihomo_accepts_a_version_file_without_checksums() -> Result<()> {
+        let stable = Binary::lookup(MANIFEST, "mihomo", "windows", "x86_64")?;
+        let release = stable.parse_archive("v1.19.35\r\n")?;
+        let target = std::path::Path::new("mihomo.exe");
+        assert!(!release.needs_replacement(target, "v1.19.35", false)?);
+        assert!(release.needs_replacement(target, "v1.19.35", true)?);
+        assert!(release.needs_replacement(target, "v1.19.34", false)?);
+        for invalid in ["", "<html>", "alpha-62e1d0f", "v1.2.3/other", "v1.2.3\nv2"] {
+            assert!(stable.parse_archive(invalid).is_err());
         }
+        let unverified = MANIFEST.replace("checksums =", "version_file =");
+        for core in ["clash-rs", "clash-rs-alpha", "mihomo-alpha"] {
+            assert!(Binary::lookup(&unverified, core, "windows", "x86_64").is_err());
+        }
+        let invalid = MANIFEST.replace("/SHA256SUMS", "/version.txt");
+        assert!(Binary::lookup(&invalid, "clash-rs", "windows", "x86_64").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn manifest_requires_one_match_with_trusted_sources() -> Result<()> {
         let group = r#"[core.mihomo]
-metadata_type = "sumsfile"
-metadata = "https://release.example/checksums.txt"
+checksums = "https://release.example/checksums.txt"
 [[core.mihomo.linux]]
 sources = ["https://first.example", "https://second.example"]
 targets.arm = "linux-armv7"
@@ -518,9 +487,13 @@ targets.arm = "linux-armv7"
                 .is_err()
         );
         for invalid in [
-            group.replace("sumsfile", "unsupported"),
-            group.replace("metadata_type", "unknown"),
-            group.replace("metadata =", "missing ="),
+            group.replace(
+                "checksums =",
+                "version_file = \"https://release.example/version.txt\"\nchecksums =",
+            ),
+            group.replace("checksums = \"https://release.example/checksums.txt\"", ""),
+            group.replace("checksums =", "unknown = true\nchecksums ="),
+            group.replace("https://release.example", "http://release.example"),
             format!(
                 "{group}[[core.mihomo.linux]]\nsources = [\"https://other.example\"]\ntargets.arm = \"linux-armv7\""
             ),

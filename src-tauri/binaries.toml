@@ -1,12 +1,12 @@
 # Embedded at build time. Group by Rust OS name and map each Rust architecture
 # to its release suffix. Repeat a table for architectures with different sources.
 # Each architecture must occur only once per core and OS. List trusted HTTPS
-# release roots in priority order. All sources must match the metadata digest.
-# Stable Mihomo publishes asset digests via GitHub, but no checksums.txt.
+# release roots in priority order. All sources share one release.
+# Only stable Mihomo uses a version file without an archive digest.
+# ClashRS publishes version.txt beside SHA256SUMS.
 
 [core.mihomo]
-metadata_type = "githubapi"
-metadata = "https://api.github.com/repos/MetaCubeX/mihomo/releases/latest"
+version_file = "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt"
 
 [[core.mihomo.windows]]
 sources = ["https://github.com/MetaCubeX/mihomo/releases"]
@@ -29,8 +29,7 @@ targets.x86_64 = "darwin-amd64-v2-go122"
 targets.aarch64 = "darwin-arm64-go122"
 
 [core.mihomo-alpha]
-metadata_type = "sumsfile"
-metadata = "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/checksums.txt"
+checksums = "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/checksums.txt"
 
 [[core.mihomo-alpha.windows]]
 sources = ["https://github.com/MetaCubeX/mihomo/releases"]
@@ -53,9 +52,7 @@ targets.x86_64 = "darwin-amd64-v1-go122"
 targets.aarch64 = "darwin-arm64-go122"
 
 [core.clash-rs]
-metadata_type = "sumsfile"
-metadata = "https://github.com/oxi-proxy/clash-rs/releases/latest/download/SHA256SUMS"
-version_url = "https://github.com/oxi-proxy/clash-rs/releases/latest/download/version.txt"
+checksums = "https://github.com/oxi-proxy/clash-rs/releases/latest/download/SHA256SUMS"
 
 [[core.clash-rs.windows]]
 sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
@@ -77,9 +74,7 @@ targets.x86_64 = "x86_64-apple-darwin"
 targets.aarch64 = "aarch64-apple-darwin"
 
 [core.clash-rs-alpha]
-metadata_type = "sumsfile"
-metadata = "https://github.com/oxi-proxy/clash-rs/releases/download/latest/SHA256SUMS"
-version_url = "https://github.com/oxi-proxy/clash-rs/releases/download/latest/version.txt"
+checksums = "https://github.com/oxi-proxy/clash-rs/releases/download/latest/SHA256SUMS"
 
 [[core.clash-rs-alpha.windows]]
 sources = ["https://github.com/oxi-proxy/clash-rs/releases"]

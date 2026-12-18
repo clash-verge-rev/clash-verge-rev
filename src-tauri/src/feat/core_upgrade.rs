@@ -254,7 +254,7 @@ struct Release {
     tag: String,
     version: String,
     asset: String,
-    sha256: String,
+    sha256: Option<String>,
     native: Option<NativeLicense>,
 }
 
@@ -289,23 +289,30 @@ impl Binary {
             }
         }
         Err(last_error.unwrap_or_else(|| anyhow!("no proxy candidates")))
-            .with_context(|| format!("failed to resolve core metadata from {}", self.metadata))
+            .with_context(|| format!("failed to resolve core metadata from {}", self.release_url))
     }
 
     async fn fetch_release(&self, proxy: ProxyType) -> Result<Release> {
         let network = NetworkManager::new();
         let response = network
-            .get(&self.metadata, proxy, Some(VERSION_TIMEOUT_SECS), None, false)
+            .get(
+                self.release_url.as_str(),
+                proxy,
+                Some(VERSION_TIMEOUT_SECS),
+                None,
+                false,
+            )
             .await?;
         anyhow::ensure!(
             response.status().is_success(),
             "{} returned status {}",
-            self.metadata,
+            self.release_url,
             response.status()
         );
-        if let Some(url) = &self.version_url {
+        if self.clash_rs {
+            let url = self.release_url.join("version.txt")?;
             let bytes = network
-                .get_bytes(url, proxy, VERSION_TIMEOUT_SECS, MAX_VERSION_BYTES, &|_, _| {})
+                .get_bytes(url.as_str(), proxy, VERSION_TIMEOUT_SECS, MAX_VERSION_BYTES, &|_, _| {})
                 .await
                 .with_context(|| format!("failed to download {url}"))?;
             self.native_release(response.text(), &bytes)
@@ -322,7 +329,7 @@ impl Binary {
         on_event: &(dyn Fn(DownloadEvent) + Sync),
         proxies: &[ProxyType],
     ) -> Result<PreparedCore> {
-        // Resolve once so every source must serve the same version and digest.
+        // Resolve once so every source must serve the same release.
         let (proxy, release) = self.resolve_metadata(proxies).await?;
         let mut errors = Vec::new();
         for source in &self.sources {
@@ -344,7 +351,7 @@ impl Binary {
 impl Release {
     fn needs_replacement(&self, target: &Path, installed: &str, force: bool) -> Result<bool> {
         if self.native.is_some() {
-            Ok(force || installed != self.sha256 || target.with_extension("pending").try_exists()?)
+            Ok(force || Some(installed) != self.sha256.as_deref() || target.with_extension("pending").try_exists()?)
         } else {
             Ok(force || installed != self.version)
         }
@@ -382,7 +389,9 @@ impl Release {
         }
 
         let package = download_package(proxy, &format!("{base}/{}", self.asset), on_event).await?;
-        verify_sha256(&package, &self.sha256, &self.asset)?;
+        if let Some(hash) = &self.sha256 {
+            verify_sha256(&package, hash, &self.asset)?;
+        }
         let staged = stage_core(target, &package, &self.version, self.native.is_some())?;
         Ok(PreparedCore {
             staged: Some(staged),
@@ -653,7 +662,7 @@ mod tests {
             version: "v1".into(),
             tag: "v1".into(),
             asset: "clash-rs".into(),
-            sha256: "digest".into(),
+            sha256: Some("digest".into()),
             native: Some(super::NativeLicense {
                 sha256: "license".into(),
                 name: "LICENSE",
@@ -679,7 +688,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let root = format!("http://{}", listener.local_addr()?);
         let mut binary = Binary::current("verge-mihomo-alpha")?;
-        binary.metadata = format!("{root}/checksums.txt");
+        binary.release_url = format!("{root}/checksums.txt").parse()?;
         binary.sources = vec![format!("{root}/first"), format!("{root}/second")];
         let sums = format!(
             "{}  ./{}-alpha-123abcd.{}",
