@@ -356,16 +356,11 @@ pub fn run() -> std::process::ExitCode {
         }
     }
 
-    #[cfg(feature = "clippy")]
+    #[cfg(feature = "headless")]
     let context = tauri::test::mock_context(tauri::test::noop_assets());
-    #[cfg(feature = "clippy")]
+    #[cfg(not(feature = "headless"))]
+    let context = tauri::generate_context!();
     let app = builder.build(context).unwrap_or_else(|e| {
-        logging!(error, Type::Setup, "Failed to build Tauri application: {}", e);
-        std::process::exit(1);
-    });
-
-    #[cfg(not(feature = "clippy"))]
-    let app = builder.build(tauri::generate_context!()).unwrap_or_else(|e| {
         logging!(error, Type::Setup, "Failed to build Tauri application: {}", e);
         std::process::exit(1);
     });

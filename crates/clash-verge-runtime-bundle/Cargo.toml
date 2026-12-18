@@ -3,6 +3,9 @@ name = "clash-verge-runtime-bundle"
 version = "0.1.0"
 edition = "2024"
 
+[package.metadata.cvr]
+platform = "portable"
+
 [dependencies]
 thiserror = { workspace = true }
 clash-verge-logging = { workspace = true }

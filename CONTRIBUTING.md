@@ -30,6 +30,8 @@ Before contributing, you need to set up your development environment. Follow the
 1. **Install Rust and Node.js**  
    Follow the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your operating system. Use the Node.js version in [`.tool-versions`](.tool-versions); [`rust-toolchain.toml`](rust-toolchain.toml) selects the Rust version and required components when you run Cargo from this repository.
 
+2. **Install cargo-make** with `cargo install cargo-make --locked`.
+
 ### Windows Users
 
 > [!NOTE]  
@@ -158,7 +160,7 @@ to run every command for every change. Run commands from the repository root.
 | Changed behavior | Relevant checks and evidence |
 | --- | --- |
 | Frontend logic or state | `pnpm lint`, `pnpm typecheck`, and existing focused tests via `pnpm test <path>`; exercise the affected user interaction. |
-| Rust logic | `cargo clippy-all`, relevant Cargo tests, and the affected failure or recovery path. Platform-specific branches require checks on those platforms. |
+| Rust logic | `cargo make rust-validate` and the affected failure or recovery path. Platform-specific branches require checks on those platforms. |
 | IPC or event contracts | `pnpm gen:contract --check`, frontend type checking, and inspection of both producers and consumers. |
 | UI or native integration | Exercise the changed flow; use a screenshot for visual changes and the native app for window, Service/Core, DNS, or system-proxy behavior. |
 | Documentation | Check wording, relative links, referenced commands, and consistency with the authoritative rule or implementation. |
@@ -182,7 +184,7 @@ or generation, inspect the final diff and stage only the intended changes.
 
 ```bash
 # Rust backend
-cargo clippy-all
+cargo make rust-validate
 # Frontend
 pnpm lint
 ```
@@ -191,7 +193,7 @@ pnpm lint
 
 ```bash
 # Rust backend
-cargo fmt
+cargo make rust-format
 # Frontend
 pnpm format
 ```

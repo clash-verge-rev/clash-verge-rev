@@ -24,6 +24,8 @@ try {
       'clash-verge',
       '--example',
       'frontend-contract',
+      '--features',
+      'headless',
       '--locked',
       '-q',
       ...(check ? ['--', output] : []),

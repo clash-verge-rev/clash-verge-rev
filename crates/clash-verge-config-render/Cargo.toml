@@ -3,6 +3,9 @@ name = "clash-verge-config-render"
 version = "0.1.0"
 edition = "2024"
 
+[package.metadata.cvr]
+platform = "native"
+
 [dependencies]
 clash-verge-logging = { workspace = true }
 log = { workspace = true }
