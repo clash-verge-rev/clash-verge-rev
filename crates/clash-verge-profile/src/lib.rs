@@ -5,7 +5,7 @@ mod subscription_schedule;
 
 pub use construction::{CompanionKind, RemoteProfileRefresh};
 pub use error::{MissingProfileUrl, ProfileNotFound, ProfilePatchError, ProfileSourceChanged};
-pub use policy::RemoteUpdate;
+pub use policy::{ProxyPreference, RemoteUpdate};
 pub use subscription_schedule::SubscriptionSchedule;
 
 use serde::{Deserialize, Serialize};

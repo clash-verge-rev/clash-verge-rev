@@ -62,7 +62,23 @@ impl IProfiles {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProxyPreference {
+    Clash,
+    System,
+}
+
 impl PrfOption {
+    pub fn proxy_preference(&self) -> Option<ProxyPreference> {
+        if self.self_proxy == Some(true) {
+            Some(ProxyPreference::Clash)
+        } else if self.with_proxy == Some(true) {
+            Some(ProxyPreference::System)
+        } else {
+            None
+        }
+    }
+
     pub fn for_local(source: Option<&Self>) -> Self {
         let Some(source) = source else { return Self::default() };
         Self {
@@ -139,6 +155,20 @@ impl PrfItem {
 #[cfg(test)]
 mod tests {
     use crate::*;
+
+    #[test]
+    fn subscription_prefers_clash_over_system_proxy() {
+        let mut options = PrfOption {
+            self_proxy: Some(true),
+            with_proxy: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(options.proxy_preference(), Some(ProxyPreference::Clash));
+        options.self_proxy = Some(false);
+        assert_eq!(options.proxy_preference(), Some(ProxyPreference::System));
+        options.with_proxy = None;
+        assert_eq!(options.proxy_preference(), None);
+    }
 
     #[test]
     fn patch_validates_before_lookup_and_replaces_options() -> Result<(), Box<dyn std::error::Error>> {

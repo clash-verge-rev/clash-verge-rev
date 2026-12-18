@@ -9,7 +9,7 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result, bail};
-use clash_verge_profile::{CompanionKind, RemoteProfileRefresh};
+use clash_verge_profile::{CompanionKind, ProxyPreference, RemoteProfileRefresh};
 use clash_verge_subscription::{decode_subscription, parse_subscription_url};
 use std::time::Duration;
 use tauri::Url;
@@ -100,12 +100,10 @@ pub(crate) async fn build_remote_profile(
 }
 
 pub(crate) fn subscription_proxy(options: Option<&PrfOption>) -> ProxyType {
-    if options.and_then(|options| options.self_proxy) == Some(true) {
-        ProxyType::Localhost
-    } else if options.and_then(|options| options.with_proxy) == Some(true) {
-        ProxyType::System
-    } else {
-        ProxyType::None
+    match options.and_then(PrfOption::proxy_preference) {
+        Some(ProxyPreference::Clash) => ProxyType::Localhost,
+        Some(ProxyPreference::System) => ProxyType::System,
+        None => ProxyType::None,
     }
 }
 
