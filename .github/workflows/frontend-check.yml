@@ -26,8 +26,8 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           scope=full
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            git merge-base --is-ancestor "$PR_BASE" HEAD
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+             git merge-base --is-ancestor "$PR_BASE" HEAD 2>/dev/null; then
             scope=$(node scripts/rust/run.mjs frontend-scope "$PR_BASE")
           fi
           echo "level=$scope" >> "$GITHUB_OUTPUT"
