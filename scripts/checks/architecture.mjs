@@ -2,13 +2,13 @@ import path from 'node:path'
 
 import { ESLint } from 'eslint'
 
-const ROOT = path.resolve(import.meta.dirname, '..')
+const ROOT = path.resolve(import.meta.dirname, '../..')
 const gates = process.argv.slice(2)
 if (
   !gates.length ||
   gates.some((gate) => !['listen', 'emit', 'invoke'].includes(gate))
 ) {
-  console.error('usage: check-architecture.mjs <gate>... (listen|emit|invoke)')
+  console.error('usage: architecture.mjs <gate>... (listen|emit|invoke)')
   process.exit(2)
 }
 

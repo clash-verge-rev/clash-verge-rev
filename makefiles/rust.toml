@@ -24,12 +24,12 @@ args = ["check", "--locked", "--target", "${@}", "--workspace", "--all-features"
 [tasks.rust-scope]
 description = "Plan Rust validation for pending changes or --base REV --head REV"
 command = "node"
-args = ["scripts/rust/run.mjs", "scope", "${@}"]
+args = ["scripts/checks/run.mjs", "scope", "${@}"]
 
 [tasks.rust-validate]
 description = "Run the Rust plan on this host"
 command = "node"
-args = ["scripts/rust/run.mjs", "validate", "${@}"]
+args = ["scripts/checks/run.mjs", "validate", "${@}"]
 
 [tasks.desktop-check]
 command = "cargo"

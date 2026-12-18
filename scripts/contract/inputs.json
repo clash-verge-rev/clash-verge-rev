@@ -9,10 +9,10 @@
     "rust-toolchain.toml",
     "src-tauri/tauri.conf*.json",
     "src/services/bindings.ts",
-    "scripts/gen-contract.mjs",
-    "scripts/rust/hooks.mjs",
-    "scripts/rust/run.mjs",
-    "scripts/rust/scope.mjs",
+    "scripts/contract/generate.mjs",
+    "scripts/checks/hooks.mjs",
+    "scripts/checks/run.mjs",
+    "scripts/checks/rust.mjs",
     "Makefile.toml",
     "makefiles/hooks.toml",
     ".githooks/run.sh",
@@ -21,7 +21,7 @@
     "package.json",
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
-    "scripts/contract-inputs.json",
+    "scripts/contract/inputs.json",
     ".github/workflows/contract-parity.yml",
     ".githooks/pre-push"
   ]
