@@ -61,6 +61,10 @@ log = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 serde_yaml_ng = { workspace = true }
+sha2 = { workspace = true }
+hex = "0.4.3"
+regex = { version = "1.13.1", default-features = false, features = ["std"] }
+toml = { version = "1.2.1", default-features = false, features = ["parse", "serde"] }
 tristr = { workspace = true }
 socket2 = { workspace = true }
 warp = { version = "0.4.4", features = ["server"] }
