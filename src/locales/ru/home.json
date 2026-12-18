@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "Текущий прокси",
       "actions": {
+        "monitor": "Показать или скрыть плавающий монитор",
         "refreshDelay": "Проверить задержку"
       },
       "labels": {

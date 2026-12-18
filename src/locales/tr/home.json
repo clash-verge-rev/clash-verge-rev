@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "Geçerli Düğüm",
       "actions": {
+        "monitor": "Kayan izleyiciyi göster veya gizle",
         "refreshDelay": "Gecikme kontrolü"
       },
       "labels": {

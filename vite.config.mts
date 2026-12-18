@@ -25,6 +25,9 @@ export default defineConfig({
     }),
   ],
   build: {
+    rolldownOptions: {
+      input: [path.resolve('src/index.html'), path.resolve('src/monitor.html')],
+    },
     outDir: '../dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 4000,

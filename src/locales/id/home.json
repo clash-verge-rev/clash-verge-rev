@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "Current Node",
       "actions": {
+        "monitor": "Tampilkan atau sembunyikan monitor mengambang",
         "refreshDelay": "Periksa Keterlambatan"
       },
       "labels": {

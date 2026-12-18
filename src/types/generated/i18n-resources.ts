@@ -102,6 +102,7 @@ export interface TranslationResources {
         }
         currentProxy: {
           actions: {
+            monitor: string
             refreshDelay: string
           }
           labels: {

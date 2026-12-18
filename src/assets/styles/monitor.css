@@ -1,0 +1,80 @@
+body {
+  margin: 0;
+  font:
+    12px / 1.4 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  color-scheme: light dark;
+  background: Canvas;
+  color: CanvasText;
+}
+
+main {
+  padding: 5px 12px 9px;
+  cursor: move;
+}
+
+header,
+section,
+footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+header span,
+strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+header span,
+small {
+  opacity: 0.72;
+}
+
+button {
+  pointer-events: auto;
+  cursor: pointer;
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: 18px;
+  line-height: 22px;
+  border-radius: 4px;
+  margin-right: -6px;
+}
+
+button:hover {
+  background: #80808038;
+}
+
+strong {
+  font-size: 14px;
+}
+small {
+  flex-shrink: 0;
+  font-size: 12px;
+}
+footer {
+  margin-top: 6px;
+}
+b {
+  color: #1976d2;
+}
+span + span b {
+  color: #008070;
+}
+
+@media (prefers-color-scheme: dark) {
+  b {
+    color: #81baff;
+  }
+  span + span b {
+    color: #57d7ba;
+  }
+}
