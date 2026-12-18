@@ -7,7 +7,7 @@ edition = "2024"
 clash-verge-logging = { workspace = true }
 log = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["preserve_order"] }
 serde_yaml_ng = { workspace = true }
 tristr = { workspace = true }
 
