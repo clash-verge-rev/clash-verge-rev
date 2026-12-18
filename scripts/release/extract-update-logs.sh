@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# extract_update_logs.sh
+# extract-update-logs.sh
 # 从 Changelog.md 提取最新版本 (## v...) 的更新内容
 # 并输出到屏幕或写入环境变量文件（如 GitHub Actions）
 
@@ -14,7 +14,7 @@ if [[ ! -f "$CHANGELOG_FILE" ]]; then
 fi
 
 # 提取从第一个 '## v' 开始到 '---' 或下一个 '## v' 前的内容
-# '---' 与 scripts/updatelog.mjs 的解析一致：分隔线之后的内容
+# '---' 与 scripts/release/update-log.mjs 的解析一致：分隔线之后的内容
 # 只属于仓库文件，不进入任何 release body
 UPDATE_LOGS=$(awk '
   /^## v/ {

@@ -8,15 +8,15 @@ import ts from 'typescript'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
-const FRONTEND_LOCALES_DIR = path.resolve(__dirname, '../src/locales')
+const FRONTEND_LOCALES_DIR = path.resolve(__dirname, '../../src/locales')
 const BACKEND_LOCALES_DIR = path.resolve(
   __dirname,
-  '../crates/clash-verge-i18n/locales',
+  '../../crates/clash-verge-i18n/locales',
 )
-const DEFAULT_FRONTEND_SOURCE_DIRS = [path.resolve(__dirname, '../src')]
+const DEFAULT_FRONTEND_SOURCE_DIRS = [path.resolve(__dirname, '../../src')]
 const DEFAULT_BACKEND_SOURCE_DIRS = [
-  path.resolve(__dirname, '../src-tauri'),
-  path.resolve(__dirname, '../crates'),
+  path.resolve(__dirname, '../../src-tauri'),
+  path.resolve(__dirname, '../../crates'),
 ]
 const EXCLUDE_USAGE_DIRS = [FRONTEND_LOCALES_DIR, BACKEND_LOCALES_DIR]
 const DEFAULT_BASELINE_LANG = 'en'
@@ -103,7 +103,7 @@ function resetUsageCaches() {
 }
 
 function printUsage() {
-  console.log(`Usage: pnpm node scripts/cleanup-unused-i18n.mjs [options]
+  console.log(`Usage: pnpm node scripts/i18n/cleanup.mjs [options]
 
 Options:
   --apply            Write locale files with unused keys removed (default: report only)

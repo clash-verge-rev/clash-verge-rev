@@ -19,14 +19,12 @@ const isFrontendApp = (path) =>
   /^(package\.json|pnpm-(lock|workspace)\.yaml|\.npmrc)$/.test(path) ||
   /^(biome|knip|tsconfig(\.[^/]+)?)\.jsonc?$/.test(path) ||
   /^(eslint|vite|vitest)\.config\.[^/]+$/.test(path) ||
-  /^scripts\/(generate-i18n-keys|cleanup-unused-i18n|check-architecture|gen-contract)\.mjs$/.test(
+  /^scripts\/(i18n\/(generate|cleanup)|check-architecture|gen-contract)\.mjs$/.test(
     path,
   )
 const isFrontendScript = (path) =>
   path === 'makefiles/frontend.toml' ||
-  /^scripts(-workflow)?\/.*\.(jsx?|tsx?|[mc][jt]s|json|s?css|sass|html)$/.test(
-    path,
-  )
+  /^scripts\/.*\.(jsx?|tsx?|[mc][jt]s|json|s?css|sass|html)$/.test(path)
 const isFrontend = (path) => isFrontendApp(path) || isFrontendScript(path)
 
 export function frontendScope(paths) {

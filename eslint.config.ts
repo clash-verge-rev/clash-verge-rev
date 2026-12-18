@@ -13,9 +13,9 @@ import tseslint from 'typescript-eslint'
 
 const report = process.env.CVR_LINT_REPORT === '1'
 const nodeScripts = [
+  'scripts-workflow/release.mjs',
   'scripts/*.mjs',
-  'scripts/rust/*.mjs',
-  'scripts-workflow/**/*.mjs',
+  'scripts/{build,ci,i18n,lib,release,rust}/*.mjs',
 ]
 const localStorageRestriction = {
   globals: ['localStorage'],
@@ -321,7 +321,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['scripts-workflow/**/*.mjs'],
+    files: ['scripts/release/release.mjs'],
     rules: { 'es-x/no-object-groupby': 'off' },
   },
   {

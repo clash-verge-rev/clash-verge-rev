@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# group_platforms.sh — lock platform entries into platform subsections.
+# group-platforms.sh — lock platform entries into platform subsections.
 #
 # Inside every <details> section of Changelog.md, entries whose platform
 # mentions form a set of one or two platforms (Windows/macOS/Linux) are
@@ -9,11 +9,11 @@ set -euo pipefail
 # ordered Windows -> macOS -> Linux. Entries naming all three or none stay
 # in the common area above the headings. Idempotent.
 #
-# usage: group_platforms.sh [--check]
+# usage: group-platforms.sh [--check]
 #   (default) rewrite Changelog.md in place
 #   --check   report misplaced entries without writing; exit 1 if any
 
-ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 CHANGELOG="$ROOT_DIR/Changelog.md"
 
 if [ ! -f "$CHANGELOG" ]; then

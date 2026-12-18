@@ -4,7 +4,7 @@ set -euo pipefail
 # - prepend ./Changelog.md to ./docs/Changelog.history.md
 # - overwrite ./Changelog.md with ./template/Changelog.md
 
-ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT_DIR"
 
 CHANGELOG="Changelog.md"
@@ -32,7 +32,7 @@ bak_ts=$(timestamp)
 cp "$CHANGELOG" "$BACKUP_DIR/Changelog.md.bak.$bak_ts"
 echo "Backed up $CHANGELOG -> $BACKUP_DIR/Changelog.md.bak.$bak_ts"
 
-bash "$(dirname "$0")/group_platforms.sh"
+bash scripts/release/group-platforms.sh
 
 if [ -f "$HISTORY" ]; then
 	cp "$HISTORY" "$BACKUP_DIR/Changelog.history.md.bak.$bak_ts"

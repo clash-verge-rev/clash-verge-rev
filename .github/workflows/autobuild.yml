@@ -35,11 +35,11 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Group changelog platforms
-        run: bash ./scripts-workflow/group_platforms.sh
+        run: bash ./scripts/release/group-platforms.sh
 
       - name: Fetch UPDATE logs
         id: fetch_update_logs
-        run: bash ./scripts/extract_update_logs.sh
+        run: bash ./scripts/release/extract-update-logs.sh
         shell: bash
 
       - uses: pnpm/action-setup@v6.1.1
@@ -468,11 +468,11 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Group changelog platforms
-        run: bash ./scripts-workflow/group_platforms.sh
+        run: bash ./scripts/release/group-platforms.sh
 
       - name: Fetch UPDATE logs
         id: fetch_update_logs
-        run: bash ./scripts/extract_update_logs.sh
+        run: bash ./scripts/release/extract-update-logs.sh
         shell: bash
 
       - name: Install Node
@@ -540,7 +540,7 @@ jobs:
           EOF
 
       - name: Send Telegram Notification
-        run: node scripts/telegram.mjs
+        run: node scripts/release/telegram.mjs
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           BUILD_TYPE: autobuild
