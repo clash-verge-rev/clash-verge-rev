@@ -809,6 +809,9 @@ impl CoreManager {
 
     #[tracing::instrument(skip_all, level = "info", fields(core = %clash_core))]
     pub async fn change_core(&self, clash_core: &String) -> Result<()> {
+        if !IVerge::VALID_CLASH_CORES.contains(&clash_core.as_str()) {
+            anyhow::bail!("invalid clash core: {clash_core}");
+        }
         let core_path = crate::utils::dirs::clash_core_path(clash_core)?;
         if !core_path.is_file() {
             anyhow::bail!("clash core {clash_core} is not installed");
@@ -818,63 +821,21 @@ impl CoreManager {
             crate::core::service::ensure_approved_core(&core_path).await?;
         }
 
-        let config_write = Config::try_lock_config_write()?;
-        let update = self.claim_config_update(&config_write)?;
-        let verge = Config::verge().await;
-        let runtime = Config::runtime().await;
-        let transaction = clash_verge_draft::DraftTransaction::begin(vec![&verge, &runtime])?;
-        verge.edit_draft(|draft| draft.clash_core = Some(clash_core.clone()));
-        Config::generate().await?;
-        let yaml = Config::runtime_config_yaml().await?;
-        let validation = crate::core::validate::CoreConfigValidator::global()
-            .validate_config_outcome_with(&yaml)
-            .await?;
-        anyhow::ensure!(validation.is_valid(), "{validation}");
+        Config::verge().await.edit_draft(|d| {
+            d.clash_core = Some(clash_core.to_owned());
+        });
+        Config::verge().await.apply();
 
-        let was_running = !matches!(*self.get_running_mode(), RunningMode::NotRunning);
-        let stopped_snapshot = if was_running {
-            None
-        } else {
-            let runtime_file = crate::utils::dirs::app_home_dir()?.join(crate::constants::files::RUNTIME_CONFIG);
-            Some(crate::config::snapshot::capture_files(&[runtime_file]).await?)
-        };
-        let change = async {
-            self.restart_core_during_config_update().await?;
-            verge.latest_arc().save_file().await
-        }
-        .await;
-        if let Err(change_error) = change {
-            transaction.rollback();
-            let restore = if let Some(snapshot) = stopped_snapshot {
-                async {
-                    self.stop_core().await?;
-                    crate::config::snapshot::restore_files(&snapshot).await
-                }
-                .await
-            } else {
-                self.restart_core_during_config_update().await
-            };
-            if let Err(restore_error) = restore {
-                anyhow::bail!(
-                    "core switch failed: {change_error:#}; restoring the previous state failed: {restore_error:#}"
-                );
-            }
-            return Err(change_error);
-        }
-        transaction.commit();
-        drop(update);
-        drop(config_write);
-        Ok(())
+        let verge_data = Config::verge().await.latest_arc();
+        verge_data.save_file().await?;
+        self.update_config_checked().await
     }
 
     async fn prepare_startup(&self) -> StartupDecision {
         #[cfg(target_os = "windows")]
         self.wait_for_service_if_needed().await;
 
-        let verge = Config::verge().await.latest_arc();
-        let elevated_clash_rs =
-            cfg!(windows) && verge.uses_clash_rs() && crate::core::runstate::RUN_STATE.state().is_admin;
-        let service_required = verge.enable_tun_mode.unwrap_or(false) && !elevated_clash_rs;
+        let service_required = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
         if service_required
             && matches!(SERVICE_MANAGER.current().await, ServiceStatus::NotInstalled)
             && SERVICE_MANAGER.require_install_for_session().is_err()

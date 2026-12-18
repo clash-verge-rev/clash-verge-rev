@@ -250,10 +250,6 @@ impl IVerge {
         matches!(core, Self::CLASH_RS | Self::CLASH_RS_ALPHA)
     }
 
-    pub fn uses_clash_rs(&self) -> bool {
-        self.clash_core.as_deref().is_some_and(Self::is_clash_rs)
-    }
-
     pub async fn validate_and_fix_config() -> Result<()> {
         let config_path = dirs::verge_path()?;
         let mut config = match help::read_yaml::<Self>(&config_path).await {

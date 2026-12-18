@@ -7,7 +7,7 @@ pub(crate) struct FileSnapshot {
     content: Option<Vec<u8>>,
 }
 
-pub(crate) async fn capture_files(paths: &[PathBuf]) -> Result<Vec<FileSnapshot>> {
+async fn capture_files(paths: &[PathBuf]) -> Result<Vec<FileSnapshot>> {
     let mut snapshots = Vec::with_capacity(paths.len());
     for path in paths {
         let content = match tokio::fs::read(path).await {

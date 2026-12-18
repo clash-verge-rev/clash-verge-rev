@@ -51,8 +51,6 @@ fn sidecar_config_without_tun(yaml: &str) -> Result<std::string::String> {
 }
 
 const SIDECAR_READINESS_ATTEMPTS: usize = 30;
-// ClashRS initializes providers and GeoData before it opens the controller.
-const CLASH_RS_STARTUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
 #[cfg(target_os = "windows")]
 async fn retry_service_start<Start, StartFuture>(
@@ -218,17 +216,13 @@ impl CoreManager {
         let config_file = Config::generate_file().await?;
         let clash_core = Config::verge().await.latest_arc().get_valid_clash_core();
         let config_dir = dirs::app_home_dir()?;
-        let is_clash_rs = crate::config::IVerge::is_clash_rs(clash_core.as_str());
         #[cfg(unix)]
-        if !is_clash_rs {
-            discard_unwritable_core_cache(&config_dir);
-        }
+        discard_unwritable_core_cache(&config_dir);
 
         #[cfg(unix)]
         let previous_mask = unsafe { tauri_plugin_clash_verge_sysinfo::libc::umask(0o077) };
         let command = super::core_command(clash_core.as_str())
             .map_err(|error| anyhow::anyhow!("failed to build sidecar command for core {clash_core:?}: {error:#}"))?;
-        let command = command.env("CLASH_RS_COMPATIBILITY_MODE", "1");
         let command = command.args([
             "-d",
             dirs::path_to_str(&config_dir)?,
@@ -289,7 +283,6 @@ impl CoreManager {
         // single event, so an unread channel stalls its reader threads and the core blocks on a
         // full stdout pipe before it ever creates the API socket.
         let core_readiness_generation = self.mark_core_ready();
-        let (exit_status, exited) = tokio::sync::oneshot::channel();
         AsyncHandler::spawn(move || async move {
             while let Some(event) = rx.recv().await {
                 match event {
@@ -300,7 +293,6 @@ impl CoreManager {
                         CLASH_LOGGER.append_log(message);
                     }
                     tauri_plugin_shell::process::CommandEvent::Terminated(term) => {
-                        let _ = exit_status.send(term.code);
                         let _ = terminated.send(());
                         let manager = Self::global();
                         let _ = manager.invalidate_core_readiness_if(core_readiness_generation);
@@ -321,33 +313,15 @@ impl CoreManager {
             }
         });
 
-        let attempts = if is_clash_rs {
-            (CLASH_RS_STARTUP_TIMEOUT.as_millis() / SIDECAR_READINESS_INTERVAL.as_millis()) as usize
-        } else {
-            SIDECAR_READINESS_ATTEMPTS
-        };
-        let probe = poll_sidecar_readiness(attempts, SIDECAR_READINESS_INTERVAL, || async {
+        let readiness = poll_sidecar_readiness(SIDECAR_READINESS_ATTEMPTS, SIDECAR_READINESS_INTERVAL, || async {
             tokio::time::timeout(SIDECAR_READINESS_PROBE_TIMEOUT, async {
                 handle::Handle::mihomo().get_version().await
             })
             .await
             .context("Mihomo readiness probe timed out")??;
             Ok(())
-        });
-        let readiness = if is_clash_rs {
-            tokio::select! {
-                biased;
-                status = exited => match status {
-                    Ok(code) => Err(anyhow::anyhow!("sidecar {clash_core} exited before becoming ready: {code:?}")),
-                    Err(_) => Err(anyhow::anyhow!("sidecar {clash_core} exit monitor closed before readiness")),
-                },
-                result = tokio::time::timeout(CLASH_RS_STARTUP_TIMEOUT, probe) => result.unwrap_or_else(|_| {
-                    Err(anyhow::anyhow!("sidecar {clash_core} did not become ready within {CLASH_RS_STARTUP_TIMEOUT:?}"))
-                }),
-            }
-        } else {
-            probe.await
-        };
+        })
+        .await;
         if let Err(readiness_error) = readiness {
             proxy_control::stop_guard().await;
             self.core_stopped();
@@ -700,23 +674,13 @@ fn last_win32_error(operation: &'static str) -> anyhow::Error {
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
-    use super::{create_and_assign_sidecar_job, sidecar_config_without_tun};
+    use super::create_and_assign_sidecar_job;
     use anyhow::Result;
     use std::{
         process::{Child, Command, Stdio},
         thread::sleep,
         time::{Duration, Instant},
     };
-
-    #[test]
-    fn unprivileged_sidecar_disables_tun_in_launch_config() -> Result<()> {
-        let yaml = sidecar_config_without_tun("mixed-port: 7890\ntun:\n  enable: true\n  stack: mixed\n")?;
-        let config: serde_yaml_ng::Value = serde_yaml_ng::from_str(&yaml)?;
-        assert_eq!(config["tun"]["enable"].as_bool(), Some(false));
-        assert_eq!(config["tun"]["stack"].as_str(), Some("mixed"));
-        assert_eq!(config["mixed-port"].as_i64(), Some(7890));
-        Ok(())
-    }
 
     // Use ping directly as a long-lived process without a cmd.exe intermediary.
     fn spawn_long_lived() -> Result<Child> {

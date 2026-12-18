@@ -28,7 +28,12 @@ pub(crate) fn core_command(clash_core: &str) -> Result<tauri_plugin_shell::proce
     if clash_core == crate::config::IVerge::BUNDLED_CLASH_CORE {
         Ok(shell.sidecar(clash_core)?)
     } else {
-        Ok(shell.command(crate::utils::dirs::clash_core_path(clash_core)?))
+        let command = shell.command(crate::utils::dirs::clash_core_path(clash_core)?);
+        if crate::config::IVerge::is_clash_rs(clash_core) {
+            Ok(command.env("CLASH_RS_COMPATIBILITY_MODE", "1"))
+        } else {
+            Ok(command)
+        }
     }
 }
 

@@ -17,6 +17,7 @@ import { useLockFn } from 'ahooks'
 import type { Ref } from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { closeAllConnections } from 'tauri-plugin-mihomo-api'
 
 import { BaseDialog, DialogRef } from '@/components/base'
 import { useClash, useClashInfo } from '@/hooks/use-clash'
@@ -88,6 +89,10 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const switchCore = async (core: string) => {
     try {
       setChangingCore(core)
+      void mutate(() => closeAllConnections(), {
+        id: 'close-all-connections',
+        errorNotice: false,
+      })
       const result = await mutate(() => changeClashCore(core), {
         id: 'change-clash-core',
         errorNotice: false,
@@ -102,7 +107,8 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
       }
 
       mutateVerge()
-      await Promise.all([invalidateClashConfig(), mutateVersion()]).catch(
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      Promise.all([invalidateClashConfig(), mutateVersion()]).catch(
         console.error,
       )
     } catch (err) {
