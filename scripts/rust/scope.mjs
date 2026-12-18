@@ -37,7 +37,7 @@ export function changedPaths(base, head) {
   return gitPaths(...diff, '--end-of-options', base, head, '--')
 }
 
-function stagedPaths() {
+export function stagedPaths() {
   return gitPaths(...diff, '--cached')
 }
 
@@ -51,7 +51,7 @@ export function pendingPaths() {
   ]
 }
 
-function isRustInput(path) {
+export function isRustInput(path) {
   return (
     /^(crates|src-tauri)\/AGENTS\.md$/.test(path) ||
     (/^(crates|src-tauri)\//.test(path) && !path.endsWith('.md')) ||

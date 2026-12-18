@@ -30,7 +30,7 @@ Before contributing, you need to set up your development environment. Follow the
 1. **Install Rust and Node.js**  
    Follow the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your operating system. Use the Node.js version in [`.tool-versions`](.tool-versions); [`rust-toolchain.toml`](rust-toolchain.toml) selects the Rust version and required components when you run Cargo from this repository.
 
-2. **Install cargo-make** with `cargo install cargo-make --locked`.
+2. **Install cargo-make** with `cargo install cargo-make --locked`. Git hooks install it automatically if missing.
 
 ### Windows Users
 

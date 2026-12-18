@@ -2,12 +2,15 @@ import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 
+import { readPush } from './hooks.mjs'
 import {
   changedPaths,
   checkBoundaries,
   checkPlatforms,
+  isRustInput,
   pendingPaths,
   plan,
+  stagedPaths,
   workspace,
 } from './scope.mjs'
 
@@ -16,6 +19,22 @@ function make(...task) {
 }
 
 function main(action, args) {
+  if (action === 'format-staged') {
+    const paths = stagedPaths().filter(
+      (path) => isRustInput(path) && path.endsWith('.rs'),
+    )
+    if (paths.length)
+      make(plan(workspace(), paths).formatTask.replace(/-check$/, ''))
+    return
+  }
+  if (action === 'pre-push') {
+    const checks = readPush(process.env.CVR_PUSH_REMOTE)
+    if (!checks) return
+    if (checks.contract) make('contract-check')
+    if (checks.rust.length) validate(plan(workspace(), checks.rust))
+    if (checks.frontend) make('--allow-private', 'frontend-check')
+    return
+  }
   const members = workspace()
   if (['check', 'clippy', 'test'].includes(action)) {
     if (args.length !== 1) throw new Error('Expected one JSON package array')

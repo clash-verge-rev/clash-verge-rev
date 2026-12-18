@@ -1,5 +1,9 @@
+[tasks.frontend-check]
+private = true
+dependencies = ["typecheck", "knip-check"]
+
 [tasks.typecheck]
-description = "Run type checks"
+private = true
 command = "pnpm"
 args = ["typecheck"]
 
@@ -7,17 +11,8 @@ args = ["typecheck"]
 command = "cmd.exe"
 args = ["/d", "/c", "pnpm", "typecheck"]
 
-[tasks.knip-report]
-description = "Report unused frontend code and dependencies"
-command = "pnpm"
-args = ["knip:report"]
-
-[tasks.knip-report.windows]
-command = "cmd.exe"
-args = ["/d", "/c", "pnpm", "knip:report"]
-
 [tasks.knip-check]
-description = "Fail on unused frontend code and dependencies"
+private = true
 command = "pnpm"
 args = ["knip:check"]
 
@@ -26,7 +21,7 @@ command = "cmd.exe"
 args = ["/d", "/c", "pnpm", "knip:check"]
 
 [tasks.lint-staged]
-description = "Run lint-staged for staged files"
+private = true
 command = "pnpm"
 args = ["exec", "lint-staged"]
 
@@ -35,7 +30,7 @@ command = "cmd.exe"
 args = ["/d", "/c", "pnpm", "exec", "lint-staged"]
 
 [tasks.i18n-format]
-description = "Format i18n keys"
+private = true
 command = "pnpm"
 args = ["i18n:format"]
 
@@ -44,7 +39,7 @@ command = "cmd.exe"
 args = ["/d", "/c", "pnpm", "i18n:format"]
 
 [tasks.i18n-types]
-description = "Generate i18n key types"
+private = true
 command = "pnpm"
 args = ["i18n:types"]
 
@@ -53,7 +48,7 @@ command = "cmd.exe"
 args = ["/d", "/c", "pnpm", "i18n:types"]
 
 [tasks.git-add]
-description = "Add generated files back to git index"
+private = true
 command = "git"
 args = [
   "add",
@@ -63,7 +58,7 @@ args = [
 ]
 
 [tasks.frontend-format]
-description = "Frontend format checks"
+private = true
 script_runner = "@duckscript"
 script = '''
 # i18n related changes
@@ -74,8 +69,7 @@ if eq ${has_i18n.code} 1
   cm_run_task git-add
 end
 
-# frontend related changes
-has_frontend = exec git diff --cached --quiet -- "*.js" "*.jsx" "*.ts" "*.tsx" "*.json" "*.css" "*.scss" "*.html"
+has_frontend = exec git diff --cached --quiet -- "*.js" "*.mjs" "*.ts" "*.tsx" "*.css" "*.json"
 if eq ${has_frontend.code} 1
   cm_run_task lint-staged
 end
