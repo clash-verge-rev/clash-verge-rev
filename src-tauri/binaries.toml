@@ -1,0 +1,96 @@
+# Embedded at build time. Group by Rust OS name and map each Rust architecture
+# to its release suffix. Repeat a table for architectures with different sources.
+# Each architecture must occur only once per core and OS. List trusted HTTPS
+# release roots in priority order. All sources share one release.
+# Only stable Mihomo uses a version file without an archive digest.
+# ClashRS publishes version.txt beside SHA256SUMS.
+
+[core.mihomo]
+version_file = "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt"
+
+[[core.mihomo.windows]]
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "windows-amd64-v2"
+targets.x86 = "windows-386"
+targets.aarch64 = "windows-arm64"
+
+[[core.mihomo.linux]]
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "linux-amd64-v2"
+targets.x86 = "linux-386"
+targets.aarch64 = "linux-arm64"
+targets.arm = "linux-armv7"
+targets.riscv64 = "linux-riscv64"
+targets.loongarch64 = "linux-loong64-abi2"
+
+[[core.mihomo.macos]]
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "darwin-amd64-v2-go122"
+targets.aarch64 = "darwin-arm64-go122"
+
+[core.mihomo-alpha]
+checksums = "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/checksums.txt"
+
+[[core.mihomo-alpha.windows]]
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "windows-amd64-v2"
+targets.x86 = "windows-386"
+targets.aarch64 = "windows-arm64"
+
+[[core.mihomo-alpha.linux]]
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "linux-amd64-v2"
+targets.x86 = "linux-386"
+targets.aarch64 = "linux-arm64"
+targets.arm = "linux-armv7"
+targets.riscv64 = "linux-riscv64"
+targets.loongarch64 = "linux-loong64-abi2"
+
+[[core.mihomo-alpha.macos]]
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "darwin-amd64-v1-go122"
+targets.aarch64 = "darwin-arm64-go122"
+
+[core.clash-rs]
+checksums = "https://github.com/oxi-proxy/clash-rs/releases/latest/download/SHA256SUMS"
+
+[[core.clash-rs.windows]]
+sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
+targets.x86_64 = "x86_64-pc-windows-msvc-static-crt.exe"
+targets.x86 = "i686-pc-windows-msvc-static-crt.exe"
+targets.aarch64 = "aarch64-pc-windows-msvc-static-crt.exe"
+
+[[core.clash-rs.linux]]
+sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
+targets.x86_64 = "x86_64-unknown-linux-gnu"
+targets.x86 = "i686-unknown-linux-gnu"
+targets.aarch64 = "aarch64-unknown-linux-gnu"
+targets.arm = "armv7-unknown-linux-gnueabihf"
+targets.riscv64 = "riscv64gc-unknown-linux-gnu"
+
+[[core.clash-rs.macos]]
+sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
+targets.x86_64 = "x86_64-apple-darwin"
+targets.aarch64 = "aarch64-apple-darwin"
+
+[core.clash-rs-alpha]
+checksums = "https://github.com/oxi-proxy/clash-rs/releases/download/latest/SHA256SUMS"
+
+[[core.clash-rs-alpha.windows]]
+sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
+targets.x86_64 = "x86_64-pc-windows-msvc-static-crt.exe"
+targets.x86 = "i686-pc-windows-msvc-static-crt.exe"
+targets.aarch64 = "aarch64-pc-windows-msvc-static-crt.exe"
+
+[[core.clash-rs-alpha.linux]]
+sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
+targets.x86_64 = "x86_64-unknown-linux-gnu"
+targets.x86 = "i686-unknown-linux-gnu"
+targets.aarch64 = "aarch64-unknown-linux-gnu"
+targets.arm = "armv7-unknown-linux-gnueabihf"
+targets.riscv64 = "riscv64gc-unknown-linux-gnu"
+
+[[core.clash-rs-alpha.macos]]
+sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
+targets.x86_64 = "x86_64-apple-darwin"
+targets.aarch64 = "aarch64-apple-darwin"

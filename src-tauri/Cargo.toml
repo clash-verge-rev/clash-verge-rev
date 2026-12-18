@@ -60,6 +60,7 @@ log = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 serde_yaml_ng = { workspace = true }
+toml = { version = "1.2.1", default-features = false, features = ["parse", "serde"] }
 tristr = { workspace = true }
 socket2 = { workspace = true }
 warp = { version = "0.4.4", features = ["server"] }
@@ -97,7 +98,7 @@ tracing = { workspace = true }
 tauri-plugin-devtools = { version = "2.2.3", optional = true }
 tauri-plugin-mihomo = { git = "https://github.com/clash-verge-rev/tauri-plugin-mihomo", rev = "43648f00f599762d7db96179d6737046cbf293b4" }
 async-trait = "0.1.92"
-clash_verge_service_ipc = { git = "https://github.com/clash-verge-rev/clash-verge-service-ipc.git", branch = "main", version = "2.8.2", default-features = false, features = ["client"] }
+clash_verge_service_ipc = { git = "https://github.com/Itsusinn/clash-verge-service-ipc.git", rev = "58ec3925b0da4c43a9ea0e1006353ce91d5c2fb5", version = "2.8.2", default-features = false, features = ["client"] }
 arc-swap = "1.9.5"
 tokio-rustls = "0.26.6"
 rustls = { version = "0.23.49", features = ["aws_lc_rs"] }
