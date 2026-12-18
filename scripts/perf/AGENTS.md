@@ -12,9 +12,9 @@ Do not weaken gates or substitute Chrome/Vite for native WebView evidence. Label
 JavaScript adapters separately from native plugin/IPC paths. Expected startup errors
 must use the owned app's normal nonzero exit, never panic through Tauri setup.
 
-Review adapter source changes, including initialization and native/build configuration,
-for changed measurement meaning. Matching interfaces alone do not prove equivalence;
-an adapter review cannot waive other acceptance conditions.
+Record product and harness revisions. Review adapter, initialization and build
+changes for measurement drift. Compare or reuse evidence only for equivalent
+workloads, artifact configurations and environments.
 
 For implementation changes, run scoped ESLint, both perf TypeScript projects
 (`tsconfig.json` and `tsconfig.node.json`), formatting and relevant production checks,

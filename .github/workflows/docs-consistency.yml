@@ -50,25 +50,25 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check cross-document anchors
         run: |
-          check() { grep -q "$2" "$1" || { echo "::error::anchor '$2' missing from $1"; exit 1; }; }
+          check() { grep -Fq "$2" "$1" || { echo "::error::anchor '$2' missing from $1"; exit 1; }; }
           check CONTRIBUTING.md '## Contribution Expectations'
           check CONTRIBUTING.md 'ai-slop:med'
           check CONTRIBUTING.md 'ai-slop:high'
-          check AGENTS.md 'Issue first'
-          check AGENTS.md 'Author accountability'
-          check AGENTS.md 'pr-ai-slop-review'
+          check AGENTS.md 'pre-existing issue'
+          check AGENTS.md 'Contributors own the result'
+          check .github/AGENTS.md '(workflows/pr-ai-slop-review.md)'
           check AGENTS.md '(.github/AGENTS.md)'
-          check .github/AGENTS.md '## AI Disclosure'
+          check .github/AGENTS.md 'Assisted by:'
           check CONTRIBUTING.md 'Assisted by:'
           check .github/workflows/pr-ai-slop-review.md '(../../CONTRIBUTING.md)'
           check .github/workflows/pr-ai-slop-review.md '(../../AGENTS.md)'
-          check AGENTS.md 'gh aw compile'
+          check .github/AGENTS.md 'gh aw compile'
           check CONTRIBUTING.md 'gh aw compile'
-          check AGENTS.md 'Tests are justified'
+          check AGENTS.md 'Add minimal tests'
           check CONTRIBUTING.md 'Do not pad'
           check CLAUDE.md '@AGENTS.md'
           check GEMINI.md 'AGENTS.md'
-          check AGENTS.md 'REVIEW.md#ai-context-sharing'
+          check AGENTS.md '(REVIEW.md)'
           check REVIEW.md '## AI Context Sharing'
           check CONTRIBUTING.md '(REVIEW.md)'
           check .github/workflows/pr-ai-slop-review.md 'Linkage Laundering'

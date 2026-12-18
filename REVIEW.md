@@ -1,10 +1,6 @@
 # Code Review Guidelines
 
-Use these guidelines for technical review and verification of review fixes.
-Read the sections relevant to the change; follow behavior across boundaries
-instead of limiting review to the directories in the diff. Contribution scope
-and test expectations remain in [AGENTS.md](AGENTS.md) and
-[CONTRIBUTING.md](CONTRIBUTING.md#contribution-expectations).
+Use [task routing](AGENTS.md#task-routing) to select the applicable contracts.
 
 ## Scope and Evidence
 
@@ -26,24 +22,25 @@ and test expectations remain in [AGENTS.md](AGENTS.md) and
 
 ## Frontend
 
-Apply [frontend architecture rules](src/AGENTS.md). Where affected, check:
-
-- Whether an older response or event can overwrite newer authoritative state,
+- Check whether an older response or event can overwrite newer authoritative state,
   including after a profile, subscription, or credential change.
-- Whether navigation, mode switching, remount, reload, and application restart
+- Verify that navigation, mode switching, remount, reload, and application restart
   preserve or reset the intended state. Check pending edits and debounced writes.
-- Whether one user action duplicates commands or refreshes, and whether timers,
+- Check whether one user action duplicates commands or refreshes, and whether timers,
   subscriptions, and cache entries retain the correct lifetime and identity.
 
 ## Backend
 
-Apply [backend architecture rules](src-tauri/AGENTS.md). Where affected, check:
-
-- What remains persisted or active after partial success, failure, or rollback,
+- Trace each changed domain decision from caller inputs through the crate API.
+  Report misplaced behavior as an architecture finding: name the owning crate
+  and the rule the caller duplicates, overrides or bypasses. Distinguish
+  input mapping, orchestration and effect handling from domain decisions.
+- Check how older persisted data loads and what survives a save and restart.
+- Check what remains persisted or active after partial success, failure, or rollback,
   and whether returned errors and notifications describe that actual state.
-- Lock ordering, cancellation, retries, and ownership of Service/Core processes
+- Trace lock ordering, cancellation, retries, and ownership of Service/Core processes
   and OS settings through startup, shutdown, disconnection, and recovery.
-- Platform-specific control flow after conditional compilation. A check on one
+- Inspect platform-specific control flow after conditional compilation. A check on one
   platform does not establish correctness on the others.
 
 ## Cross-boundary Behavior
@@ -66,7 +63,7 @@ Apply [backend architecture rules](src-tauri/AGENTS.md). Where affected, check:
   verification gaps. This is a conclusion about the reviewed candidate, not a
   guarantee that every runtime or platform was exercised.
 - For each finding, verify the fix or explain why it is incorrect, intentional,
-  or outside scope. Fix confirmed instances of the same defect within the task's
+  or outside scope. For authorized repairs, address confirmed instances within
   scope, then recheck affected behavior.
 - On re-review, compare the new candidate with the previously reviewed version.
   Focus on finding closure, the repair diff, and its consequences. Expand only
