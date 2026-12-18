@@ -100,26 +100,26 @@ pub struct PrfOption {
 }
 
 impl PrfOption {
-    pub fn merge(one: Option<&Self>, other: Option<&Self>) -> Option<Self> {
-        match (one, other) {
-            (Some(a_ref), Some(b_ref)) => {
-                let mut result = a_ref.clone();
-                patch_opt_field!(result, b_ref, user_agent);
-                patch_opt_field!(result, b_ref, with_proxy);
-                patch_opt_field!(result, b_ref, self_proxy);
-                patch_opt_field!(result, b_ref, danger_accept_invalid_certs);
-                patch_opt_field!(result, b_ref, allow_auto_update);
-                patch_opt_field!(result, b_ref, update_interval);
-                patch_opt_field!(result, b_ref, merge);
-                patch_opt_field!(result, b_ref, script);
-                patch_opt_field!(result, b_ref, rules);
-                patch_opt_field!(result, b_ref, proxies);
-                patch_opt_field!(result, b_ref, groups);
-                patch_opt_field!(result, b_ref, timeout_seconds);
+    pub fn merge(base: Option<&Self>, overrides: Option<&Self>) -> Option<Self> {
+        match (base, overrides) {
+            (Some(base), Some(overrides)) => {
+                let mut result = base.clone();
+                patch_opt_field!(result, overrides, user_agent);
+                patch_opt_field!(result, overrides, with_proxy);
+                patch_opt_field!(result, overrides, self_proxy);
+                patch_opt_field!(result, overrides, danger_accept_invalid_certs);
+                patch_opt_field!(result, overrides, allow_auto_update);
+                patch_opt_field!(result, overrides, update_interval);
+                patch_opt_field!(result, overrides, merge);
+                patch_opt_field!(result, overrides, script);
+                patch_opt_field!(result, overrides, rules);
+                patch_opt_field!(result, overrides, proxies);
+                patch_opt_field!(result, overrides, groups);
+                patch_opt_field!(result, overrides, timeout_seconds);
                 Some(result)
             }
-            (Some(a_ref), None) => Some(a_ref.clone()),
-            (None, Some(b_ref)) => Some(b_ref.clone()),
+            (Some(base), None) => Some(base.clone()),
+            (None, Some(overrides)) => Some(overrides.clone()),
             (None, None) => None,
         }
     }
