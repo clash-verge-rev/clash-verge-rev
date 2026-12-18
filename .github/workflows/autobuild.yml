@@ -169,7 +169,7 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
           cache: 'pnpm'
 
       - name: Pnpm install and check
@@ -252,7 +252,7 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
           cache: 'pnpm'
 
       - name: Pnpm install and check
@@ -388,7 +388,7 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
           cache: 'pnpm'
 
       - name: Pnpm install and check
@@ -476,7 +476,7 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
 
       - uses: pnpm/action-setup@v6.1.1
         name: Install pnpm
