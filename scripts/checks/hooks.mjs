@@ -95,10 +95,7 @@ function newBranchBase(ref, local, remote) {
   return git('merge-base', local, base)
 }
 
-function pushChecks(paths, pending) {
-  const { contract } = JSON.parse(
-    git('show', 'HEAD:scripts/contract/inputs.json'),
-  )
+function pushChecks(paths, pending, contract) {
   const isContract = (path) => {
     // Git's recursive globs include dotfiles; node:path skips dot-prefixed components.
     const nested = path.replaceAll('/.', '/_.')
@@ -137,53 +134,31 @@ function pushChecks(paths, pending) {
   return checks
 }
 
-// Only exclude known unrelated sources. Unknown files invalidate every task.
-function remainingChecks(commit, checks, passed) {
-  for (const previous of passed) {
-    const paths = changedPaths(previous.commit, commit)
-    if (
-      previous.frontend === checks.frontend &&
-      paths.every((path) => /^(crates|src-tauri)\/.*\.rs$/.test(path))
-    )
-      checks.frontend = null
-    if (
-      !paths.every(
-        (path) =>
-          /^src\/.*\.tsx?$/.test(path) && path !== 'src/services/bindings.ts',
-      )
-    )
-      continue
-    if (previous.contract) checks.contract = false
-    if (
-      checks.rust.length === previous.rust.length &&
-      checks.rust.every((path) => previous.rust.includes(path))
-    )
-      checks.rust = []
-  }
-  return checks
-}
-
 export async function runPush(remote, validate) {
   if (!remote) throw new Error('Expected a remote from the Git pre-push hook')
   const updates = refUpdates(readFileSync(0, 'utf8'))
   if (!updates.length) return
   const head = git('rev-parse', 'HEAD')
-  const changes = new Map([[head, new Set()]])
+  // HEAD uses local dependencies; only isolated checkouts can share a tree.
+  const changes = new Map([[head, { commit: head, paths: new Set() }]])
   for (const { ref, local, remote: old } of updates) {
     const base = /^0+$/.test(old) ? newBranchBase(ref, local, remote) : old
     const commit = git('rev-parse', '--verify', `${local}^{commit}`)
-    if (!changes.has(commit)) changes.set(commit, new Set())
-    for (const path of changedPaths(base, commit)) changes.get(commit).add(path)
+    const key = commit === head ? head : git('rev-parse', `${commit}^{tree}`)
+    if (!changes.has(key)) changes.set(key, { commit, paths: new Set() })
+    const { paths } = changes.get(key)
+    for (const path of changedPaths(base, commit)) paths.add(path)
   }
   const root = process.cwd()
-  const passed = []
+  const gitEnv = {}
+  let contract
   let directory
   let interrupted
   const cancel = (signal) => {
     interrupted = signal
   }
   try {
-    for (const [commit, paths] of changes) {
+    for (const { commit, paths } of changes.values()) {
       if (!paths.size) continue
       const local = commit === head
       if (
@@ -195,18 +170,24 @@ export async function runPush(remote, validate) {
           head,
           commit,
           '--',
+          '.githooks',
+          'Makefile.toml',
+          'makefiles',
+          'package.json',
           'scripts/checks',
-          'scripts/contract/inputs.json',
+          'scripts/contract',
         )
       )
         throw new Error(
           `Different validation rules at ${commit}; push it separately from its own checkout.`,
         )
-      const pending = local ? pendingPaths() : []
-      const checks = remainingChecks(
-        commit,
-        pushChecks([...paths], pending),
-        passed,
+      contract ??= JSON.parse(
+        git('show', `${head}:scripts/contract/inputs.json`),
+      ).contract
+      const checks = pushChecks(
+        [...paths],
+        local ? pendingPaths() : [],
+        contract,
       )
       if (!checks.rust.length && !checks.contract && !checks.frontend) continue
       if (!local) {
@@ -218,11 +199,15 @@ export async function runPush(remote, validate) {
           process.on('SIGINT', cancel)
           process.on('SIGTERM', cancel)
           directory = mkdtempSync(join(tmpdir(), 'verge-push-'))
+          // Worktree creation must not write through an inherited index.
+          for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) {
+            if (process.env[name] === undefined) continue
+            gitEnv[name] = process.env[name]
+          }
+          delete process.env.GIT_INDEX_FILE
           git('worktree', 'add', '--quiet', '--detach', directory, commit)
-          // A hook in a linked checkout inherits Git paths pinned to that checkout.
           delete process.env.GIT_DIR
           delete process.env.GIT_WORK_TREE
-          delete process.env.GIT_INDEX_FILE
           process.chdir(directory)
         } else {
           git('switch', '--quiet', '--detach', commit)
@@ -238,17 +223,11 @@ export async function runPush(remote, validate) {
         if (interrupted)
           throw new Error(`Validation interrupted by ${interrupted}`)
       }
-      // Only isolated checkouts install from the lockfile.
-      if (!pending.length)
-        passed.push({
-          commit,
-          ...checks,
-          frontend: local ? null : checks.frontend,
-        })
     }
   } finally {
     if (directory) {
       process.chdir(root)
+      Object.assign(process.env, gitEnv)
       if (existsSync(join(directory, '.git')))
         git('worktree', 'remove', '--force', directory)
       else if (existsSync(directory)) rmdirSync(directory)
