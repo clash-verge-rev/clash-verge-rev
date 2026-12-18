@@ -12,7 +12,7 @@ use crate::{
         },
         read_profile_item_file,
     },
-    core::{CoreManager, handle, timer::Timer, tray::Tray, validate::ValidationOutcome},
+    core::{CoreManager, handle, manager::ConfigUpdate, timer::Timer, tray::Tray, validate::ValidationOutcome},
     feat,
     utils::{dirs, help},
 };
@@ -45,7 +45,7 @@ pub async fn get_profiles() -> CmdResult<SharedDraft<IProfiles>> {
 #[tauri::command]
 #[specta::specta]
 pub async fn enhance_profiles() -> CmdResult<ValidationOutcome> {
-    match CoreManager::global().update_config_forced().await {
+    match CoreManager::global().update_config(ConfigUpdate::FORCED).await {
         Ok(outcome) if outcome.is_valid() => {
             handle::Handle::refresh_clash();
             Ok(outcome)
@@ -304,7 +304,8 @@ async fn perform_config_update(
     current_value: Option<&String>,
     current_profile: Option<&String>,
 ) -> CmdResult<ValidationOutcome> {
-    let update_result = run_profile_config_update_transition(|| CoreManager::global().update_config_forced()).await;
+    let update_result =
+        run_profile_config_update_transition(|| CoreManager::global().update_config(ConfigUpdate::FORCED)).await;
 
     match update_result {
         Ok(outcome) if outcome.is_valid() => handle_success(current_value).await,

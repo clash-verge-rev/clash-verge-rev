@@ -13,7 +13,7 @@ use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging};
 use clash_verge_profile::RemoteProfileRefresh;
 use clash_verge_profile::selected_nodes::{
-    SelectedGroup, reconcile_selected_nodes, selected_nodes_need_confirmation, unsettled_selections,
+    SelectedGroup, SelectionEdit, reconcile_selected_nodes, selected_nodes_need_confirmation, unsettled_selections,
 };
 pub use clash_verge_profile::{IProfilePreview, IProfiles};
 use clash_verge_subscription::normalize_profile_home_url;
@@ -22,9 +22,9 @@ use futures::FutureExt as _;
 use serde_yaml_ng::Mapping;
 use std::num::NonZeroUsize;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     panic::AssertUnwindSafe,
-    sync::OnceLock,
+    sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
 use tauri_plugin_mihomo::models::{Proxies, ProxyType};
@@ -181,6 +181,7 @@ pub(super) async fn append_to_profile_index(profiles: &Draft<IProfiles>, item: &
 }
 
 pub(crate) async fn patch_profile_item(index: &str, item: &PrfItem) -> Result<()> {
+    let _write = PROFILE_WRITE_LOCK.lock().await;
     with_profiles_edit(|mut profiles| async move {
         profiles.patch_item(index, item)?;
         save_profiles(&profiles).await?;
@@ -390,14 +391,14 @@ async fn update_tray_after_activation(generation: u64) {
     }
 }
 
-async fn persist_selected_update<F, Fut>(supersede: bool, edit: F) -> Result<()>
+async fn persist_selected_update<F, Fut>(edit: F) -> Result<()>
 where
     F: FnOnce(IProfiles) -> Fut + Send,
-    Fut: std::future::Future<Output = Result<(IProfiles, bool)>> + Send,
+    Fut: std::future::Future<Output = Result<(IProfiles, SelectionEdit)>> + Send,
 {
     let changed = Config::profiles().await.with_data_modify(edit).await?;
-    if changed {
-        if supersede {
+    if changed != SelectionEdit::Unchanged {
+        if changed == SelectionEdit::Changed {
             supersede_selected_activation();
         }
         announce(Refresh::Profiles);
@@ -416,58 +417,63 @@ fn current_item_mut(profiles: &mut IProfiles) -> Option<&mut PrfItem> {
 
 /// Records a backend-made selection so the next core start restores it.
 pub(crate) async fn record_selected_node(group_name: &str, node: &str) -> Result<()> {
-    persist_selected_update(true, move |mut profiles| async move {
-        let Some(item) = current_item_mut(&mut profiles) else {
-            return Ok((profiles, false));
-        };
+    edit_selected_node(|item| item.record_selected_node(group_name, node)).await
+}
 
-        let selected = item.selected.get_or_insert_with(Vec::new);
-        match selected
-            .iter_mut()
-            .find(|entry| entry.name.as_deref() == Some(group_name))
-        {
-            Some(entry) => {
-                if entry.now.as_deref() == Some(node) {
-                    return Ok((profiles, false));
-                }
-                entry.now = Some(node.into());
-            }
-            None => selected.push(PrfSelected {
-                name: Some(group_name.into()),
-                now: Some(node.into()),
-            }),
+pub(crate) async fn forget_selected_node(group_name: &str) -> Result<()> {
+    edit_selected_node(|item| item.forget_selected_node(group_name)).await
+}
+
+async fn edit_selected_node(edit: impl FnOnce(&mut PrfItem) -> SelectionEdit + Send) -> Result<()> {
+    persist_selected_update(move |mut profiles| async move {
+        let change = current_item_mut(&mut profiles).map_or(SelectionEdit::Unchanged, edit);
+        if change != SelectionEdit::Unchanged {
+            save_profiles(&profiles).await?;
         }
-        save_profiles(&profiles).await?;
-        Ok((profiles, true))
+        Ok((profiles, change))
     })
     .await
 }
 
-fn remove_selected_node(selected: &mut Vec<PrfSelected>, group_name: &str) -> bool {
-    let original_len = selected.len();
-    selected.retain(|entry| entry.name.as_deref() != Some(group_name));
-    selected.len() != original_len
-}
-
-pub(crate) async fn forget_selected_node(group_name: &str) -> Result<()> {
-    persist_selected_update(true, move |mut profiles| async move {
-        let Some(item) = current_item_mut(&mut profiles) else {
-            return Ok((profiles, false));
-        };
-
-        let Some(mut selected) = item.selected.take() else {
-            return Ok((profiles, false));
-        };
-        if !remove_selected_node(&mut selected, group_name) {
-            item.selected = Some(selected);
-            return Ok((profiles, false));
+pub(crate) async fn prune_refreshed_groups(
+    uid: &str,
+    snapshot: &clash_verge_draft::SharedDraft<IProfiles>,
+    applied: &clash_verge_draft::SharedDraft<crate::config::runtime::IRuntime>,
+) -> Result<()> {
+    let profiles = Config::profiles().await;
+    if !Arc::ptr_eq(snapshot, &profiles.data_arc()) || snapshot.get_item(uid)?.selected.is_none() {
+        return Ok(());
+    }
+    let runtime = Config::runtime().await;
+    // Provider members may still be loading. Only the applied group declarations are authoritative.
+    let Some(config) = applied.config.as_ref() else {
+        return Ok(());
+    };
+    let groups = match config.get("proxy-groups") {
+        None => &[][..],
+        Some(serde_yaml_ng::Value::Sequence(groups)) => groups.as_slice(),
+        Some(_) => return Ok(()),
+    };
+    let Some(names) = groups
+        .iter()
+        .map(|g| g.get("name")?.as_str().filter(|name| !name.is_empty()))
+        .collect::<Option<HashSet<_>>>()
+    else {
+        return Ok(());
+    };
+    persist_selected_update(|mut data| async move {
+        if data.current.as_deref() != Some(uid)
+            || !Arc::ptr_eq(snapshot, &profiles.data_arc())
+            || !Arc::ptr_eq(snapshot, &profiles.latest_arc())
+            || !Arc::ptr_eq(applied, &runtime.latest_arc())
+            || !data
+                .get_item_mut(uid)?
+                .retain_selected_groups(|name| names.contains(name))
+        {
+            return Ok((data, SelectionEdit::Unchanged));
         }
-
-        if !selected.is_empty() {
-            item.selected = Some(selected);
-        }
-        save_profiles(&profiles).await?;
-        Ok((profiles, true))
+        save_profiles(&data).await?;
+        Ok((data, SelectionEdit::Repaired))
     })
     .await
 }
@@ -482,9 +488,9 @@ async fn persist_reconciled_selected(
         return Ok(());
     }
 
-    persist_selected_update(false, move |mut profiles| async move {
+    persist_selected_update(move |mut profiles| async move {
         if !is_activation_current(generation) || profiles.current.as_deref() != Some(profile_uid) {
-            return Ok((profiles, false));
+            return Ok((profiles, SelectionEdit::Unchanged));
         }
 
         let profile = profiles
@@ -493,12 +499,12 @@ async fn persist_reconciled_selected(
             .and_then(|items| items.iter_mut().find(|item| item.uid.as_deref() == Some(profile_uid)))
             .with_context(|| format!("failed to find the profile item \"uid:{profile_uid}\""))?;
         if profile.selected.as_deref().unwrap_or(&[]) != original_selected {
-            return Ok((profiles, false));
+            return Ok((profiles, SelectionEdit::Unchanged));
         }
 
         profile.selected = (!selected.is_empty()).then_some(selected);
         save_profiles(&profiles).await?;
-        Ok((profiles, true))
+        Ok((profiles, SelectionEdit::Repaired))
     })
     .await
 }
@@ -771,22 +777,6 @@ mod tests {
             name: Some(group.into()),
             now: Some(node.into()),
         }
-    }
-
-    #[test]
-    fn removes_only_the_requested_group_selection() {
-        let mut selections = vec![selected("Proxy", "Node A"), selected("Fallback", "Node B")];
-
-        assert!(remove_selected_node(&mut selections, "Proxy"));
-        assert_eq!(selections, vec![selected("Fallback", "Node B")]);
-    }
-
-    #[test]
-    fn removing_a_missing_group_is_idempotent() {
-        let mut selections = vec![selected("Proxy", "Node A")];
-
-        assert!(!remove_selected_node(&mut selections, "Missing"));
-        assert_eq!(selections, vec![selected("Proxy", "Node A")]);
     }
 
     fn proxies(groups: Vec<(&str, &[&str], Option<&str>)>) -> Proxies {
