@@ -11,11 +11,11 @@ use crate::{
 use anyhow::{Context as _, Result, bail};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging};
-use clash_verge_profile::RemoteProfileRefresh;
 use clash_verge_profile::selected_nodes::{
     SelectedGroup, SelectionEdit, reconcile_selected_nodes, selected_nodes_need_confirmation, unsettled_selections,
 };
 pub use clash_verge_profile::{IProfilePreview, IProfiles};
+use clash_verge_profile::{ProfilePatchChanges, RemoteProfileRefresh};
 use clash_verge_subscription::normalize_profile_home_url;
 use clash_verge_task::retry::{RetryError, RetryPolicy, retry, retry_with_state};
 use futures::FutureExt as _;
@@ -180,14 +180,16 @@ pub(super) async fn append_to_profile_index(profiles: &Draft<IProfiles>, item: &
         .await
 }
 
-pub(crate) async fn patch_profile_item(index: &str, item: &PrfItem) -> Result<()> {
+pub(crate) async fn patch_profile_item(index: &str, item: &PrfItem) -> Result<ProfilePatchChanges> {
     let _write = PROFILE_WRITE_LOCK.lock().await;
-    with_profiles_edit(|mut profiles| async move {
-        profiles.patch_item(index, item)?;
-        save_profiles(&profiles).await?;
-        Ok(profiles)
-    })
-    .await
+    Config::profiles()
+        .await
+        .with_data_modify(|mut profiles| async move {
+            let changes = profiles.patch_item(index, item)?;
+            save_profiles(&profiles).await?;
+            Ok((profiles, changes))
+        })
+        .await
 }
 
 pub(crate) async fn reorder_profiles(active_id: &str, over_id: &str) -> Result<()> {

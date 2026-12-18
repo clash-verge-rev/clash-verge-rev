@@ -163,6 +163,10 @@ pub struct IProfilePreview<'a> {
     pub is_current: bool,
 }
 
+pub struct ProfilePatchChanges {
+    pub timer_changed: bool,
+}
+
 pub struct ProfileDeletePlan {
     pub deleting_current: bool,
     pub files: Vec<String>,

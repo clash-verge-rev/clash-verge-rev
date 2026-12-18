@@ -417,13 +417,11 @@ pub async fn patch_profiles_config_by_profile_index(profile_index: String) -> Cm
 pub async fn patch_profile(index: std::string::String, profile: ProfilePatch) -> CmdResult {
     let profile: PrfItem = profile.into();
     let index: String = index.into();
-    let profiles = Config::profiles().await;
-    let should_refresh_timer = profiles.latest_arc().patch_changes_timer(&index, &profile);
 
     // Prevent an in-flight restore from overwriting a newer UI or chain selection.
     let records_a_selection = profile.selected.is_some();
 
-    patch_profile_item(&index, &profile)
+    let changes = patch_profile_item(&index, &profile)
         .await
         .with_error_code("PROFILE_UPDATE_FAILED")?;
 
@@ -431,7 +429,7 @@ pub async fn patch_profile(index: std::string::String, profile: ProfilePatch) ->
         profiles::supersede_selected_activation();
     }
 
-    if should_refresh_timer {
+    if changes.timer_changed {
         crate::process::AsyncHandler::spawn(move || async move {
             logging!(info, Type::Timer, "Timer update settings changed, refreshing timer...");
             if let Err(e) = crate::core::Timer::global().refresh().await {

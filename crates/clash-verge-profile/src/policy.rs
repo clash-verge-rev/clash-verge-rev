@@ -1,9 +1,12 @@
-use crate::{IProfiles, MissingProfileUrl, PrfExtra, PrfItem, PrfOption, ProfilePatchError, ProfileSourceChanged};
+use crate::{
+    IProfiles, MissingProfileUrl, PrfExtra, PrfItem, PrfOption, ProfilePatchChanges, ProfilePatchError,
+    ProfileSourceChanged,
+};
 use std::path::{Component, Path};
 use tristr::alias::String;
 
 impl IProfiles {
-    pub fn patch_item(&mut self, uid: &str, patch: &PrfItem) -> Result<(), ProfilePatchError> {
+    pub fn patch_item(&mut self, uid: &str, patch: &PrfItem) -> Result<ProfilePatchChanges, ProfilePatchError> {
         if let Some(file) = patch.file.as_deref() {
             let mut components = Path::new(file).components();
             if file.contains(['/', '\\'])
@@ -26,16 +29,13 @@ impl IProfiles {
         patch_opt_field!(item, patch, selected);
         patch_opt_field!(item, patch, extra);
         patch_opt_field!(item, patch, updated);
+        let timer_changed = patch.option.as_ref().is_some_and(|new| {
+            let old = item.option.as_ref();
+            old.and_then(|o| o.update_interval) != new.update_interval
+                || old.and_then(|o| o.allow_auto_update) != new.allow_auto_update
+        });
         patch_opt_field!(item, patch, option);
-        Ok(())
-    }
-
-    pub fn patch_changes_timer(&self, uid: &str, patch: &PrfItem) -> bool {
-        let Some(new) = &patch.option else { return false };
-        let Ok(item) = self.get_item(uid) else { return false };
-        let old = item.option.as_ref();
-        old.and_then(|o| o.update_interval) != new.update_interval
-            || old.and_then(|o| o.allow_auto_update) != new.allow_auto_update
+        Ok(ProfilePatchChanges { timer_changed })
     }
 
     /// Zero and missing intervals disable scheduling.
@@ -158,17 +158,17 @@ mod tests {
             profiles.patch_item("absent", &patch),
             Err(ProfilePatchError::NotFound(_))
         ));
-        assert!(profiles.patch_changes_timer("a", &patch));
-        profiles.patch_item("a", &patch)?;
-        assert!(!profiles.patch_changes_timer("a", &patch));
+        assert!(profiles.patch_item("a", &patch)?.timer_changed);
+        assert!(!profiles.patch_item("a", &patch)?.timer_changed);
         let mut toggle = patch.clone();
         toggle.option.as_mut().ok_or("missing options")?.allow_auto_update = Some(false);
-        assert!(profiles.patch_changes_timer("a", &toggle));
         let first = profiles.get_item("a")?;
         assert_eq!(first.option, patch.option);
         assert_eq!(first.file, patch.file);
         assert_eq!(first.name.as_deref(), Some("old"));
         assert_eq!(first.home.as_deref(), Some("keep"));
+        assert!(profiles.patch_item("a", &toggle)?.timer_changed);
+        assert!(profiles.patch_item("a", &patch)?.timer_changed);
         assert!(profiles.items.ok_or("missing profiles")?[1].file.is_none());
         Ok(())
     }
