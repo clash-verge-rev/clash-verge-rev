@@ -3,7 +3,7 @@
   "version": "2.6.1",
   "license": "GPL-3.0-only",
   "scripts": {
-    "prepare": "husky || true",
+    "prepare": "node scripts/setup-hooks.mjs",
     "dev": "cross-env RUST_BACKTRACE=full tauri dev",
     "dev:tauri": "cross-env RUST_BACKTRACE=full tauri dev -f tauri-dev",
     "build": "cross-env NODE_OPTIONS='--max-old-space-size=4096' tauri build",
@@ -109,7 +109,6 @@
     "eslint-plugin-unused-imports": "^4.4.1",
     "globals": "^17.12.0",
     "https-proxy-agent": "^9.1.0",
-    "husky": "^9.1.7",
     "jiti": "^2.7.0",
     "knip": "6.56.2",
     "lint-staged": "^17.5.1",

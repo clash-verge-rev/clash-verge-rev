@@ -12,7 +12,6 @@ permissions: write-all
 env:
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: short
-  HUSKY: 0
 concurrency:
   group: release-publication
   cancel-in-progress: false

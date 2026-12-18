@@ -1,0 +1,4 @@
+#!/bin/sh
+
+export CVR_PUSH_REMOTE="$1"
+. .githooks/run.sh

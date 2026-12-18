@@ -70,6 +70,8 @@ Node.js dependencies:
 pnpm install --frozen-lockfile
 ```
 
+Installation registers `.githooks` without replacing custom hook paths or existing default hooks. Update all active worktrees before switching: Git shares the hook path, so older checkouts without `.githooks` silently skip checks.
+
 Ubuntu-only system packages:
 
 ```bash
