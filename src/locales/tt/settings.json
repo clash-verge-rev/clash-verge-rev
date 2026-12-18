@@ -182,7 +182,7 @@
       "advanced": {
         "title": "Verge Киңәйтелгән көйләүләр",
         "tooltips": {
-          "backupInfo": "WebDAV аша конфигурация файлын саклауны хуплый",
+          "backupInfo": "WebDAV / GitHub аша конфигурация файлын саклауны хуплый",
           "openConfDir": "Әгәр программада хаталар чыкса, бу папкадагы файлларны саклап калыгыз да, аннары барысын да бетереп, программаны яңадан башлагыз",
           "liteMode": "GUI-ны ябыгыз һәм бары тик төшне генә эшләтеп калдырыгыз"
         },
@@ -390,6 +390,18 @@
         "local": "Creates a snapshot on this device, stored under the app data directory.",
         "webdav": "Upload a snapshot to your WebDAV server once credentials are set.",
         "configureWebdav": "Configure WebDAV"
+      },
+      "github": {
+        "description": "Ябык репозиторийга шифрланган күчермә йөкләгез (32 МиБ кадәр) яки соңгы версияне җирле тарихка кертегез.",
+        "repository": "Ябык репозиторий",
+        "branch": "Ботак (буш булса төп ботак)",
+        "folder": "Папка (ихтыяри)",
+        "token": "GitHub токены",
+        "permissions": "Contents рөхсәтен бу репозиторийга гына бирегез. Йөкләү өчен язу, импорт өчен уку кирәк.",
+        "passphrase": "Күчермә серсүзе",
+        "secrets": "Кимендә 12 тамга. Торгызу өчен саклагыз. Токен һәм серсүз кушымтада сакланмый.",
+        "confirm": "Серсүзне раслагыз",
+        "mismatch": "Серсүзләр туры килми."
       },
       "history": {
         "title": "Backup history",

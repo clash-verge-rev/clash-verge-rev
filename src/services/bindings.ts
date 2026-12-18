@@ -168,6 +168,10 @@ export const commands = {
     __TAURI_INVOKE<ValidationOutcome>('save_profile_file', { index, fileData }),
   getNextUpdateTime: (uid: string) =>
     __TAURI_INVOKE<number | null>('get_next_update_time', { uid }),
+  createGithubBackup: (options: GitHubBackup) =>
+    __TAURI_INVOKE<null>('create_github_backup', { options }),
+  importGithubBackup: (options: GitHubBackup) =>
+    __TAURI_INVOKE<null>('import_github_backup', { options }),
   createLocalBackup: () => __TAURI_INVOKE<null>('create_local_backup'),
   listLocalBackup: () => __TAURI_INVOKE<LocalBackupFile[]>('list_local_backup'),
   deleteLocalBackup: (filename: string) =>
@@ -328,6 +332,14 @@ export type FailedOperation =
   | 'systemProxyDisable'
   | 'systemProxyRestore'
   | 'systemProxyGuard'
+
+export type GitHubBackup = {
+  repository: string
+  branch: string
+  folder: string
+  token: string
+  passphrase: string
+}
 
 /**  Define the `profiles.yaml` schema */
 export type IProfiles = IProfiles_Serialize | IProfiles_Deserialize

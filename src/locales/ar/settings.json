@@ -182,7 +182,7 @@
       "advanced": {
         "title": "الإعدادات الأساسية  Verge",
         "tooltips": {
-          "backupInfo": "Support local or WebDAV backup of configuration files",
+          "backupInfo": "Support local or WebDAV / GitHub backup of configuration files",
           "openConfDir": "إذا عمل البرنامج بشكل غير طبيعي، قم بالنسخ الاحتياطي ثم حذف جميع الملفات في هذا المجلد ثم أعد تشغيل البرنامج",
           "liteMode": "إيقاف الواجهة الرسومية والإبقاء على تشغيل النواة"
         },
@@ -390,6 +390,18 @@
         "local": "Creates a snapshot on this device, stored under the app data directory.",
         "webdav": "Upload a snapshot to your WebDAV server once credentials are set.",
         "configureWebdav": "Configure WebDAV"
+      },
+      "github": {
+        "description": "شفّر نسخة في مستودع خاص (حتى 32 ميبي بايت) أو استورد أحدث نسخة إلى السجل المحلي.",
+        "repository": "مستودع خاص",
+        "branch": "الفرع (الافتراضي إن تُرك فارغًا)",
+        "folder": "المجلد (اختياري)",
+        "token": "رمز GitHub",
+        "permissions": "امنح إذن Contents لهذا المستودع فقط. يتطلب الرفع الكتابة والاستيراد القراءة.",
+        "passphrase": "عبارة مرور النسخة",
+        "secrets": "12 حرفًا على الأقل. احتفظ بها للاستعادة. لا يُحفظ الرمز ولا عبارة المرور.",
+        "confirm": "تأكيد عبارة المرور",
+        "mismatch": "عبارتا المرور غير متطابقتين."
       },
       "history": {
         "title": "Backup history",

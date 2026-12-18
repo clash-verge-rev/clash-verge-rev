@@ -182,7 +182,7 @@
       "advanced": {
         "title": "Verge 進階設定",
         "tooltips": {
-          "backupInfo": "支援本機或 WebDAV 方式備份配置檔案",
+          "backupInfo": "支援本機或 WebDAV / GitHub 方式備份配置檔案",
           "openConfDir": "如果軟體執行異常，!備份!並刪除此資料夾下的所有檔案，重新啟動軟體",
           "liteMode": "關閉圖形介面，僅保留內核執行"
         },
@@ -390,6 +390,18 @@
         "local": "在本機應用資料資料夾建立備份檔。",
         "webdav": "設定 WebDAV 後，可直接上傳備份至伺服器。",
         "configureWebdav": "設定 WebDAV"
+      },
+      "github": {
+        "description": "將備份加密上傳到私人儲存庫（最大 32 MiB），或將最新版本匯入本機備份記錄。",
+        "repository": "私人儲存庫",
+        "branch": "分支（留空使用預設分支）",
+        "folder": "資料夾（選填）",
+        "token": "GitHub 權杖",
+        "permissions": "僅授予此儲存庫的 Contents 權限。上傳需可寫入，匯入只需可讀取。",
+        "passphrase": "備份密語",
+        "secrets": "至少 12 個字元。請保管密語，遺失後無法還原。權杖與密語皆不儲存。",
+        "confirm": "確認密語",
+        "mismatch": "兩次輸入的密語不一致。"
       },
       "history": {
         "title": "備份紀錄",

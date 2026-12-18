@@ -1,5 +1,5 @@
 use super::CmdResult;
-use crate::{cmd::StringifyErr as _, feat};
+use crate::{cmd::StringifyErr as _, core::backup::github::GitHubBackup, feat};
 use feat::LocalBackupFile;
 use tristr::alias::String;
 
@@ -44,4 +44,16 @@ pub async fn export_local_backup(filename: std::string::String, destination: std
     let filename: String = filename.into();
     let destination: String = destination.into();
     feat::export_local_backup(filename, destination).await.stringify_err()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn create_github_backup(options: GitHubBackup) -> CmdResult<()> {
+    feat::create_github_backup(options).await.stringify_err()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn import_github_backup(options: GitHubBackup) -> CmdResult<()> {
+    feat::import_github_backup(options).await.stringify_err()
 }

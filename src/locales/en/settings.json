@@ -182,7 +182,7 @@
       "advanced": {
         "title": "Verge Advanced Setting",
         "tooltips": {
-          "backupInfo": "Support local or WebDAV backup of configuration files",
+          "backupInfo": "Support local or WebDAV / GitHub backup of configuration files",
           "openConfDir": "If the software runs abnormally, BACKUP and delete all files in this folder then restart the software",
           "liteMode": "Close the GUI and keep only the kernel running"
         },
@@ -390,6 +390,18 @@
         "local": "Creates a snapshot on this device, stored under the app data directory.",
         "webdav": "Upload a snapshot to your WebDAV server once credentials are set.",
         "configureWebdav": "Configure WebDAV"
+      },
+      "github": {
+        "description": "Encrypt a backup in a private repository (up to 32 MiB) or import the latest version into local history.",
+        "repository": "Private repository",
+        "branch": "Branch (default if blank)",
+        "folder": "Folder (optional)",
+        "token": "GitHub token",
+        "permissions": "Grant Contents access to this repository only. Upload requires write access. Import requires read access.",
+        "passphrase": "Backup passphrase",
+        "secrets": "Use at least 12 characters. Keep the passphrase for recovery. Neither secret is saved.",
+        "confirm": "Confirm passphrase",
+        "mismatch": "Passphrases do not match."
       },
       "history": {
         "title": "Backup history",

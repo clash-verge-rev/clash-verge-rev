@@ -182,7 +182,7 @@
       "advanced": {
         "title": "Cài đặt nâng cao Verge",
         "tooltips": {
-          "backupInfo": "Hỗ trợ sao lưu cục bộ hoặc WebDAV cho các tệp cấu hình",
+          "backupInfo": "Hỗ trợ sao lưu cục bộ hoặc WebDAV / GitHub cho các tệp cấu hình",
           "openConfDir": "Nếu phần mềm chạy bất thường, hãy SAO LƯU rồi xoá toàn bộ tệp trong thư mục này và khởi động lại",
           "liteMode": "Đóng giao diện và chỉ giữ kernel chạy"
         },
@@ -390,6 +390,18 @@
         "local": "Tạo một bản chụp (snapshot) trên thiết bị này, lưu trong thư mục dữ liệu của ứng dụng.",
         "webdav": "Tải bản chụp lên máy chủ WebDAV sau khi đã đặt thông tin đăng nhập.",
         "configureWebdav": "Cấu hình WebDAV"
+      },
+      "github": {
+        "description": "Mã hóa bản sao lưu vào kho riêng tư (tối đa 32 MiB) hoặc nhập bản mới nhất vào lịch sử cục bộ.",
+        "repository": "Kho riêng tư",
+        "branch": "Nhánh (trống để mặc định)",
+        "folder": "Thư mục (tùy chọn)",
+        "token": "Mã GitHub",
+        "permissions": "Chỉ cấp Contents cho kho này. Cần quyền ghi để tải lên, quyền đọc để nhập.",
+        "passphrase": "Mật khẩu sao lưu",
+        "secrets": "Tối thiểu 12 ký tự. Giữ mật khẩu để khôi phục. Ứng dụng không lưu mã và mật khẩu.",
+        "confirm": "Xác nhận mật khẩu",
+        "mismatch": "Mật khẩu không khớp."
       },
       "history": {
         "title": "Lịch sử sao lưu",

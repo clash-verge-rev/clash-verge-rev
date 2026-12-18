@@ -182,7 +182,7 @@
       "advanced": {
         "title": "Ajustes avanzados de Verge",
         "tooltips": {
-          "backupInfo": "Soporte para la copia de seguridad de archivos de configuración a través de WebDAV",
+          "backupInfo": "Soporte para la copia de seguridad de archivos de configuración a través de WebDAV / GitHub",
           "openConfDir": "Si el software no funciona correctamente, !realice una copia de seguridad! y elimine todos los archivos de esta carpeta, luego reinicie el software.",
           "liteMode": "Cierra la interfaz gráfica y solo mantiene el núcleo en ejecución"
         },
@@ -390,6 +390,18 @@
         "local": "Crea una copia en este dispositivo y la guarda en el directorio de datos de la aplicación.",
         "webdav": "Sube una copia al servidor WebDAV una vez configuradas las credenciales.",
         "configureWebdav": "Configurar WebDAV"
+      },
+      "github": {
+        "description": "Cifra una copia en un repositorio privado (hasta 32 MiB) o importa la última al historial local.",
+        "repository": "Repositorio privado",
+        "branch": "Rama (vacío por defecto)",
+        "folder": "Carpeta (opcional)",
+        "token": "Token de GitHub",
+        "permissions": "Limita Contents a este repositorio. Escritura para subir y lectura para importar.",
+        "passphrase": "Frase de contraseña",
+        "secrets": "Mínimo 12 caracteres. Consérvala para restaurar la copia. No se guardan el token ni la frase.",
+        "confirm": "Confirmar frase",
+        "mismatch": "Las frases no coinciden."
       },
       "history": {
         "title": "Historial de copias de seguridad",

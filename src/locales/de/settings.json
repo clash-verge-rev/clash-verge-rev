@@ -182,7 +182,7 @@
       "advanced": {
         "title": "Verge-Erweiterte Einstellungen",
         "tooltips": {
-          "backupInfo": "Unterstützt die Sicherung von Konfigurationsdateien über WebDAV",
+          "backupInfo": "Unterstützt die Sicherung von Konfigurationsdateien über WebDAV / GitHub",
           "openConfDir": "Wenn die Software fehlerhaft funktioniert, !sichern Sie! alle Dateien in diesem Verzeichnis, löschen Sie sie und starten Sie die Software neu.",
           "liteMode": "GUI-Oberfläche schließen, nur den Kern laufen lassen"
         },
@@ -390,6 +390,18 @@
         "local": "Erstellt einen Snapshot auf diesem Gerät, gespeichert im Datenverzeichnis der App.",
         "webdav": "Lädt einen Snapshot auf Ihren WebDAV-Server hoch, sobald die Zugangsdaten eingetragen sind.",
         "configureWebdav": "WebDAV einrichten"
+      },
+      "github": {
+        "description": "Verschlüsselte Sicherung im privaten Repository (bis 32 MiB) oder Import der neuesten Version in den lokalen Verlauf.",
+        "repository": "Privates Repository",
+        "branch": "Branch (leer für Standard)",
+        "folder": "Ordner (optional)",
+        "token": "GitHub-Token",
+        "permissions": "Contents nur für dieses Repository. Schreiben zum Hochladen, Lesen zum Importieren.",
+        "passphrase": "Passphrase",
+        "secrets": "Mindestens 12 Zeichen. Zur Wiederherstellung aufbewahren. Token und Passphrase werden nicht gespeichert.",
+        "confirm": "Passphrase bestätigen",
+        "mismatch": "Passphrasen stimmen nicht überein."
       },
       "history": {
         "title": "Sicherungsverlauf",

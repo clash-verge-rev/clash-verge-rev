@@ -1,3 +1,5 @@
+pub mod github;
+
 use crate::constants::files::DNS_CONFIG;
 use crate::{config::Config, process::AsyncHandler, utils::dirs};
 use anyhow::Error;
@@ -275,7 +277,12 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
 
     let value = zip_path.clone();
     let file = AsyncHandler::spawn_blocking(move || std::fs::File::create(&value)).await??;
-    let mut archive = BackupWriter::new(file)?;
+    write_archive(file).await?;
+    Ok((zip_file_name, zip_path))
+}
+
+async fn write_archive<W: std::io::Write + std::io::Seek + Send>(target: W) -> Result<W, Error> {
+    let mut archive = BackupWriter::new(target)?;
 
     if let Ok(mut entries) = fs::read_dir(dirs::app_profiles_dir()?).await {
         while let Some(entry) = entries.next_entry().await? {
@@ -317,6 +324,5 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
     archive
         .start_file(dirs::PROFILE_YAML)?
         .write_all(&fs::read(dirs::profiles_path()?).await?)?;
-    archive.finish()?;
-    Ok((zip_file_name, zip_path))
+    Ok(archive.finish()?)
 }

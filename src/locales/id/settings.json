@@ -182,7 +182,7 @@
       "advanced": {
         "title": "Pengaturan Lanjutan Verge",
         "tooltips": {
-          "backupInfo": "Mendukung file konfigurasi cadangan WebDAV",
+          "backupInfo": "Mendukung file konfigurasi cadangan WebDAV / GitHub",
           "openConfDir": "Jika perangkat lunak berjalan tidak normal, CADANGKAN dan hapus semua file di folder ini lalu mulai ulang perangkat lunak",
           "liteMode": "Tutup GUI dan biarkan hanya kernel yang berjalan"
         },
@@ -390,6 +390,18 @@
         "local": "Creates a snapshot on this device, stored under the app data directory.",
         "webdav": "Upload a snapshot to your WebDAV server once credentials are set.",
         "configureWebdav": "Configure WebDAV"
+      },
+      "github": {
+        "description": "Enkripsi cadangan ke repositori privat (hingga 32 MiB) atau impor versi terbaru ke riwayat lokal.",
+        "repository": "Repositori privat",
+        "branch": "Cabang (kosong untuk bawaan)",
+        "folder": "Folder (opsional)",
+        "token": "Token GitHub",
+        "permissions": "Beri akses Contents hanya ke repositori ini. Unggah perlu izin tulis, impor perlu izin baca.",
+        "passphrase": "Frasa sandi",
+        "secrets": "Minimal 12 karakter. Simpan untuk pemulihan. Aplikasi tidak menyimpan token atau frasa sandi.",
+        "confirm": "Konfirmasi frasa sandi",
+        "mismatch": "Frasa sandi tidak cocok."
       },
       "history": {
         "title": "Backup history",

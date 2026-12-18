@@ -7,6 +7,7 @@ import { debugLog } from '@/utils/debug'
 import { commands } from './bindings'
 import type {
   ChainAction,
+  GitHubBackup,
   DownloadEvent,
   JsonValue,
   ListenerProbe,
@@ -398,6 +399,14 @@ export async function getNetworkInterfacesInfo() {
 
 export async function createWebdavBackup() {
   return commands.createWebdavBackup()
+}
+
+export async function createGithubBackup(options: GitHubBackup) {
+  return commands.createGithubBackup(options)
+}
+
+export async function importGithubBackup(options: GitHubBackup) {
+  return commands.importGithubBackup(options)
 }
 
 export async function createLocalBackup() {

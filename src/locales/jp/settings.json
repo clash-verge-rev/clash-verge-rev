@@ -182,7 +182,7 @@
       "advanced": {
         "title": "Verge詳細設定",
         "tooltips": {
-          "backupInfo": "WebDAVを使用した設定ファイルのバックアップをサポートします。",
+          "backupInfo": "WebDAV / GitHubを使用した設定ファイルのバックアップをサポートします。",
           "openConfDir": "アプリケーションが正常に動作しない場合は、このフォルダ内のすべてのファイルを!バックアップ!して削除し、アプリケーションを再起動してください。",
           "liteMode": "GUIを閉じて、コアのみを実行します。"
         },
@@ -390,6 +390,18 @@
         "local": "Creates a snapshot on this device, stored under the app data directory.",
         "webdav": "Upload a snapshot to your WebDAV server once credentials are set.",
         "configureWebdav": "Configure WebDAV"
+      },
+      "github": {
+        "description": "非公開リポジトリに暗号化してバックアップ（最大 32 MiB）するか、最新版をローカル履歴に取り込みます。",
+        "repository": "非公開リポジトリ",
+        "branch": "ブランチ（空欄で既定）",
+        "folder": "フォルダー（任意）",
+        "token": "GitHub トークン",
+        "permissions": "対象リポジトリだけに Contents 権限を付与してください。送信には書き込み、取り込みには読み取りが必要です。",
+        "passphrase": "パスフレーズ",
+        "secrets": "12 文字以上。復元に必要なので保管してください。トークンとパスフレーズは保存されません。",
+        "confirm": "パスフレーズの確認",
+        "mismatch": "パスフレーズが一致しません。"
       },
       "history": {
         "title": "Backup history",

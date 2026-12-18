@@ -181,6 +181,31 @@ pub async fn restore_webdav_backup(filename: String) -> Result<()> {
     res
 }
 
+pub async fn create_github_backup(options: backup::github::GitHubBackup) -> Result<()> {
+    options.upload().await
+}
+
+pub async fn import_github_backup(options: backup::github::GitHubBackup) -> Result<()> {
+    let archive = options.download().await?;
+    AsyncHandler::spawn_blocking(move || -> Result<()> {
+        use std::io::Write as _;
+
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&archive))?;
+        zip.by_name(crate::utils::dirs::PROFILE_YAML)?;
+        zip.by_name(crate::utils::dirs::VERGE_CONFIG)?;
+        let dir = local_backup_dir()?;
+        let name = format!(
+            "github-backup-{}.zip",
+            chrono::Local::now().format("%Y-%m-%d_%H-%M-%S-%3f")
+        );
+        let mut file = tempfile::NamedTempFile::new_in(&dir)?;
+        file.write_all(&archive)?;
+        file.persist_noclobber(dir.join(name))?;
+        Ok(())
+    })
+    .await?
+}
+
 pub async fn create_local_backup() -> Result<()> {
     create_local_backup_with_namer(|name| name.to_string().into())
         .await

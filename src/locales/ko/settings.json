@@ -182,7 +182,7 @@
       "advanced": {
         "title": "Verge 고급 설정",
         "tooltips": {
-          "backupInfo": "설정 파일의 로컬 또는 WebDAV 백업을 지원합니다",
+          "backupInfo": "설정 파일의 로컬 또는 WebDAV / GitHub 백업을 지원합니다",
           "openConfDir": "소프트웨어가 비정상 동작할 경우, 이 폴더의 파일을 백업 후 모두 삭제하고 재시작하세요",
           "liteMode": "GUI를 닫고 커널만 실행 상태로 유지합니다"
         },
@@ -390,6 +390,18 @@
         "local": "이 기기에 스냅샷을 만들어 앱 데이터 폴더에 저장합니다.",
         "webdav": "자격 증명을 설정하면 WebDAV 서버에 스냅샷을 올립니다.",
         "configureWebdav": "WebDAV 설정"
+      },
+      "github": {
+        "description": "비공개 저장소에 암호화하여 백업하거나(최대 32 MiB) 최신 버전을 로컬 기록으로 가져옵니다.",
+        "repository": "비공개 저장소",
+        "branch": "브랜치 (빈칸은 기본값)",
+        "folder": "폴더 (선택)",
+        "token": "GitHub 토큰",
+        "permissions": "이 저장소에만 Contents 권한을 부여하세요. 업로드에는 쓰기, 가져오기에는 읽기가 필요합니다.",
+        "passphrase": "백업 암호",
+        "secrets": "12자 이상. 복구에 필요하므로 보관하세요. 토큰과 암호는 저장되지 않습니다.",
+        "confirm": "암호 확인",
+        "mismatch": "암호가 일치하지 않습니다."
       },
       "history": {
         "title": "백업 기록",

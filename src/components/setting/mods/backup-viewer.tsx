@@ -26,6 +26,7 @@ import { buildWebdavSignature, setWebdavStatus } from '@/services/webdav-status'
 import { useSettingDialog } from '../settings-search-context'
 
 import { AutoBackupSettings } from './auto-backup-settings'
+import { BackupGithubDialog } from './backup-github-dialog'
 import { BackupHistoryViewer } from './backup-history-viewer'
 import { BackupWebdavDialog } from './backup-webdav-dialog'
 
@@ -37,6 +38,7 @@ export function BackupViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const [open, setOpen] = useState(false)
   const [busyAction, setBusyAction] = useState<BackupSource | null>(null)
   const [localImporting, setLocalImporting] = useState(false)
+  const [githubMode, setGithubMode] = useState<'upload' | 'import' | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historySource, setHistorySource] = useState<BackupSource>('local')
   const [historyPage, setHistoryPage] = useState(0)
@@ -260,14 +262,40 @@ export function BackupViewer({ ref }: { ref?: Ref<DialogRef> }) {
                     </Button>,
                   ],
                 },
+                {
+                  key: 'github',
+                  title: 'GitHub',
+                  description: t('settings.modals.backup.github.description'),
+                  actions: [
+                    <Button
+                      key="backup"
+                      size="small"
+                      variant="contained"
+                      onClick={() => setGithubMode('upload')}
+                    >
+                      {t('settings.modals.backup.actions.backup')}
+                    </Button>,
+                    <Button
+                      key="import"
+                      size="small"
+                      onClick={() => setGithubMode('import')}
+                    >
+                      {t('settings.modals.backup.actions.importBackup')}
+                    </Button>,
+                  ],
+                },
               ] satisfies Array<{
-                key: BackupSource
+                key: BackupSource | 'github'
                 title: string
                 description: string
                 actions: ReactNode[]
               }>
-            ).map((item, idx) => (
-              <ListItem key={item.key} disableGutters divider={idx === 0}>
+            ).map((item, idx, items) => (
+              <ListItem
+                key={item.key}
+                disableGutters
+                divider={idx < items.length - 1}
+              >
                 <Stack spacing={1} sx={{ width: '100%' }}>
                   <ListItemText
                     primary={item.title}
@@ -289,6 +317,13 @@ export function BackupViewer({ ref }: { ref?: Ref<DialogRef> }) {
         </Stack>
       </Stack>
 
+      {githubMode && (
+        <BackupGithubDialog
+          mode={githubMode}
+          onClose={() => setGithubMode(null)}
+          onImport={() => openHistory('local')}
+        />
+      )}
       <BackupHistoryViewer
         open={historyOpen}
         source={historySource}

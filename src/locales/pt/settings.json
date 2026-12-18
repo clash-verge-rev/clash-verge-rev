@@ -182,7 +182,7 @@
       "advanced": {
         "title": "Configurações Avançadas do Verge",
         "tooltips": {
-          "backupInfo": "Suporta backup local ou via WebDAV dos arquivos de configuração",
+          "backupInfo": "Suporta backup local ou via WebDAV / GitHub dos arquivos de configuração",
           "openConfDir": "Se o software funcionar de forma anormal, FAÇA BACKUP e exclua todos os arquivos desta pasta e reinicie o software",
           "liteMode": "Fecha a interface gráfica e mantém apenas o núcleo em execução"
         },
@@ -390,6 +390,18 @@
         "local": "Cria um snapshot neste dispositivo, armazenado no diretório de dados do aplicativo.",
         "webdav": "Envia um snapshot para o seu servidor WebDAV assim que as credenciais forem definidas.",
         "configureWebdav": "Configurar WebDAV"
+      },
+      "github": {
+        "description": "Criptografe um backup em um repositório privado (até 32 MiB) ou importe o mais recente para o histórico local.",
+        "repository": "Repositório privado",
+        "branch": "Branch (padrão se vazio)",
+        "folder": "Pasta (opcional)",
+        "token": "Token do GitHub",
+        "permissions": "Conceda Contents só neste repositório. Escrita para enviar e leitura para importar.",
+        "passphrase": "Senha do backup",
+        "secrets": "Pelo menos 12 caracteres. Guarde a senha para restaurar. O token e a senha não são salvos.",
+        "confirm": "Confirmar senha",
+        "mismatch": "As senhas não coincidem."
       },
       "history": {
         "title": "Histórico de backups",

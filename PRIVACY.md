@@ -59,7 +59,7 @@ It contains:
 - Core runtime files (for example mihomo's `cache.db` and GeoIP/GeoSite
   databases) used by the proxy core.
 
-None of this leaves your device unless you enable WebDAV backup (Section 4.9),
+None of this leaves your device unless you use WebDAV or GitHub backup (Section 4.9),
 export a backup yourself, or attach these files to a bug report.
 
 Application logs are deleted automatically after a retention period you choose
@@ -145,14 +145,22 @@ The generated core configuration uses public DoH resolvers by default
 Resolvers see the domain names being resolved. You can change or replace them in
 the DNS settings and in your own configuration.
 
-### 4.9 WebDAV backup — *disabled until you configure it*
+### 4.9 Optional remote backups
 
-If you set up backup, the application uploads a ZIP archive to the WebDAV server
+If you set up WebDAV backup, the application uploads a ZIP archive to the WebDAV server
 you specify. The archive contains your profiles, `profiles.yaml`, `config.yaml`,
 the DNS configuration and `verge.yaml`; **WebDAV credentials are stripped from
 `verge.yaml` before upload, but proxy servers, passwords and subscription URLs
 inside your profiles are not**. Treat a backup as sensitive and use a server you
 trust. Backups are only transferred to that server.
+
+GitHub backup sends the same archive, encrypted on your device, to a private
+repository you select on `api.github.com`. GitHub receives the access token,
+repository, branch, file path and encrypted file. Each upload creates a commit,
+so earlier versions remain in Git history. The app remembers the destination
+locally. It saves neither the token nor the passphrase. Losing the passphrase
+makes the backup unrecoverable. Importing decrypts the latest version into
+local backup history as a regular ZIP before you choose whether to restore it.
 
 ### 4.10 Local listeners
 
@@ -174,8 +182,9 @@ policies:
 - **External dashboards** — opening a web dashboard (metacubexd, Yacd, Zash
   Board) loads a third-party site in your browser; it then talks to your local
   core.
-- **GitHub** — hosts the source, releases and update metadata; it sees download
-  requests, and anything you post in issues is public.
+- **GitHub** hosts the source, releases and update metadata. It sees download
+  requests and, if you opt in, stores your encrypted backups (Section 4.9).
+  Anything you post in public issues is public.
 - **Your proxy and subscription providers**, and any WebDAV or DNS provider you
   configure, are independent of this project and govern their own data handling.
 

@@ -182,7 +182,7 @@
       "advanced": {
         "title": "Verge Gelişmiş Ayarı",
         "tooltips": {
-          "backupInfo": "WebDAV yedekleme yapılandırma dosyalarını destekler",
+          "backupInfo": "WebDAV / GitHub yedekleme yapılandırma dosyalarını destekler",
           "openConfDir": "Yazılım anormal çalışıyorsa, bu klasördeki tüm dosyaları YEDEKLEYİN ve silin, ardından yazılımı yeniden başlatın",
           "liteMode": "GUI'yi kapatın ve yalnızca çekirdeği çalışır durumda tutun"
         },
@@ -390,6 +390,18 @@
         "local": "Bu cihazda, uygulama veri dizini altında saklanan bir anlık görüntü oluşturur.",
         "webdav": "Kimlik bilgileri ayarlandıktan sonra WebDAV sunucunuza bir anlık görüntü yükler.",
         "configureWebdav": "WebDAV'ı Yapılandır"
+      },
+      "github": {
+        "description": "Özel depoya şifreli yedek yükleyin (en çok 32 MiB) veya son sürümü yerel geçmişe aktarın.",
+        "repository": "Özel depo",
+        "branch": "Dal (boşsa varsayılan)",
+        "folder": "Klasör (isteğe bağlı)",
+        "token": "GitHub belirteci",
+        "permissions": "Contents iznini yalnızca bu depoya verin. Yüklemek için yazma, içe aktarmak için okuma gerekir.",
+        "passphrase": "Yedek parolası",
+        "secrets": "En az 12 karakter. Kurtarma için saklayın. Uygulama belirteci ve parolayı kaydetmez.",
+        "confirm": "Parolayı doğrulayın",
+        "mismatch": "Parolalar eşleşmiyor."
       },
       "history": {
         "title": "Yedekleme geçmişi",

@@ -938,6 +938,18 @@ export interface TranslationResources {
             username: string
             webdavUrl: string
           }
+          github: {
+            branch: string
+            confirm: string
+            description: string
+            folder: string
+            mismatch: string
+            passphrase: string
+            permissions: string
+            repository: string
+            secrets: string
+            token: string
+          }
           history: {
             empty: string
             summary: string
