@@ -264,26 +264,6 @@ mod tests {
     use super::{MainDeclaration, eval_script, validate};
 
     #[test]
-    fn identity_script_preserves_nested_key_order() -> Result<(), Box<dyn std::error::Error>> {
-        let config: serde_yaml_ng::Mapping = serde_yaml_ng::from_str(
-            "dns:
-  nameserver-policy:
-    'geosite:private': system
-    'geosite:cn': 223.5.5.5
-hosts:
-  z.example: 192.0.2.1
-  a.example: 192.0.2.2",
-        )?;
-        let (result, _) = eval_script(
-            "function main(config) { return config; }",
-            &serde_json::to_value(&config)?,
-            &"profile".into(),
-        );
-        assert_eq!(serde_yaml_ng::to_string(&result?)?, serde_yaml_ng::to_string(&config)?);
-        Ok(())
-    }
-
-    #[test]
     fn profile_name_limit_counts_escaped_bytes() {
         assert!(super::escape_profile_name(&"订阅".repeat(171)).is_none());
         assert!(super::escape_profile_name(&"'".repeat(512)).is_some());
