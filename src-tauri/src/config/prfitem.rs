@@ -9,13 +9,12 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result, bail};
-use clash_verge_subscription::decode_subscription;
+use clash_verge_profile::{CompanionKind, RemoteProfileRefresh};
+use clash_verge_subscription::{decode_subscription, parse_subscription_url};
 use std::time::Duration;
+use tauri::Url;
 use tokio::fs;
 use tristr::alias::String;
-// TODO, use other re-export
-use reqwest_dav::re_exports::url::form_urlencoded;
-use tauri::Url;
 
 /// Builds an item from a partial value that must include `itype`.
 pub(super) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> Result<PrfItem> {
@@ -34,12 +33,7 @@ pub(super) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> 
             let option = item.option.as_ref();
             build_remote_profile(url, name, desc, option).await
         }
-        "local" => {
-            let name = item.name.clone().unwrap_or_else(|| "Local File".into());
-            let desc = item.desc.clone().unwrap_or_else(|| "".into());
-            let option = item.option.as_ref();
-            from_local(name, desc, file_data, option).await
-        }
+        "local" => from_local(item, file_data).await,
         typ => bail!("invalid profile item type \"{typ}\""),
     }
 }
@@ -51,16 +45,7 @@ async fn append_companion_item(item: &mut PrfItem) -> Result<String> {
         .ok_or_else(|| anyhow::anyhow!("appended companion item has no uid"))
 }
 
-async fn prepare_profile_options(source: Option<&PrfOption>) -> Result<PrfOption> {
-    let mut options = PrfOption {
-        update_interval: source.and_then(|options| options.update_interval),
-        merge: source.and_then(|options| options.merge.clone()),
-        script: source.and_then(|options| options.script.clone()),
-        rules: source.and_then(|options| options.rules.clone()),
-        proxies: source.and_then(|options| options.proxies.clone()),
-        groups: source.and_then(|options| options.groups.clone()),
-        ..PrfOption::default()
-    };
+async fn append_missing_companions(mut options: PrfOption) -> Result<PrfOption> {
     if options.merge.is_none() {
         options.merge = Some(append_companion_item(&mut build_merge_profile(None)).await?);
     }
@@ -79,30 +64,16 @@ async fn prepare_profile_options(source: Option<&PrfOption>) -> Result<PrfOption
     Ok(options)
 }
 
-async fn from_local(
-    name: String,
-    desc: String,
-    file_data: Option<String>,
-    option: Option<&PrfOption>,
-) -> Result<PrfItem> {
+async fn from_local(item: &PrfItem, file_data: Option<String>) -> Result<PrfItem> {
     let uid = help::get_uid("L").into();
-    let file = format!("{uid}.yaml").into();
-    let options = prepare_profile_options(option).await?;
-    Ok(PrfItem {
-        uid: Some(uid),
-        itype: Some("local".into()),
-        name: Some(name),
-        desc: Some(desc),
-        file: Some(file),
-        url: None,
-        selected: None,
-        proxy_chains: Default::default(),
-        extra: None,
-        option: Some(options),
-        home: None,
-        updated: Some(chrono::Local::now().timestamp() as usize),
-        file_data: Some(file_data.unwrap_or_else(|| tmpl::ITEM_LOCAL.into())),
-    })
+    let options = append_missing_companions(PrfOption::for_local(item.option.as_ref())).await?;
+    Ok(PrfItem::local(
+        uid,
+        item,
+        options,
+        chrono::Local::now().timestamp() as usize,
+        file_data.unwrap_or_else(|| tmpl::ITEM_LOCAL.into()),
+    ))
 }
 
 pub(crate) struct DownloadedSubscription {
@@ -114,14 +85,6 @@ pub(crate) struct DownloadedSubscription {
     body: String,
 }
 
-pub(crate) struct RemoteProfileRefresh {
-    pub(super) extra: Option<PrfExtra>,
-    pub(super) home: Option<String>,
-    pub(super) updated: usize,
-    pub(super) option: PrfOption,
-    pub(super) body: String,
-}
-
 pub(crate) async fn build_remote_profile(
     url: &str,
     name: Option<&String>,
@@ -129,36 +92,11 @@ pub(crate) async fn build_remote_profile(
     option: Option<&PrfOption>,
 ) -> Result<PrfItem> {
     let mut downloaded = download_subscription(url, option, subscription_proxy(option)).await?;
-    let uid: String = help::get_uid("R").into();
-    let file = format!("{uid}.yaml").into();
-    let name = name
-        .cloned()
-        .or_else(|| downloaded.suggested_name.take().map(Into::into))
-        .unwrap_or_else(|| "Remote File".into());
+    let uid = help::get_uid("R").into();
+    let suggested_name = downloaded.suggested_name.take();
     let url = downloaded.url.as_str().into();
-    let RemoteProfileRefresh {
-        extra,
-        home,
-        updated,
-        option,
-        body,
-    } = prepare_remote_refresh(downloaded, option).await?;
-
-    Ok(PrfItem {
-        uid: Some(uid),
-        itype: Some("remote".into()),
-        name: Some(name),
-        desc: desc.cloned(),
-        file: Some(file),
-        url: Some(url),
-        selected: None,
-        proxy_chains: Default::default(),
-        extra,
-        option: Some(option),
-        home,
-        updated: Some(updated),
-        file_data: Some(body),
-    })
+    let refresh = prepare_remote_refresh(downloaded, option).await?;
+    Ok(PrfItem::remote(uid, url, name, suggested_name, desc, refresh))
 }
 
 pub(crate) fn subscription_proxy(options: Option<&PrfOption>) -> ProxyType {
@@ -179,7 +117,10 @@ pub(crate) async fn download_subscription(
     let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
     let user_agent = option.and_then(|o| o.user_agent.clone());
     let timeout = option.and_then(|o| o.timeout_seconds).unwrap_or(20);
-    let url = fix_dirty_url(url)?;
+    let url = parse_subscription_url(url).map_err(|e| {
+        let input = help::mask_url(url);
+        anyhow::anyhow!("failed to parse subscription URL: {e:?}, input: {input}")
+    })?;
 
     let resp = match NetworkManager::new()
         .get(url.as_str(), proxy, Some(timeout), user_agent, accept_invalid_certs)
@@ -218,9 +159,7 @@ pub(crate) async fn prepare_remote_refresh(
     downloaded: DownloadedSubscription,
     option: Option<&PrfOption>,
 ) -> Result<RemoteProfileRefresh> {
-    let mut options = prepare_profile_options(option).await?;
-    options.update_interval = options.update_interval.or(downloaded.update_interval_minutes);
-    options.allow_auto_update = Some(option.and_then(|options| options.allow_auto_update).unwrap_or(true));
+    let options = append_missing_companions(PrfOption::for_remote(option, downloaded.update_interval_minutes)).await?;
     Ok(RemoteProfileRefresh {
         extra: downloaded.extra,
         home: downloaded.home,
@@ -236,59 +175,43 @@ pub(super) fn build_merge_profile(uid: Option<String>) -> PrfItem {
     } else {
         (help::get_uid("m").into(), tmpl::ITEM_MERGE_EMPTY.into())
     };
-    let file = format!("{id}.yaml").into();
-
-    PrfItem {
-        uid: Some(id),
-        itype: Some("merge".into()),
-        file: Some(file),
-        updated: Some(chrono::Local::now().timestamp() as usize),
-        file_data: Some(template),
-        ..Default::default()
-    }
+    PrfItem::companion(
+        CompanionKind::Merge,
+        id,
+        chrono::Local::now().timestamp() as usize,
+        template,
+    )
 }
 
 pub(super) fn build_script_profile(uid: Option<String>) -> PrfItem {
-    let id = if let Some(uid) = uid {
-        uid
-    } else {
-        help::get_uid("s").into()
-    };
-    let file = format!("{id}.js").into(); // js ext
-    PrfItem {
-        uid: Some(id),
-        itype: Some("script".into()),
-        file: Some(file),
-        updated: Some(chrono::Local::now().timestamp() as usize),
-        file_data: Some(tmpl::ITEM_SCRIPT.into()),
-        ..Default::default()
-    }
+    let id = uid.unwrap_or_else(|| help::get_uid("s").into());
+    PrfItem::companion(
+        CompanionKind::Script,
+        id,
+        chrono::Local::now().timestamp() as usize,
+        tmpl::ITEM_SCRIPT.into(),
+    )
 }
 
-fn new_seq_item(prefix: &str, itype: &str, template: &str) -> PrfItem {
-    let uid = help::get_uid(prefix).into();
-    let file = format!("{uid}.yaml").into(); // yaml ext
-
-    PrfItem {
-        uid: Some(uid),
-        itype: Some(itype.into()),
-        file: Some(file),
-        updated: Some(chrono::Local::now().timestamp() as usize),
-        file_data: Some(template.into()),
-        ..Default::default()
-    }
+fn new_seq_item(prefix: &str, kind: CompanionKind, template: &str) -> PrfItem {
+    PrfItem::companion(
+        kind,
+        help::get_uid(prefix).into(),
+        chrono::Local::now().timestamp() as usize,
+        template.into(),
+    )
 }
 
 fn from_rules() -> PrfItem {
-    new_seq_item("r", "rules", tmpl::ITEM_RULES)
+    new_seq_item("r", CompanionKind::Rules, tmpl::ITEM_RULES)
 }
 
 fn from_proxies() -> PrfItem {
-    new_seq_item("p", "proxies", tmpl::ITEM_PROXIES)
+    new_seq_item("p", CompanionKind::Proxies, tmpl::ITEM_PROXIES)
 }
 
 fn from_groups() -> PrfItem {
-    new_seq_item("g", "groups", tmpl::ITEM_GROUPS)
+    new_seq_item("g", CompanionKind::Groups, tmpl::ITEM_GROUPS)
 }
 
 pub(crate) async fn read_profile_item_file(file: Option<&str>) -> Result<String> {
@@ -300,35 +223,6 @@ pub(crate) async fn read_profile_item_file(file: Option<&str>) -> Result<String>
     Ok(content.into())
 }
 
-/// Fix URLs where query parameters are incorrectly appended to the path segment
-///
-/// Incorrect Example: https://example.com/path&param1=value1
-fn fix_dirty_url(input: &str) -> Result<Url> {
-    let mut url = match Url::parse(input) {
-        Ok(u) => u,
-        Err(e) => {
-            return Err(anyhow::anyhow!(
-                "failed to parse subscription URL: {:?}, input: {}",
-                e,
-                help::mask_url(input)
-            ));
-        }
-    };
-
-    if url.query().is_none() && url.path().contains('&') {
-        let path = url.path().to_string();
-
-        if let Some((clean_path, dirty_params)) = path.split_once('&') {
-            url.set_path(clean_path);
-
-            url.query_pairs_mut()
-                .extend_pairs(form_urlencoded::parse(dirty_params.as_bytes()));
-        }
-    }
-
-    Ok(url)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,6 +230,20 @@ mod tests {
         io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader},
         net::TcpListener,
     };
+
+    #[tokio::test]
+    async fn masks_invalid_subscription_url() -> Result<()> {
+        let input = "https://example.com:bad/long-synthetic-segment?key=synthetic";
+        let error = download_subscription(input, None, ProxyType::None)
+            .await
+            .err()
+            .context("expected an invalid port")?;
+        assert_eq!(
+            error.to_string(),
+            "failed to parse subscription URL: InvalidPort, input: https://example.com:bad/***?key=***"
+        );
+        Ok(())
+    }
 
     #[tokio::test]
     async fn import_and_refresh_share_subscription_decoding() -> Result<()> {

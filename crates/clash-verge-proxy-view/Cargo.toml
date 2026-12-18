@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 serde = { workspace = true, features = ["derive"] }
+serde_yaml_ng = { workspace = true }
 specta = { workspace = true, features = ["derive"] }
 tristr = { workspace = true }
 
