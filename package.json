@@ -134,5 +134,5 @@
     ]
   },
   "type": "module",
-  "packageManager": "pnpm@12.29.0"
+  "packageManager": "pnpm@12.30.1"
 }
