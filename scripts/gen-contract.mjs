@@ -11,10 +11,8 @@ if (args.length > 1 || (args.length === 1 && args[0] !== '--check')) {
   process.exit(2)
 }
 const check = args[0] === '--check'
-const temporary = check
-  ? fs.mkdtempSync(path.join(os.tmpdir(), 'verge-contract-'))
-  : null
-const output = temporary ? path.join(temporary, 'bindings.ts') : BINDINGS
+const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'verge-contract-'))
+const output = path.join(temporary, 'bindings.ts')
 try {
   execFileSync(
     'cargo',
@@ -28,24 +26,24 @@ try {
       'headless',
       '--locked',
       '-q',
-      ...(check ? ['--', output] : []),
+      '--',
+      output,
     ],
     { cwd: ROOT, stdio: 'inherit' },
   )
+  const local = path.join(ROOT, 'node_modules/@biomejs/biome/bin/biome')
+  const [command, ...prefix] = fs.existsSync(local)
+    ? [process.execPath, local]
+    : ['biome']
   const formatted = execFileSync(
-    process.execPath,
-    [
-      path.join(ROOT, 'node_modules/@biomejs/biome/bin/biome'),
-      'format',
-      '--stdin-file-path',
-      BINDINGS,
-    ],
+    command,
+    [...prefix, 'format', '--stdin-file-path', BINDINGS],
     { cwd: ROOT, input: fs.readFileSync(output) },
   )
   if (check) {
     if (!formatted.equals(fs.readFileSync(BINDINGS))) {
       console.error(
-        'IPC bindings are out of date. Run pnpm gen:contract and commit the generated file.',
+        'IPC bindings are out of date. Run cargo make contract-generate and commit the generated file.',
       )
       process.exitCode = 1
     }
@@ -53,5 +51,5 @@ try {
     fs.writeFileSync(BINDINGS, formatted)
   }
 } finally {
-  if (temporary) fs.rmSync(temporary, { recursive: true, force: true })
+  fs.rmSync(temporary, { recursive: true, force: true })
 }

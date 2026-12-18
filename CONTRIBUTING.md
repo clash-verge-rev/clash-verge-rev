@@ -161,7 +161,7 @@ to run every command for every change. Run commands from the repository root.
 | --- | --- |
 | Frontend logic or state | `pnpm lint`, `pnpm typecheck`, and existing focused tests via `pnpm test <path>`; exercise the affected user interaction. |
 | Rust logic | `cargo make rust-validate` and the affected failure or recovery path. Platform-specific branches require checks on those platforms. |
-| IPC or event contracts | `pnpm gen:contract --check`, frontend type checking, and inspection of both producers and consumers. |
+| IPC or event contracts | `cargo make contract-check`, frontend type checking, and inspection of both producers and consumers. |
 | UI or native integration | Exercise the changed flow; use a screenshot for visual changes and the native app for window, Service/Core, DNS, or system-proxy behavior. |
 | Documentation | Check wording, relative links, referenced commands, and consistency with the authoritative rule or implementation. |
 

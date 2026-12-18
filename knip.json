@@ -3,6 +3,7 @@
   "entry": [
     "src/polyfills/*.js!",
     "scripts-workflow/renovate-assist.mjs",
+    "scripts/gen-contract.mjs",
     "scripts/rust/run.mjs",
     "scripts/perf/entry.tsx",
     "scripts/perf/tauri-core-shim.ts",

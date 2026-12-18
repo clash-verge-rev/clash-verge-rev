@@ -32,25 +32,28 @@ on:
 permissions:
   contents: read
 
-env:
-  HUSKY: 0
-
 jobs:
   contract-parity:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-make
+
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
         with:
           prefix-key: 'v1-rust'
-          key: 'rust-shared-stable-ubuntu-22.04-x86_64-unknown-linux-gnu-contract'
+          key: 'rust-contract'
           workspaces: |
             . -> target
           cache-all-crates: true
@@ -61,25 +64,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxslt1.1 libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          run_install: false
-
       - uses: actions/setup-node@v7
         with:
           node-version: '26.15.1'
-          cache: 'pnpm'
 
-      - run: pnpm install --frozen-lockfile
-
-      - name: Provision sidecar placeholders for tauri-build
-        run: |
-          mkdir -p src-tauri/sidecar src-tauri/resources dist
-          touch dist/index.html
-          for bin in clash-verge-service clash-verge-service-install clash-verge-service-uninstall verge-mihomo; do
-            touch "src-tauri/sidecar/${bin}-x86_64-unknown-linux-gnu"
-          done
+      - uses: biomejs/setup-biome@v2
 
       - name: Check generated contract without changing the checkout
-        run: pnpm gen:contract --check
+        run: cargo make contract-check

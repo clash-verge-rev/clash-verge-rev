@@ -23,6 +23,10 @@ if eq ${has_changelog.code} 1
 end
 '''
 
+[tasks.contract-generate]
+command = "node"
+args = ["scripts/gen-contract.mjs"]
+
 [tasks.contract-check]
 command = "node"
 args = ["scripts/gen-contract.mjs", "--check"]
