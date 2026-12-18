@@ -411,7 +411,7 @@ impl Tray {
     }
 
     fn should_handle_tray_click(&self) -> bool {
-        let allow = self.limiter.check();
+        let allow = self.limiter.try_admit();
         if !allow {
             logging!(debug, Type::Tray, "tray click rate limited");
         }
