@@ -31,6 +31,9 @@ Use [task routing](AGENTS.md#task-routing) to select the applicable contracts.
 
 ## Backend
 
+- For partial updates, trace the patch, merged draft, committed snapshot and
+  runtime effect. Check that omitted fields and edits made during an await
+  survive wherever the operation does not own them.
 - Trace each changed domain decision from caller inputs through the crate API.
   Report misplaced behavior as an architecture finding: name the owning crate
   and the rule the caller duplicates, overrides or bypasses. Distinguish

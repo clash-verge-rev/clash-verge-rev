@@ -32,6 +32,8 @@
   speculative DTOs or generic helpers. Use closures for single operations,
   traits for cooperating methods, `impl Future` for caller scheduling and
   dynamic dispatch for heterogeneous implementations.
+- Distinguish success, state change and required follow-up in names and
+  return values. Reduce parameters only when input sources remain clear.
 - Read changed APIs at real call sites. Name operations for their effects,
   including mutation and resource acquisition. Make argument roles, precedence
   and outcomes clear. Use named fields or variants when positional flags,
