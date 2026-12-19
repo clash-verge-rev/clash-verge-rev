@@ -5,8 +5,8 @@ mod subscription_schedule;
 
 pub use construction::{CompanionKind, RemoteProfileRefresh};
 pub use error::{MissingProfileUrl, ProfileNotFound, ProfilePatchError, ProfileSourceChanged};
-pub use policy::RemoteUpdate;
-pub use subscription_schedule::SubscriptionSchedule;
+pub use policy::{ProxyPreference, RemoteUpdate};
+pub use subscription_schedule::{ScheduleOrigin, SubscriptionSchedule};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -100,26 +100,26 @@ pub struct PrfOption {
 }
 
 impl PrfOption {
-    pub fn merge(one: Option<&Self>, other: Option<&Self>) -> Option<Self> {
-        match (one, other) {
-            (Some(a_ref), Some(b_ref)) => {
-                let mut result = a_ref.clone();
-                patch_opt_field!(result, b_ref, user_agent);
-                patch_opt_field!(result, b_ref, with_proxy);
-                patch_opt_field!(result, b_ref, self_proxy);
-                patch_opt_field!(result, b_ref, danger_accept_invalid_certs);
-                patch_opt_field!(result, b_ref, allow_auto_update);
-                patch_opt_field!(result, b_ref, update_interval);
-                patch_opt_field!(result, b_ref, merge);
-                patch_opt_field!(result, b_ref, script);
-                patch_opt_field!(result, b_ref, rules);
-                patch_opt_field!(result, b_ref, proxies);
-                patch_opt_field!(result, b_ref, groups);
-                patch_opt_field!(result, b_ref, timeout_seconds);
+    pub fn merge(base: Option<&Self>, overrides: Option<&Self>) -> Option<Self> {
+        match (base, overrides) {
+            (Some(base), Some(overrides)) => {
+                let mut result = base.clone();
+                patch_opt_field!(result, overrides, user_agent);
+                patch_opt_field!(result, overrides, with_proxy);
+                patch_opt_field!(result, overrides, self_proxy);
+                patch_opt_field!(result, overrides, danger_accept_invalid_certs);
+                patch_opt_field!(result, overrides, allow_auto_update);
+                patch_opt_field!(result, overrides, update_interval);
+                patch_opt_field!(result, overrides, merge);
+                patch_opt_field!(result, overrides, script);
+                patch_opt_field!(result, overrides, rules);
+                patch_opt_field!(result, overrides, proxies);
+                patch_opt_field!(result, overrides, groups);
+                patch_opt_field!(result, overrides, timeout_seconds);
                 Some(result)
             }
-            (Some(a_ref), None) => Some(a_ref.clone()),
-            (None, Some(b_ref)) => Some(b_ref.clone()),
+            (Some(base), None) => Some(base.clone()),
+            (None, Some(overrides)) => Some(overrides.clone()),
             (None, None) => None,
         }
     }
@@ -161,6 +161,10 @@ pub struct IProfilePreview<'a> {
     pub uid: &'a String,
     pub name: &'a String,
     pub is_current: bool,
+}
+
+pub struct ProfilePatchChanges {
+    pub timer_changed: bool,
 }
 
 pub struct ProfileDeletePlan {
@@ -219,7 +223,7 @@ impl IProfiles {
         true
     }
 
-    pub fn plan_delete_item(&mut self, uid: &str) -> Result<ProfileDeletePlan, ProfileNotFound> {
+    pub fn remove_item_and_plan_cleanup(&mut self, uid: &str) -> Result<ProfileDeletePlan, ProfileNotFound> {
         let deleting_current = self.current.as_deref().is_none_or(|current| current == uid);
         let missing_profile = || ProfileNotFound { uid: uid.to_owned() };
         let items = self.items.as_mut().ok_or_else(missing_profile)?;
@@ -233,6 +237,15 @@ impl IProfiles {
                 options.proxies,
                 options.groups,
             ] {
+                if let Some(uid) = companion_uid.as_deref()
+                    && (matches!(uid, "Merge" | "Script")
+                        || items.iter().any(|item| {
+                            matches!(item.itype.as_deref(), Some("local" | "remote"))
+                                && item.chain_refs().contains(&uid)
+                        }))
+                {
+                    continue;
+                }
                 if let Some(file) = remove_item(items, companion_uid.as_deref()).and_then(|item| item.file) {
                     files.push(file);
                 }
@@ -245,6 +258,7 @@ impl IProfiles {
                 .find(|item| matches!(item.itype.as_deref(), Some("remote" | "local")))
                 .and_then(|item| item.uid.clone());
         }
+        files.retain(|file| !items.iter().any(|item| item.file.as_ref() == Some(file)));
         Ok(ProfileDeletePlan {
             deleting_current,
             files,
@@ -397,6 +411,39 @@ items:
     }
 
     #[test]
+    fn deleting_a_profile_keeps_global_companions() -> Result<(), Box<dyn std::error::Error>> {
+        let mut profiles: IProfiles = serde_yaml_ng::from_str(
+            r"
+items:
+  - {uid: a, type: remote, option: {merge: Merge, script: Script}}
+  - {uid: b, type: local, option: {merge: m, script: s}}
+  - {uid: Merge, type: merge, file: Merge.yaml}
+  - {uid: Script, type: script, file: Script.js}
+",
+        )?;
+        assert!(profiles.remove_item_and_plan_cleanup("a")?.files.is_empty());
+        profiles.get_item("Merge")?;
+        profiles.get_item("Script")?;
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_last_reference_releases_a_companion() -> Result<(), Box<dyn std::error::Error>> {
+        let mut profiles: IProfiles = serde_yaml_ng::from_str(
+            r"
+items:
+  - {uid: a, type: local, option: {script: shared}}
+  - {uid: b, type: remote, option: {script: shared}}
+  - {uid: shared, type: script, file: shared.js}
+",
+        )?;
+        assert!(profiles.remove_item_and_plan_cleanup("a")?.files.is_empty());
+        assert!(profiles.get_item("shared").is_ok());
+        assert_eq!(profiles.remove_item_and_plan_cleanup("b")?.files, ["shared.js"]);
+        Ok(())
+    }
+
+    #[test]
     fn delete_plan_preserves_file_order_and_legacy_missing_uid_matching() -> Result<(), Box<dyn std::error::Error>> {
         let mut profiles: IProfiles = serde_yaml_ng::from_str(
             r"
@@ -407,7 +454,7 @@ items:
   - {uid: next, type: local, file: next.yaml}
 ",
         )?;
-        let plan = profiles.plan_delete_item("active")?;
+        let plan = profiles.remove_item_and_plan_cleanup("active")?;
         assert!(plan.deleting_current);
         assert_eq!(
             plan.files,

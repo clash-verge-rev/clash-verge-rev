@@ -1,15 +1,12 @@
 use super::{PrfExtra, PrfItem, PrfOption};
 
-use crate::{
-    config::profiles,
-    utils::{
-        dirs, help,
-        network::{NetworkManager, ProxyType},
-        tmpl,
-    },
+use crate::utils::{
+    dirs, help,
+    network::{NetworkManager, ProxyType},
+    tmpl,
 };
 use anyhow::{Context as _, Result, bail};
-use clash_verge_profile::{CompanionKind, RemoteProfileRefresh};
+use clash_verge_profile::{CompanionKind, ProxyPreference, RemoteProfileRefresh};
 use clash_verge_subscription::{decode_subscription, parse_subscription_url};
 use std::time::Duration;
 use tauri::Url;
@@ -33,47 +30,30 @@ pub(super) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> 
             let option = item.option.as_ref();
             build_remote_profile(url, name, desc, option).await
         }
-        "local" => from_local(item, file_data).await,
+        "local" => Ok(from_local(item, file_data)),
         typ => bail!("invalid profile item type \"{typ}\""),
     }
 }
 
-async fn append_companion_item(item: &mut PrfItem) -> Result<String> {
-    profiles::append_profile(item).await?;
-    item.uid
-        .clone()
-        .ok_or_else(|| anyhow::anyhow!("appended companion item has no uid"))
+pub(super) fn build_companion(kind: CompanionKind) -> PrfItem {
+    match kind {
+        CompanionKind::Merge => build_merge_profile(None),
+        CompanionKind::Script => build_script_profile(None),
+        CompanionKind::Rules => new_seq_item("r", kind, tmpl::ITEM_RULES),
+        CompanionKind::Proxies => new_seq_item("p", kind, tmpl::ITEM_PROXIES),
+        CompanionKind::Groups => new_seq_item("g", kind, tmpl::ITEM_GROUPS),
+    }
 }
 
-async fn append_missing_companions(mut options: PrfOption) -> Result<PrfOption> {
-    if options.merge.is_none() {
-        options.merge = Some(append_companion_item(&mut build_merge_profile(None)).await?);
-    }
-    if options.script.is_none() {
-        options.script = Some(append_companion_item(&mut build_script_profile(None)).await?);
-    }
-    if options.rules.is_none() {
-        options.rules = Some(append_companion_item(&mut from_rules()).await?);
-    }
-    if options.proxies.is_none() {
-        options.proxies = Some(append_companion_item(&mut from_proxies()).await?);
-    }
-    if options.groups.is_none() {
-        options.groups = Some(append_companion_item(&mut from_groups()).await?);
-    }
-    Ok(options)
-}
-
-async fn from_local(item: &PrfItem, file_data: Option<String>) -> Result<PrfItem> {
+fn from_local(item: &PrfItem, file_data: Option<String>) -> PrfItem {
     let uid = help::get_uid("L").into();
-    let options = append_missing_companions(PrfOption::for_local(item.option.as_ref())).await?;
-    Ok(PrfItem::local(
+    PrfItem::local(
         uid,
         item,
-        options,
+        PrfOption::for_local(item.option.as_ref()),
         chrono::Local::now().timestamp() as usize,
         file_data.unwrap_or_else(|| tmpl::ITEM_LOCAL.into()),
-    ))
+    )
 }
 
 pub(crate) struct DownloadedSubscription {
@@ -95,17 +75,15 @@ pub(crate) async fn build_remote_profile(
     let uid = help::get_uid("R").into();
     let suggested_name = downloaded.suggested_name.take();
     let url = downloaded.url.as_str().into();
-    let refresh = prepare_remote_refresh(downloaded, option).await?;
+    let refresh = prepare_remote_refresh(downloaded, option);
     Ok(PrfItem::remote(uid, url, name, suggested_name, desc, refresh))
 }
 
 pub(crate) fn subscription_proxy(options: Option<&PrfOption>) -> ProxyType {
-    if options.and_then(|options| options.self_proxy) == Some(true) {
-        ProxyType::Localhost
-    } else if options.and_then(|options| options.with_proxy) == Some(true) {
-        ProxyType::System
-    } else {
-        ProxyType::None
+    match options.and_then(PrfOption::proxy_preference) {
+        Some(ProxyPreference::Clash) => ProxyType::Localhost,
+        Some(ProxyPreference::System) => ProxyType::System,
+        None => ProxyType::None,
     }
 }
 
@@ -155,18 +133,17 @@ pub(crate) async fn download_subscription(
     })
 }
 
-pub(crate) async fn prepare_remote_refresh(
+pub(crate) fn prepare_remote_refresh(
     downloaded: DownloadedSubscription,
     option: Option<&PrfOption>,
-) -> Result<RemoteProfileRefresh> {
-    let options = append_missing_companions(PrfOption::for_remote(option, downloaded.update_interval_minutes)).await?;
-    Ok(RemoteProfileRefresh {
+) -> RemoteProfileRefresh {
+    RemoteProfileRefresh {
         extra: downloaded.extra,
         home: downloaded.home,
         updated: chrono::Local::now().timestamp() as usize,
-        option: options,
+        option: PrfOption::for_remote(option, downloaded.update_interval_minutes),
         body: downloaded.body,
-    })
+    }
 }
 
 pub(super) fn build_merge_profile(uid: Option<String>) -> PrfItem {
@@ -200,18 +177,6 @@ fn new_seq_item(prefix: &str, kind: CompanionKind, template: &str) -> PrfItem {
         chrono::Local::now().timestamp() as usize,
         template.into(),
     )
-}
-
-fn from_rules() -> PrfItem {
-    new_seq_item("r", CompanionKind::Rules, tmpl::ITEM_RULES)
-}
-
-fn from_proxies() -> PrfItem {
-    new_seq_item("p", CompanionKind::Proxies, tmpl::ITEM_PROXIES)
-}
-
-fn from_groups() -> PrfItem {
-    new_seq_item("g", CompanionKind::Groups, tmpl::ITEM_GROUPS)
 }
 
 pub(crate) async fn read_profile_item_file(file: Option<&str>) -> Result<String> {
@@ -290,7 +255,7 @@ mod tests {
             ..option
         };
         let downloaded = download_subscription(&url, Some(&refresh_option), ProxyType::None).await?;
-        let refresh = prepare_remote_refresh(downloaded, Some(&refresh_option)).await?;
+        let refresh = prepare_remote_refresh(downloaded, Some(&refresh_option));
         server.await??;
         assert_eq!(item.itype.as_deref(), Some("remote"));
         assert_eq!(item.name.as_deref(), Some("remote.yaml"));
