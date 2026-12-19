@@ -1,6 +1,68 @@
-use super::PrfSelected;
+use super::{PrfItem, PrfSelected};
 use std::collections::HashSet;
 use tristr::alias::String;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SelectionEdit {
+    Unchanged,
+    Repaired,
+    Changed,
+}
+
+impl PrfItem {
+    pub fn record_selected_node(&mut self, group: &str, node: &str) -> SelectionEdit {
+        let selected = self.selected.get_or_insert_with(Vec::new);
+        let Some(index) = selected.iter().rposition(|s| s.name.as_deref() == Some(group)) else {
+            selected.push(PrfSelected {
+                name: Some(group.into()),
+                now: Some(node.into()),
+            });
+            return SelectionEdit::Changed;
+        };
+        let changed = selected[index].now.as_deref() != Some(node);
+        if changed {
+            selected[index].now = Some(node.into());
+        }
+        // Restoration uses the last occurrence. Earlier copies can keep retries pending.
+        let removed = selected
+            .extract_if(..index, |s| s.name.as_deref() == Some(group))
+            .count();
+        if changed {
+            SelectionEdit::Changed
+        } else if removed != 0 {
+            SelectionEdit::Repaired
+        } else {
+            SelectionEdit::Unchanged
+        }
+    }
+
+    pub fn forget_selected_node(&mut self, group: &str) -> SelectionEdit {
+        if self.retain_selections(|name| name != group) {
+            SelectionEdit::Changed
+        } else {
+            SelectionEdit::Unchanged
+        }
+    }
+
+    pub fn retain_selected_groups(&mut self, configured: impl Fn(&str) -> bool) -> bool {
+        self.retain_selections(|name| name == "GLOBAL" || configured(name))
+    }
+
+    fn retain_selections(&mut self, keep: impl Fn(&str) -> bool) -> bool {
+        let Some(selected) = &mut self.selected else {
+            return false;
+        };
+        let before = selected.len();
+        selected.retain(|s| s.name.as_deref().is_none_or(&keep));
+        if before == selected.len() {
+            return false;
+        }
+        if selected.is_empty() {
+            self.selected = None;
+        }
+        true
+    }
+}
 
 pub struct SelectedGroup<'a> {
     pub members: Option<&'a [std::string::String]>,
@@ -144,4 +206,56 @@ pub fn unsettled_selections<'a, Snapshot>(
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recording_over_duplicates_survives_restore_and_forget() -> Result<(), serde_yaml_ng::Error> {
+        let mut item: PrfItem =
+            serde_yaml_ng::from_str("selected: [{name: G, now: A}, {name: Other, now: X}, {name: G, now: B}]")?;
+        let members = vec!["A".to_owned(), "B".to_owned()];
+        for (node, expected) in [("B", SelectionEdit::Repaired), ("A", SelectionEdit::Changed)] {
+            assert_eq!(item.record_selected_node("G", node), expected);
+            assert_eq!(item.record_selected_node("G", node), SelectionEdit::Unchanged);
+            let saved = item.selected.as_deref().unwrap_or_default();
+            assert_eq!(saved.len(), 2);
+            let plan = reconcile_selected_nodes(saved, None, &members, |nodes, group| {
+                (group == "G").then_some(SelectedGroup {
+                    members: Some(nodes),
+                    current: None,
+                    selectable: true,
+                })
+            });
+            assert_eq!(plan.activations, vec![("G".into(), node.into())]);
+        }
+        assert_eq!(item.forget_selected_node("G"), SelectionEdit::Changed);
+        assert_eq!(item.forget_selected_node("G"), SelectionEdit::Unchanged);
+        assert_eq!(
+            item.selected,
+            Some(vec![PrfSelected {
+                name: Some("Other".into()),
+                now: Some("X".into())
+            }])
+        );
+        assert_eq!(item.forget_selected_node("Other"), SelectionEdit::Changed);
+        assert!(item.selected.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn refresh_keeps_global_and_groups_with_unloaded_members() -> Result<(), serde_yaml_ng::Error> {
+        let mut item: PrfItem =
+            serde_yaml_ng::from_str("selected: [{name: GLOBAL, now: G}, {name: HK, now: A}, {name: G, now: B}]")?;
+        assert!(item.retain_selected_groups(|name| name == "G"));
+        assert!(!item.retain_selected_groups(|name| name == "G"));
+        let saved = item.selected.as_deref().unwrap_or_default();
+        assert_eq!(
+            saved.iter().filter_map(|s| s.name.as_deref()).collect::<Vec<_>>(),
+            ["GLOBAL", "G"]
+        );
+        Ok(())
+    }
 }

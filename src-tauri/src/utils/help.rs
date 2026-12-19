@@ -75,6 +75,10 @@ pub async fn save_yaml<T: Serialize + Sync>(path: &Path, data: &T, prefix: Optio
 
 /// Atomic replace with pre-serialized content; the payload must not need the encryption scope.
 pub async fn save_yaml_str(path: &Path, yaml_str: &str, prefix: Option<&str>) -> Result<()> {
+    replace_file(path, yaml_str.as_bytes(), prefix).await
+}
+
+pub(crate) async fn replace_file(path: &Path, content: &[u8], prefix: Option<&str>) -> Result<()> {
     let (temporary, file) = loop {
         let temporary = path.with_extension(format!("tmp-{}-{}", std::process::id(), nanoid!()));
         match std::fs::OpenOptions::new()
@@ -109,7 +113,7 @@ pub async fn save_yaml_str(path: &Path, yaml_str: &str, prefix: Option<&str>) ->
         write_chunk(&mut file, prefix.as_bytes(), path).await?;
         write_chunk(&mut file, b"\n\n", path).await?;
     }
-    write_chunk(&mut file, yaml_str.as_bytes(), path).await?;
+    write_chunk(&mut file, content, path).await?;
     file.flush()
         .await
         .with_context(|| format!("failed to flush temporary file for \"{}\"", path.display()))?;
