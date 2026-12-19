@@ -31,8 +31,8 @@ static STARTUP_CORE_BLOCK_REASON: Mutex<Option<String>> = Mutex::new(None);
 impl Config {
     pub(crate) async fn resolve_startup_mixed_port() -> Result<bool> {
         let _config_write = Self::lock_config_write().await;
-        let clash = Self::clash().await.latest_arc();
-        let verge = Self::verge().await.latest_arc();
+        let clash = Self::clash().await.latest_snapshot();
+        let verge = Self::verge().await.latest_snapshot();
         // A retry must re-examine the port this session actually tried, not the one still named
         // on disk, or it keeps picking the same replacement instead of walking past it.
         let selected_port = MixedPort::session_fallback().unwrap_or_else(|| clash.get_mixed_port());

@@ -150,7 +150,7 @@ impl Timer {
                             if !initialized {
                                 // Pre-init refreshes are queryable. Start from the current
                                 // timestamps when the queue first becomes eligible to fire.
-                                let profiles = profiles.data_arc();
+                                let profiles = profiles.committed_snapshot();
                                 let schedule = Self::gen_map_from_items(
                                     profiles.items.as_deref().unwrap_or_default(),
                                     ScheduleOrigin::Startup,
@@ -163,7 +163,7 @@ impl Timer {
                             let _ = reply.send(());
                         }
                         Some(TimerCommand::Refresh { manually_saved_uid, reply }) => {
-                            let profiles = profiles.data_arc();
+                            let profiles = profiles.committed_snapshot();
                             let schedule = Self::gen_map_from_items(
                                 profiles.items.as_deref().unwrap_or_default(),
                                 ScheduleOrigin::Refresh,
@@ -182,11 +182,11 @@ impl Timer {
                             let _ = reply.send(());
                         }
                         Some(TimerCommand::NextUpdateTime(uid, reply)) => {
-                            let next = Self::next_update_time(&tasks, &profiles.latest_arc(), &uid);
+                            let next = Self::next_update_time(&tasks, &profiles.latest_snapshot(), &uid);
                             let _ = reply.send(next);
                         }
                         Some(TimerCommand::TaskFinished(uid)) => {
-                            let updated = profiles.data_arc().get_item(&uid).ok().and_then(|item| item.updated);
+                            let updated = profiles.committed_snapshot().get_item(&uid).ok().and_then(|item| item.updated);
                             Self::finish_task(&mut queue, &mut tasks, uid, updated, chrono::Local::now().timestamp());
                         }
                         None => break,

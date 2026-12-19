@@ -39,7 +39,7 @@ impl std::fmt::Display for UnavailableChainNode {
 // Saved chains remain selectable in the app and tray without adding idle hops to Mihomo.
 pub(crate) async fn selectable_proxies() -> tauri_plugin_mihomo::Result<Proxies> {
     let mut snapshot = Handle::mihomo().get_proxies().await?;
-    let profiles = Config::profiles().await.data_arc();
+    let profiles = Config::profiles().await.committed_snapshot();
     if let Some(item) = profiles.current.as_ref().and_then(|uid| profiles.get_item(uid).ok()) {
         for (name, chain) in &item.proxy_chains {
             if let Some(group) = snapshot.proxies.get_mut(name.as_str())
@@ -64,7 +64,7 @@ pub(crate) async fn selectable_proxies() -> tauri_plugin_mihomo::Result<Proxies>
 }
 
 pub(super) async fn chain_selection(group: &str, node: &str, unfix: bool) -> Option<(String, ChainAction)> {
-    let profiles = Config::profiles().await.data_arc();
+    let profiles = Config::profiles().await.committed_snapshot();
     let uid = profiles.current.as_ref()?;
     let item = profiles.get_item(uid).ok()?;
     let chain = item.proxy_chains.get(group)?;
@@ -85,7 +85,7 @@ async fn connect(group: &str, nodes: &[String], live: &Proxy, previous: Option<S
         "Proxy group is not selectable"
     );
     let members = live.all.as_ref().context("Proxy group unavailable")?;
-    let runtime = Config::runtime().await.data_arc();
+    let runtime = Config::runtime().await.committed_snapshot();
     let proxies = runtime
         .config
         .as_ref()
@@ -118,7 +118,7 @@ pub(super) async fn apply_proxy_chain(
 ) -> Result<ProxySwitch> {
     let profiles = Config::profiles().await;
     let (guard, mut change) = profiles
-        .with_data_modify::<_, _, _, anyhow::Error>(|mut candidate| async move {
+        .try_update_committed::<_, _, _, anyhow::Error>(|mut candidate| async move {
             ensure!(candidate.current.as_deref() == Some(uid), "The active profile changed");
             let original = candidate.clone();
             let item = candidate.get_item_mut(uid)?;

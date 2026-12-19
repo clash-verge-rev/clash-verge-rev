@@ -38,7 +38,7 @@ fn profile_import_error(err: &anyhow::Error) -> std::string::String {
 #[specta::specta]
 pub async fn get_profiles() -> CmdResult<SharedDraft<IProfiles>> {
     let draft = Config::profiles().await;
-    let data = draft.data_arc();
+    let data = draft.committed_snapshot();
     Ok(data)
 }
 
@@ -153,7 +153,7 @@ pub async fn delete_profile(index: std::string::String) -> CmdResult {
 
     let profiles = Config::profiles().await;
     let result = profiles
-        .with_data_modify::<_, _, _, anyhow::Error>(|mut candidate| async move {
+        .try_update_committed::<_, _, _, anyhow::Error>(|mut candidate| async move {
             let original = candidate.clone();
             let plan = candidate.remove_item_and_plan_cleanup(&index)?;
             let should_update = plan.deleting_current;
@@ -226,7 +226,7 @@ async fn commit_current_profile(profiles: &Draft<IProfiles>, current: Option<Str
     };
 
     profiles
-        .with_data_modify(|mut committed| async move {
+        .try_update_committed(|mut committed| async move {
             committed.patch_current(Some(&current));
             Ok((committed, ()))
         })
@@ -388,7 +388,7 @@ pub async fn patch_profiles_config(profiles: ProfileSelection) -> CmdResult<Vali
 
     let target_profile = profiles.current.as_ref();
 
-    let previous_profile = Config::profiles().await.data_arc().current.clone();
+    let previous_profile = Config::profiles().await.committed_snapshot().current.clone();
 
     Config::profiles().await.edit_draft(|d| {
         d.patch_current(target_profile);
@@ -441,7 +441,7 @@ pub async fn patch_profile(index: std::string::String, profile: ProfilePatch) ->
 #[specta::specta]
 pub async fn view_profile(index: std::string::String) -> CmdResult {
     let profiles = Config::profiles().await;
-    let profiles_ref = profiles.latest_arc();
+    let profiles_ref = profiles.latest_snapshot();
     let file = profiles_ref
         .get_item(&index)
         .with_error_code("PROFILE_OPEN_FAILED")?
@@ -467,7 +467,7 @@ pub async fn view_profile(index: std::string::String) -> CmdResult {
 pub async fn read_profile_file(index: std::string::String) -> CmdResult<std::string::String> {
     let file = {
         let profiles = Config::profiles().await;
-        let profiles_ref = profiles.latest_arc();
+        let profiles_ref = profiles.latest_snapshot();
         profiles_ref
             .get_item(&index)
             .with_error_code("PROFILE_READ_FAILED")?
@@ -549,7 +549,7 @@ mod tests {
         });
         profiles.edit_draft(|draft| draft.patch_current(Some(&"b".into())));
         profiles
-            .with_data_modify(|mut committed| async move {
+            .try_update_committed(|mut committed| async move {
                 committed.items.get_or_insert_with(Vec::new).push(profile("new"));
                 Ok::<_, clash_verge_draft::DraftConflict>((committed, ()))
             })
@@ -557,7 +557,7 @@ mod tests {
 
         commit_current_profile(&profiles, Some("b".into())).await?;
 
-        let committed = profiles.data_arc();
+        let committed = profiles.committed_snapshot();
         assert_eq!(committed.current.as_deref(), Some("b"));
         assert!(committed.get_item("new").is_ok());
         Ok(())

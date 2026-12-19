@@ -77,14 +77,18 @@ pub async fn change_clash_mode(mode: String) -> Result<(), String> {
         let _config_write = Config::lock_config_write().await;
         clash.edit_draft(|d| d.patch_config(&mapping));
         clash.apply();
-        clash.data_arc().save_config().await
+        clash.committed_snapshot().save_config().await
     };
     if save_result.is_ok() {
         announce(Refresh::Clash);
         tray::Tray::global().update_menu_and_icon().await;
     }
 
-    let is_auto_close_connection = Config::verge().await.data_arc().auto_close_connection.unwrap_or(false);
+    let is_auto_close_connection = Config::verge()
+        .await
+        .committed_snapshot()
+        .auto_close_connection
+        .unwrap_or(false);
     if is_auto_close_connection {
         after_change_clash_mode();
     }
@@ -110,7 +114,7 @@ pub async fn test_delay(url: String) -> anyhow::Result<u32> {
         .to_string();
     let port = parsed.port().unwrap_or(if is_https { 443 } else { 80 });
 
-    let verge = Config::verge().await.latest_arc();
+    let verge = Config::verge().await.latest_snapshot();
     let proxy_enabled = verge.enable_system_proxy.unwrap_or(false) || verge.enable_tun_mode.unwrap_or(false);
     let proxy_port = if proxy_enabled {
         Some(MixedPort::desired().await)

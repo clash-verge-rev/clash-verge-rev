@@ -29,7 +29,7 @@ pub async fn set_dns_override(
 ) -> Result<DnsOverrideOutcome> {
     let _profile_write = PROFILE_WRITE_LOCK.lock().await;
     let _config_write = Config::lock_config_write().await;
-    let profiles = Config::profiles().await.data_arc();
+    let profiles = Config::profiles().await.committed_snapshot();
     ensure!(
         profiles.current.as_ref() == Some(&profile_uid),
         "The active profile changed; retry the DNS setting"
@@ -59,7 +59,7 @@ pub async fn set_dns_override(
     });
     CoreManager::global().update_config_checked().await?;
 
-    let state = Config::runtime().await.data_arc().dns_override.clone();
+    let state = Config::runtime().await.committed_snapshot().dns_override.clone();
     let mut outcome = DnsOverrideOutcome::Applied;
     // A subscription update can replace the file while Mihomo is validating it.
     if enabled && let Some(state) = state.filter(|state| !state.enabled()) {
@@ -75,7 +75,7 @@ pub async fn set_dns_override(
 
     transaction.commit();
     // Core and memory state remain applied even when persistence fails.
-    let result = verge.data_arc().save_file().await;
+    let result = verge.committed_snapshot().save_file().await;
     announce(Refresh::Verge);
     announce(Refresh::Clash);
     result?;
