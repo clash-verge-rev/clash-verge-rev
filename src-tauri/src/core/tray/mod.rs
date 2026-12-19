@@ -151,6 +151,30 @@ impl Default for Tray {
 
 singleton!(Tray, TRAY);
 
+/// tray-icon draws an icon one point per pixel, capped at the 22pt menu bar height,
+/// and Tauri gives no way to pass a scale factor. Pad taller icons with transparent rows
+/// so their artwork is drawn 18pt tall, as before tray-icon 0.27, at full resolution.
+#[cfg(target_os = "macos")]
+fn fit_menu_bar_icon(icon: tauri::image::Image<'_>) -> tauri::image::Image<'static> {
+    const MENU_BAR_ICON_PT: u32 = 22;
+    const ARTWORK_PT: u32 = 18;
+
+    let (width, height) = (icon.width(), icon.height());
+    if height <= ARTWORK_PT {
+        return icon.to_owned();
+    }
+
+    let padded_height = height.saturating_mul(MENU_BAR_ICON_PT).div_ceil(ARTWORK_PT);
+    let row_bytes = width as usize * 4;
+    let top_bytes = (padded_height - height) as usize / 2 * row_bytes;
+
+    let mut rgba = Vec::with_capacity(padded_height as usize * row_bytes);
+    rgba.resize(top_bytes, 0);
+    rgba.extend_from_slice(icon.rgba());
+    rgba.resize(padded_height as usize * row_bytes, 0);
+    tauri::image::Image::new_owned(rgba, width, padded_height)
+}
+
 impl Tray {
     fn new() -> Self {
         Self::default()
@@ -283,7 +307,10 @@ impl Tray {
 
         let (_is_custom_icon, icon_bytes) = TrayState::get_tray_icon(verge).await;
 
-        let icon = Some(tauri::image::Image::from_bytes(&icon_bytes)?);
+        let icon = tauri::image::Image::from_bytes(&icon_bytes)?;
+        #[cfg(target_os = "macos")]
+        let icon = fit_menu_bar_icon(icon);
+        let icon = Some(icon);
         #[cfg(target_os = "macos")]
         let result = if verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome") {
             tray.set_icon_templated(icon)
@@ -387,6 +414,8 @@ impl Tray {
 
         let icon_bytes = TrayState::get_tray_icon(&verge).await.1;
         let icon = tauri::image::Image::from_bytes(&icon_bytes)?;
+        #[cfg(target_os = "macos")]
+        let icon = fit_menu_bar_icon(icon);
 
         let builder = TrayIconBuilder::with_id(TRAY_ID);
         #[cfg(target_os = "macos")]
