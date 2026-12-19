@@ -100,6 +100,18 @@ impl PrfOption {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum UpdateTrigger<'a> {
+    Manual { overrides: Option<&'a PrfOption> },
+    Scheduled,
+}
+
+impl UpdateTrigger<'_> {
+    pub const fn is_manual(self) -> bool {
+        matches!(self, Self::Manual { .. })
+    }
+}
+
 pub enum RemoteUpdate<'a> {
     NotRemote,
     Disabled,
@@ -117,12 +129,12 @@ impl PrfItem {
         ]
     }
 
-    pub fn remote_update(&self, manual: bool) -> Result<RemoteUpdate<'_>, MissingProfileUrl> {
+    pub fn remote_update(&self, trigger: UpdateTrigger<'_>) -> Result<RemoteUpdate<'_>, MissingProfileUrl> {
         if self.itype.as_deref() != Some("remote") {
             return Ok(RemoteUpdate::NotRemote);
         }
         let url = self.url.as_ref().ok_or(MissingProfileUrl)?;
-        if !manual && self.option.as_ref().and_then(|o| o.allow_auto_update) == Some(false) {
+        if !trigger.is_manual() && self.option.as_ref().and_then(|o| o.allow_auto_update) == Some(false) {
             return Ok(RemoteUpdate::Disabled);
         }
         Ok(RemoteUpdate::Fetch(url))
@@ -284,10 +296,14 @@ mod tests {
         let mut item: PrfItem = serde_yaml_ng::from_str(
             "type: remote\nhome: old\noption: {allow_auto_update: false, timeout_seconds: 5, update_interval: 0}",
         )?;
-        assert!(item.remote_update(false).is_err());
+        let manual = UpdateTrigger::Manual { overrides: None };
+        assert!(item.remote_update(UpdateTrigger::Scheduled).is_err());
         item.url = Some("new".into());
-        assert!(matches!(item.remote_update(false), Ok(RemoteUpdate::Disabled)));
-        assert!(matches!(item.remote_update(true), Ok(RemoteUpdate::Fetch(url)) if url == "new"));
+        assert!(matches!(
+            item.remote_update(UpdateTrigger::Scheduled),
+            Ok(RemoteUpdate::Disabled)
+        ));
+        assert!(matches!(item.remote_update(manual), Ok(RemoteUpdate::Fetch(url)) if url == "new"));
         let options = PrfOption::for_remote(item.option.as_ref(), Some(60));
         assert_eq!(options.update_interval, Some(0));
         assert_eq!(options.allow_auto_update, Some(false));
@@ -308,7 +324,7 @@ mod tests {
         assert_eq!(item.option.as_ref().and_then(|o| o.timeout_seconds), Some(5));
         item.itype = Some("local".into());
         assert!(item.check_remote_source("new").is_err());
-        assert!(matches!(item.remote_update(true), Ok(RemoteUpdate::NotRemote)));
+        assert!(matches!(item.remote_update(manual), Ok(RemoteUpdate::NotRemote)));
         Ok(())
     }
 

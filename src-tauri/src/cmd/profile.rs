@@ -18,6 +18,7 @@ use crate::{
 };
 use clash_verge_draft::{Draft, SharedDraft};
 use clash_verge_logging::{Type, logging, logging_error};
+use clash_verge_profile::UpdateTrigger;
 use std::{
     mem::DropGuard,
     sync::atomic::{AtomicBool, Ordering},
@@ -136,7 +137,10 @@ pub async fn create_profile(item: ProfileCreate, file_data: Option<std::string::
 #[specta::specta]
 pub async fn update_profile(index: std::string::String, option: Option<PrfOption>) -> CmdResult {
     let index: String = index.into();
-    match feat::update_profile(&index, option.as_ref(), true).await {
+    let trigger = UpdateTrigger::Manual {
+        overrides: option.as_ref(),
+    };
+    match feat::update_profile(&index, trigger).await {
         Ok(_) => Ok(()),
         Err(e) => {
             logging!(error, Type::Cmd, "update profile failed: {e:#}");

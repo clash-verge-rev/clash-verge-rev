@@ -8,7 +8,7 @@ use crate::{
 use anyhow::{Context as _, Result};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging, logging_error};
-use clash_verge_profile::{ScheduleOrigin, SubscriptionSchedule as TaskSchedule};
+use clash_verge_profile::{ScheduleOrigin, SubscriptionSchedule as TaskSchedule, UpdateTrigger};
 use futures::{FutureExt as _, StreamExt as _};
 use std::{collections::HashMap, panic::AssertUnwindSafe, time::Duration};
 use tokio::{
@@ -383,7 +383,7 @@ impl Timer {
 
         run_timer_profile_update_transition(
             || Self::emit_update_event(uid, true),
-            || feat::update_profile(uid, None, false),
+            || feat::update_profile(uid, UpdateTrigger::Scheduled),
             |result| match result {
                 Ok(Ok(_)) => {
                     logging!(debug, Type::Timer, "timer task completed for uid: {}", uid);
