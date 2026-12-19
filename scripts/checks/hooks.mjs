@@ -95,7 +95,7 @@ function newBranchBase(ref, local, remote) {
   return git('merge-base', local, base)
 }
 
-export function isContractInput(path, contract) {
+function isContractInput(path, contract) {
   // Follow GitHub's ordered include/exclude rules, including dotfiles.
   const nested = path.replaceAll('/.', '/_.')
   let included = false
