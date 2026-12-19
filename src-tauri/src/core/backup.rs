@@ -8,7 +8,7 @@ use clash_verge_logging::{Type, logging};
 use reqwest_dav::list_cmd::{ListEntity, ListFile, ListMultiStatus};
 use std::{
     collections::HashMap,
-    env::{consts::OS, temp_dir},
+    env::consts::OS,
     io::Write as _,
     path::PathBuf,
     sync::{Arc, OnceLock},
@@ -268,15 +268,15 @@ fn parse_webdav_list(xml: &str) -> Result<Vec<ListEntity>, reqwest_dav::Error> {
     multi_status.responses.into_iter().map(ListEntity::try_from).collect()
 }
 
-pub async fn create_backup() -> Result<(String, PathBuf), Error> {
+pub async fn create_backup(staging_dir: PathBuf) -> Result<(String, tempfile::TempPath), Error> {
     let now = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
-    let zip_file_name: String = format!("{OS}-backup-{now}.zip").into();
-    let zip_path = temp_dir().join(zip_file_name.as_str());
-
-    let value = zip_path.clone();
-    let file = AsyncHandler::spawn_blocking(move || std::fs::File::create(&value)).await??;
+    let name = format!("{OS}-backup-{now}-{}.zip", crate::utils::help::get_uid("")).into();
+    let (file, pending) = AsyncHandler::spawn_blocking(move || tempfile::NamedTempFile::new_in(staging_dir))
+        .await??
+        .into_parts();
     let mut archive = BackupWriter::new(file)?;
 
+    let profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
     if let Ok(mut entries) = fs::read_dir(dirs::app_profiles_dir()?).await {
         while let Some(entry) = entries.next_entry().await? {
             let path = entry.path();
@@ -291,6 +291,8 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
             }
         }
     }
+
+    let profile_index = fs::read(dirs::profiles_path()?).await?;
 
     archive
         .start_file(dirs::CLASH_CONFIG)?
@@ -314,9 +316,8 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
             .write_all(&fs::read(&dns_config_path).await?)?;
     }
 
-    archive
-        .start_file(dirs::PROFILE_YAML)?
-        .write_all(&fs::read(dirs::profiles_path()?).await?)?;
+    drop(profile_write);
+    archive.start_file(dirs::PROFILE_YAML)?.write_all(&profile_index)?;
     archive.finish()?;
-    Ok((zip_file_name, zip_path))
+    Ok((name, pending))
 }
