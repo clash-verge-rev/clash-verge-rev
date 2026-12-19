@@ -51,6 +51,6 @@ pub(super) async fn apply_verge_patch_locked(
 
 pub async fn fetch_verge_config() -> Result<SharedDraft<IVerge>> {
     let draft = Config::verge().await;
-    let data = draft.data_arc();
+    let data = draft.committed_snapshot();
     Ok(data)
 }

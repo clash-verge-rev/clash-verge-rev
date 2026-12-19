@@ -78,7 +78,7 @@ impl WebDavClient {
             if let Some(cfg_arc) = existing_config.clone() {
                 (*cfg_arc).clone()
             } else {
-                let verge = Config::verge().await.data_arc();
+                let verge = Config::verge().await.committed_snapshot();
                 if verge.webdav_url.is_none() || verge.webdav_username.is_none() || verge.webdav_password.is_none() {
                     let msg: String =
                         "Unable to create web dav client, please make sure the webdav config is correct".into();

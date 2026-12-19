@@ -162,7 +162,7 @@ where
 {
     Config::profiles()
         .await
-        .with_data_modify(|profiles| async move {
+        .try_update_committed(|profiles| async move {
             let profiles = edit(profiles).await?;
             Ok((profiles, ()))
         })
@@ -187,7 +187,7 @@ async fn persist_new_profile_at(
         .prepare_missing_companions(build_companion);
     items.push(item);
     profiles
-        .with_data_modify(|mut candidate| async move {
+        .try_update_committed(|mut candidate| async move {
             let created = stage_new_items(&mut candidate, dir, items).await?;
             save_profiles_at(index, &candidate).await?;
             created.commit();
@@ -235,7 +235,7 @@ async fn stage_new_items(candidate: &mut IProfiles, dir: &Path, items: Vec<PrfIt
 
 pub(super) async fn append_to_profile_index(profiles: &Draft<IProfiles>, item: &mut PrfItem) -> Result<()> {
     profiles
-        .with_data_modify(|mut profiles| async move {
+        .try_update_committed(|mut profiles| async move {
             append_item(&mut profiles, item).await?;
             Ok((profiles, ()))
         })
@@ -246,7 +246,7 @@ pub(crate) async fn patch_profile_item(index: &str, item: &PrfItem) -> Result<Pr
     let _write = PROFILE_WRITE_LOCK.lock().await;
     Config::profiles()
         .await
-        .with_data_modify(|mut profiles| async move {
+        .try_update_committed(|mut profiles| async move {
             let changes = profiles.patch_item(index, item)?;
             save_profiles(&profiles).await?;
             Ok((profiles, changes))
@@ -409,7 +409,7 @@ pub(crate) async fn leave_default_global_exit() -> Result<()> {
 }
 
 async fn leave_default_global_exit_if(is_current: impl FnOnce() -> bool) -> Result<()> {
-    let profiles = Config::profiles().await.data_arc();
+    let profiles = Config::profiles().await.committed_snapshot();
     let has_record = profiles
         .current
         .as_ref()
@@ -500,7 +500,7 @@ where
     F: FnOnce(IProfiles) -> Fut + Send,
     Fut: std::future::Future<Output = Result<(IProfiles, SelectionEdit)>> + Send,
 {
-    let changed = Config::profiles().await.with_data_modify(edit).await?;
+    let changed = Config::profiles().await.try_update_committed(edit).await?;
     if changed != SelectionEdit::Unchanged {
         if changed == SelectionEdit::Changed {
             supersede_selected_activation();
@@ -545,7 +545,7 @@ pub(crate) async fn prune_refreshed_groups(
     applied: &clash_verge_draft::SharedDraft<crate::config::runtime::IRuntime>,
 ) -> Result<()> {
     let profiles = Config::profiles().await;
-    if !Arc::ptr_eq(snapshot, &profiles.data_arc()) || snapshot.get_item(uid)?.selected.is_none() {
+    if !Arc::ptr_eq(snapshot, &profiles.committed_snapshot()) || snapshot.get_item(uid)?.selected.is_none() {
         return Ok(());
     }
     let runtime = Config::runtime().await;
@@ -567,9 +567,9 @@ pub(crate) async fn prune_refreshed_groups(
     };
     persist_selected_update(|mut data| async move {
         if data.current.as_deref() != Some(uid)
-            || !Arc::ptr_eq(snapshot, &profiles.data_arc())
-            || !Arc::ptr_eq(snapshot, &profiles.latest_arc())
-            || !Arc::ptr_eq(applied, &runtime.latest_arc())
+            || !Arc::ptr_eq(snapshot, &profiles.committed_snapshot())
+            || !Arc::ptr_eq(snapshot, &profiles.latest_snapshot())
+            || !Arc::ptr_eq(applied, &runtime.latest_snapshot())
             || !data
                 .get_item_mut(uid)?
                 .retain_selected_groups(|name| names.contains(name))
@@ -833,7 +833,7 @@ async fn activate_selected_request(generation: u64, request: ActivationRequest) 
 
     let result = async {
         // A draft may be a profile switch that has not passed validation yet.
-        let profiles = Config::profiles().await.data_arc();
+        let profiles = Config::profiles().await.committed_snapshot();
         let current = profiles.current.clone().context("no current profile running")?;
         let selected = profiles
             .get_item(&current)
@@ -842,7 +842,7 @@ async fn activate_selected_request(generation: u64, request: ActivationRequest) 
             .clone()
             .unwrap_or_default();
 
-        if Config::clash().await.latest_arc().get_mode().as_deref() == Some("global")
+        if Config::clash().await.latest_snapshot().get_mode().as_deref() == Some("global")
             && is_activation_current(generation)
             && let Err(err) = leave_default_global_exit_if(|| is_activation_current(generation)).await
         {
@@ -904,14 +904,21 @@ mod tests {
         fs::create_dir(&index).await?;
         assert!(persist_new_profile_at(&profiles, item(), &root, &index).await.is_err());
         assert_eq!(std::fs::read_dir(&*root)?.count(), 1);
-        assert!(profiles.data_arc().items.as_deref().unwrap_or_default().is_empty());
-        assert!(profiles.data_arc().current.is_none());
+        assert!(
+            profiles
+                .committed_snapshot()
+                .items
+                .as_deref()
+                .unwrap_or_default()
+                .is_empty()
+        );
+        assert!(profiles.committed_snapshot().current.is_none());
 
         fs::remove_dir(&index).await?;
         persist_new_profile_at(&profiles, item(), &root, &index).await?;
         let saved: IProfiles = serde_yaml_ng::from_slice(&fs::read(index).await?)?;
         assert_eq!(saved.current.as_deref(), Some("local"));
-        assert_eq!(profiles.data_arc().current, saved.current);
+        assert_eq!(profiles.committed_snapshot().current, saved.current);
         for uid in saved.get_item("local")?.chain_refs() {
             let file = saved.get_item(uid)?.file.as_deref().context("missing companion file")?;
             assert!(root.join(file).is_file());

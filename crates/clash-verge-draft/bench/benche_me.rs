@@ -31,7 +31,7 @@ pub fn bench_draft(c: &mut Criterion) {
         b.iter(|| {
             let draft = black_box(make_draft());
             draft.edit_draft(|d| d.enable_tun_mode = Some(true));
-            black_box(&draft.latest_arc().enable_tun_mode);
+            black_box(&draft.latest_snapshot().enable_tun_mode);
         });
     });
 
@@ -39,7 +39,7 @@ pub fn bench_draft(c: &mut Criterion) {
         b.iter(|| {
             let draft = black_box(make_draft());
             draft.edit_draft(|d| d.enable_auto_launch = Some(false));
-            let latest = draft.latest_arc();
+            let latest = draft.latest_snapshot();
             black_box(&latest.enable_auto_launch);
         });
     });
@@ -51,21 +51,21 @@ pub fn bench_draft(c: &mut Criterion) {
                 draft.edit_draft(|d| {
                     d.enable_tun_mode = Some(true);
                 });
-                let latest1 = draft.latest_arc();
+                let latest1 = draft.latest_snapshot();
                 black_box(&latest1.enable_tun_mode);
             }
             draft.edit_draft(|d| {
                 d.enable_tun_mode = Some(false);
             });
-            let latest2 = draft.latest_arc();
+            let latest2 = draft.latest_snapshot();
             black_box(&latest2.enable_tun_mode);
         });
     });
 
-    group.bench_function("latest_arc", |b| {
+    group.bench_function("latest_snapshot", |b| {
         b.iter(|| {
             let draft = black_box(make_draft());
-            let latest = draft.latest_arc();
+            let latest = draft.latest_snapshot();
             black_box(&latest.enable_auto_launch);
         });
     });
@@ -96,11 +96,11 @@ pub fn bench_draft(c: &mut Criterion) {
         });
     });
 
-    group.bench_function("with_data_modify_async", |b| {
+    group.bench_function("try_update_committed", |b| {
         b.to_async(&rt).iter(|| async {
             let draft = black_box(make_draft());
             let _: Result<(), DraftConflict> = draft
-                .with_data_modify(|mut box_data| async move {
+                .try_update_committed(|mut box_data| async move {
                     box_data.enable_auto_launch = Some(!box_data.enable_auto_launch.unwrap_or(false));
                     Ok((box_data, ()))
                 })

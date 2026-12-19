@@ -64,7 +64,7 @@ pub async fn delete_log() -> Result<()> {
 
     let auto_log_clean = {
         let verge = Config::verge().await;
-        let verge = verge.data_arc();
+        let verge = verge.committed_snapshot();
         verge.auto_log_clean.unwrap_or(0)
     };
 
@@ -261,7 +261,7 @@ pub async fn migrate_short_update_intervals() -> Result<()> {
     let min = constants::profile::MIN_UPDATE_INTERVAL;
     let raised = Config::profiles()
         .await
-        .with_data_modify(|mut profiles: IProfiles| async move {
+        .try_update_committed(|mut profiles: IProfiles| async move {
             // A failed profiles load (bare default) must not burn the one-shot marker.
             if profiles.items.is_none() {
                 anyhow::bail!("profiles.yaml was not loaded; refusing to record the migration as done");
@@ -597,7 +597,7 @@ pub async fn startup_script() -> Result<()> {
     let app_handle = handle::Handle::app_handle();
     let script_path = {
         let verge = Config::verge().await;
-        let verge = verge.data_arc();
+        let verge = verge.committed_snapshot();
         verge.startup_script.clone().unwrap_or_else(|| "".into())
     };
 

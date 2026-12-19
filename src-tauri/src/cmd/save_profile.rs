@@ -39,7 +39,7 @@ pub async fn save_profile_file(
     let _write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
     let (rel_path, is_merge_file, is_script_file, affects_runtime) = {
         let profiles = Config::profiles().await;
-        let profiles_guard = profiles.latest_arc();
+        let profiles_guard = profiles.latest_snapshot();
         let item = profiles_guard.get_item(&index).stringify_err()?;
         let is_merge = item.itype.as_ref().is_some_and(|t| t == "merge");
         let path = item.file.clone().ok_or("file field is null")?;

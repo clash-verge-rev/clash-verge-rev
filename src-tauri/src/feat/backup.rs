@@ -58,7 +58,7 @@ async fn finalize_restored_verge_config(
         *d = restored.clone();
     });
     verge_draft.apply();
-    auto_backup::publish_settings(&verge_draft.data_arc());
+    auto_backup::publish_settings(&verge_draft.committed_snapshot());
 
     // Turn it off here; a failing core side effect below would otherwise skip this step.
     if !restored.enable_system_proxy.unwrap_or_default() {
@@ -129,7 +129,7 @@ pub async fn delete_webdav_backup(filename: String) -> Result<()> {
 async fn restore_backup_archive(path: PathBuf) -> Result<()> {
     let (webdav_url, webdav_username, webdav_password) = {
         let verge = Config::verge().await;
-        let verge = verge.latest_arc();
+        let verge = verge.latest_snapshot();
         (
             verge.webdav_url.clone(),
             verge.webdav_username.clone(),
