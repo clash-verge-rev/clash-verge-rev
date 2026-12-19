@@ -31,9 +31,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Install gh-aw extension
-        uses: github/gh-aw-actions/setup-cli@531b4eb8e45ae9920914b4b86d0660205f965ea3 # v1.4.14
+        uses: github/gh-aw-actions/setup-cli@6d77ef24e7a61c131f257a3ce1b03d7cca24e34b # v1.5.0
         with:
-          version: v1.4.14
+          version: v1.5.0
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@stable
         with:
