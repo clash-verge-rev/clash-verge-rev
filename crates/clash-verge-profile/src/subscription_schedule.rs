@@ -11,7 +11,6 @@ pub enum ScheduleOrigin {
 #[derive(Debug, PartialEq, Eq)]
 pub struct SubscriptionSchedule {
     pub interval_minutes: u64,
-    pub updated: Option<usize>,
     pub first_delay: Duration,
 }
 
@@ -39,7 +38,6 @@ impl SubscriptionSchedule {
 
         Self {
             interval_minutes,
-            updated,
             first_delay: full.saturating_sub(Duration::from_secs(elapsed)),
         }
     }

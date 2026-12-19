@@ -21,7 +21,7 @@ use tristr::alias::String;
 enum TimerCommand {
     Initialize(oneshot::Sender<()>),
     Refresh {
-        manual_save: Option<String>,
+        manually_saved_uid: Option<String>,
         reply: oneshot::Sender<()>,
     },
     NextUpdateTime(String, oneshot::Sender<Option<i64>>),
@@ -31,7 +31,7 @@ enum TimerCommand {
 struct TaskState {
     key: Option<Key>,
     interval_minutes: u64,
-    manual_save: Option<usize>,
+    manual_saved_at: Option<usize>,
     running: bool,
     /// Disabled mid-update. Entry outlives removal so re-enabling reuses the `running` guard
     /// instead of building a fresh state that would fire a second update at zero delay.
@@ -61,7 +61,7 @@ impl TaskState {
         Self {
             key,
             interval_minutes: schedule.interval_minutes,
-            manual_save: None,
+            manual_saved_at: None,
             running: false,
             retired: false,
         }
@@ -91,7 +91,7 @@ impl Timer {
 
     pub async fn refresh(&self) -> Result<()> {
         self.update_schedule(|reply| TimerCommand::Refresh {
-            manual_save: None,
+            manually_saved_uid: None,
             reply,
         })
         .await
@@ -99,7 +99,7 @@ impl Timer {
 
     pub async fn refresh_after_manual_save(&self, uid: &str) -> Result<()> {
         self.update_schedule(|reply| TimerCommand::Refresh {
-            manual_save: Some(uid.into()),
+            manually_saved_uid: Some(uid.into()),
             reply,
         })
         .await
@@ -162,14 +162,17 @@ impl Timer {
                             }
                             let _ = reply.send(());
                         }
-                        Some(TimerCommand::Refresh { manual_save, reply }) => {
+                        Some(TimerCommand::Refresh { manually_saved_uid, reply }) => {
                             let profiles = profiles.data_arc();
                             let schedule = Self::gen_map_from_items(
                                 profiles.items.as_deref().unwrap_or_default(),
                                 ScheduleOrigin::Refresh,
                             );
                             if initialized {
-                                Self::apply_timer_map(&mut queue, &mut tasks, schedule, manual_save.as_deref());
+                                let manual_save = manually_saved_uid.as_deref().and_then(|uid| {
+                                    Some((uid, profiles.get_item(uid).ok()?.updated?))
+                                });
+                                Self::apply_timer_map(&mut queue, &mut tasks, schedule, manual_save);
                             } else {
                                 tasks = schedule
                                     .into_iter()
@@ -197,8 +200,16 @@ impl Timer {
         queue: &mut DelayQueue<String>,
         tasks: &mut HashMap<String, TaskState>,
         new_map: HashMap<String, TaskSchedule>,
-        manual_save: Option<&str>,
+        manual_save: Option<(&str, usize)>,
     ) {
+        // A disabled profile is absent from new_map but can still have an in-flight update.
+        if let Some((uid, saved_at)) = manual_save
+            && let Some(state) = tasks.get_mut(uid)
+            && state.running
+        {
+            state.manual_saved_at = Some(saved_at);
+        }
+
         tasks.retain(|uid, state| {
             if new_map.contains_key(uid) {
                 return true;
@@ -232,11 +243,9 @@ impl Timer {
             // Re-enabled before retirement took effect; finish_task re-arms it.
             state.retired = false;
 
-            if manual_save == Some(uid.as_str()) {
-                if state.running {
-                    state.manual_save = schedule.updated;
-                }
-            } else if state.interval_minutes == schedule.interval_minutes {
+            if state.interval_minutes == schedule.interval_minutes
+                && !manual_save.is_some_and(|(saved_uid, _)| saved_uid == uid.as_str())
+            {
                 continue;
             }
 
@@ -323,7 +332,7 @@ impl Timer {
         }
 
         // A failed automatic run must not retry immediately from its old timestamp.
-        let delay = match state.manual_save.take() {
+        let delay = match state.manual_saved_at.take() {
             Some(saved) if Some(saved) == updated => {
                 TaskSchedule::new(state.interval_minutes, updated, now).first_delay
             }
@@ -550,7 +559,7 @@ mod tests {
         Timer::apply_timer_map(&mut queue, &mut tasks, schedule(&item)?, None);
 
         item.updated = Some(NOW as usize);
-        Timer::apply_timer_map(&mut queue, &mut tasks, schedule(&item)?, Some("uid"));
+        Timer::apply_timer_map(&mut queue, &mut tasks, schedule(&item)?, Some(("uid", NOW as usize)));
         let profiles = IProfiles {
             items: Some(vec![item]),
             ..IProfiles::default()
@@ -566,7 +575,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn manual_save_during_an_automatic_run_keeps_its_deadline() {
+    async fn manual_save_while_disabled_survives_reenable_during_an_automatic_run() {
         const NOW: i64 = 1_700_000_000;
         let mut queue = DelayQueue::new();
         let mut tasks = HashMap::new();
@@ -574,7 +583,9 @@ mod tests {
         Timer::apply_timer_map(&mut queue, &mut tasks, schedule((NOW - 3600) as usize), None);
         assert_eq!(take_expired(&mut queue).await.as_deref(), Some("uid"));
         mark_running(&mut tasks, "uid");
-        Timer::apply_timer_map(&mut queue, &mut tasks, schedule(NOW as usize), Some("uid"));
+        Timer::apply_timer_map(&mut queue, &mut tasks, HashMap::new(), None);
+        Timer::apply_timer_map(&mut queue, &mut tasks, HashMap::new(), Some(("uid", NOW as usize)));
+        Timer::apply_timer_map(&mut queue, &mut tasks, schedule(NOW as usize), None);
         tokio::time::advance(Duration::from_secs(600)).await;
         assert!(queue.is_empty());
         Timer::finish_task(
