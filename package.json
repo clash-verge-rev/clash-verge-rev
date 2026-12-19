@@ -114,7 +114,7 @@
     "sass": "^1.104.1",
     "tar": "^8.0.0",
     "terser": "^5.51.2",
-    "tsrs": "0.20.0-ts7.1.0-beta",
+    "tsrs": "7.1.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",
     "vite": "^8.3.0",
