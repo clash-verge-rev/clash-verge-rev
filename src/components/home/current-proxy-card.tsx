@@ -3,6 +3,7 @@ import {
   ArrowDropDown,
   ChevronRight,
   NetworkCheckRounded,
+  PictureInPictureAltRounded,
   WifiOff as SignalError,
   SignalWifi3Bar as SignalGood,
   SignalWifi2Bar as SignalMedium,
@@ -29,6 +30,7 @@ import {
   alpha,
   useTheme,
 } from '@mui/material'
+import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useLockFn } from 'ahooks'
 import {
   memo,
@@ -57,19 +59,24 @@ import {
   useRulesData,
 } from '@/providers/app-data-context'
 import delayManager from '@/services/delay'
+import { showNotice } from '@/services/notice-service'
 import {
-  findCurrentGroupMember,
   getRecord,
   isInteractableMember,
   memberDetails,
   resolveMember,
-  type InteractableProxyMemberOccurrence,
   type ProxyGroupView,
   type ProxyViewV1,
   type ResolvedProxyMember,
 } from '@/types/proxy-view'
 import { debugLog } from '@/utils/debug'
 import { compareByDelay, DEFAULT_DELAY_TIMEOUT } from '@/utils/delay'
+import getSystem from '@/utils/get-system'
+import {
+  resolveChain,
+  SELECTABLE_GROUP_TYPES,
+  type ChainLevel,
+} from '@/utils/proxy-chain-levels'
 
 const STORAGE_KEY_GROUP = 'clash-verge-selected-proxy-group'
 const STORAGE_KEY_SORT_TYPE = 'clash-verge-proxy-sort-type'
@@ -126,31 +133,8 @@ interface RuleEntry {
   isDefault: boolean
 }
 
-interface ChainLevel {
-  group: Pick<ProxyGroupView, 'name' | 'members' | 'fixed'>
-  current?: InteractableProxyMemberOccurrence
-}
-
-const SELECTABLE_GROUP_TYPES = ['Selector', 'URLTest', 'Fallback']
-
 const ENTRY_SELECT = 'entry'
 const levelSelect = (groupName: string) => `level:${groupName}`
-
-const resolveChain = (view: ProxyViewV1, entry: ProxyGroupView) => {
-  const levels: ChainLevel[] = []
-  let group: ProxyGroupView | undefined = entry
-  while (group) {
-    const current = findCurrentGroupMember(view, group)
-    levels.push({ group, current })
-    // A load-balance member has no single active node, so the chain ends on it.
-    group =
-      current?.member.kind === 'group' &&
-      SELECTABLE_GROUP_TYPES.includes(current.member.group.type)
-        ? current.member.group
-        : undefined
-  }
-  return levels
-}
 
 function convertDelayColor(
   delayValue: number,
@@ -992,6 +976,41 @@ export const CurrentProxyCard = () => {
     }
   }
 
+  const toggleMonitor = useLockFn(async () => {
+    const label = 'traffic-monitor'
+    try {
+      const existing = await WebviewWindow.getByLabel(label)
+      if (existing) {
+        await existing.close()
+        return
+      }
+
+      const params = new URLSearchParams({
+        group: selectedGroupName,
+        close: t('shared.actions.close'),
+      })
+      const monitor = new WebviewWindow(label, {
+        url: 'monitor.html#' + params.toString(),
+        title: 'Clash Verge',
+        width: 260,
+        height: 84,
+        center: true,
+        alwaysOnTop: true,
+        skipTaskbar: true,
+        decorations: false,
+        resizable: false,
+        maximizable: false,
+        minimizable: false,
+        focus: false,
+      })
+      await monitor.once('tauri://error', ({ payload }) =>
+        showNotice.error(payload),
+      )
+    } catch (error) {
+      showNotice.error(error)
+    }
+  })
+
   const getSortTooltip = (): string => {
     switch (sortType) {
       case 0:
@@ -1024,6 +1043,18 @@ export const CurrentProxyCard = () => {
       iconColor={currentProxy ? 'primary' : undefined}
       action={
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          {getSystem() === 'windows' && selectedGroup && (
+            <Tooltip title={t('home.components.currentProxy.actions.monitor')}>
+              <IconButton
+                size="small"
+                color="inherit"
+                onClick={toggleMonitor}
+                aria-label={t('home.components.currentProxy.actions.monitor')}
+              >
+                <PictureInPictureAltRounded />
+              </IconButton>
+            </Tooltip>
+          )}
           <Tooltip
             title={t('home.components.currentProxy.actions.refreshDelay')}
           >

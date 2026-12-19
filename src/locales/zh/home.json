@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "当前节点",
       "actions": {
+        "monitor": "开关悬浮监视窗",
         "refreshDelay": "延迟测试"
       },
       "labels": {

@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "現在のノード",
       "actions": {
+        "monitor": "フローティングモニターの表示切替",
         "refreshDelay": "遅延テスト"
       },
       "labels": {

@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "Current Node",
       "actions": {
+        "monitor": "Йөзмә мониторны күрсәтү яки яшерү",
         "refreshDelay": "Задержканы тикшерү"
       },
       "labels": {

@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "Current Node",
       "actions": {
+        "monitor": "تبديل نافذة المراقبة العائمة",
         "refreshDelay": "فحص التأخير"
       },
       "labels": {

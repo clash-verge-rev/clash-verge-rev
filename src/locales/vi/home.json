@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "Node hiện tại",
       "actions": {
+        "monitor": "Bật/tắt cửa sổ giám sát nổi",
         "refreshDelay": "Kiểm tra độ trễ"
       },
       "labels": {
