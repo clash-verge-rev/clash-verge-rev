@@ -29,6 +29,12 @@ impl PrfOption {
     }
 }
 
+#[derive(Default)]
+pub struct RemoteProfileMetadata<'a> {
+    pub name: Option<&'a String>,
+    pub desc: Option<&'a String>,
+}
+
 pub struct RemoteProfileRefresh {
     pub extra: Option<PrfExtra>,
     pub home: Option<String>,
@@ -66,18 +72,18 @@ impl PrfItem {
     pub fn remote(
         uid: String,
         url: String,
-        name: Option<&String>,
+        metadata: RemoteProfileMetadata<'_>,
         suggested_name: Option<std::string::String>,
-        desc: Option<&String>,
         refresh: RemoteProfileRefresh,
     ) -> Self {
-        let name = name
+        let name = metadata
+            .name
             .cloned()
             .or_else(|| suggested_name.map(Into::into))
             .unwrap_or_else(|| "Remote File".into());
         Self {
             name: Some(name),
-            desc: desc.cloned(),
+            desc: metadata.desc.cloned(),
             url: Some(url),
             extra: refresh.extra,
             option: Some(refresh.option),
@@ -167,9 +173,11 @@ mod tests {
             let item = PrfItem::remote(
                 "R1".into(),
                 "https://example.org/sub".into(),
-                name.as_ref(),
+                RemoteProfileMetadata {
+                    name: name.as_ref(),
+                    desc: desc.as_ref(),
+                },
                 suggested,
-                desc.as_ref(),
                 refresh,
             );
             assert_eq!(item.name.as_deref(), Some(expected));

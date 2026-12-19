@@ -6,7 +6,7 @@ use crate::utils::{
     tmpl,
 };
 use anyhow::{Context as _, Result, bail};
-use clash_verge_profile::{CompanionKind, ProxyPreference, RemoteProfileRefresh};
+use clash_verge_profile::{CompanionKind, ProxyPreference, RemoteProfileMetadata, RemoteProfileRefresh};
 use clash_verge_subscription::{decode_subscription, parse_subscription_url};
 use std::time::Duration;
 use tauri::Url;
@@ -28,7 +28,7 @@ pub(super) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> 
             let name = item.name.as_ref();
             let desc = item.desc.as_ref();
             let option = item.option.as_ref();
-            build_remote_profile(url, name, desc, option).await
+            build_remote_profile(url, RemoteProfileMetadata { name, desc }, option).await
         }
         "local" => Ok(from_local(item, file_data)),
         typ => bail!("invalid profile item type \"{typ}\""),
@@ -67,8 +67,7 @@ pub(crate) struct DownloadedSubscription {
 
 pub(crate) async fn build_remote_profile(
     url: &str,
-    name: Option<&String>,
-    desc: Option<&String>,
+    metadata: RemoteProfileMetadata<'_>,
     option: Option<&PrfOption>,
 ) -> Result<PrfItem> {
     let mut downloaded = download_subscription(url, option, subscription_proxy(option)).await?;
@@ -76,7 +75,7 @@ pub(crate) async fn build_remote_profile(
     let suggested_name = downloaded.suggested_name.take();
     let url = downloaded.url.as_str().into();
     let refresh = prepare_remote_refresh(downloaded, option);
-    Ok(PrfItem::remote(uid, url, name, suggested_name, desc, refresh))
+    Ok(PrfItem::remote(uid, url, metadata, suggested_name, refresh))
 }
 
 pub(crate) fn subscription_proxy(options: Option<&PrfOption>) -> ProxyType {
@@ -249,7 +248,7 @@ mod tests {
             groups: Some("test-groups".into()),
             ..Default::default()
         };
-        let item: clash_verge_profile::PrfItem = build_remote_profile(&url, None, None, Some(&option)).await?;
+        let item = build_remote_profile(&url, RemoteProfileMetadata::default(), Some(&option)).await?;
         let refresh_option = PrfOption {
             update_interval: None,
             ..option

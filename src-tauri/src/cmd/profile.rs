@@ -72,7 +72,13 @@ pub async fn enhance_profiles() -> CmdResult<ValidationOutcome> {
 #[tracing::instrument(skip_all, level = "info", fields(url = %help::mask_url(&url), uid = tracing::field::Empty))]
 #[specta::specta]
 pub async fn import_profile(url: std::string::String, option: Option<PrfOption>) -> CmdResult {
-    let item = match build_remote_profile(&url, None, None, option.as_ref()).await {
+    let item = match build_remote_profile(
+        &url,
+        clash_verge_profile::RemoteProfileMetadata::default(),
+        option.as_ref(),
+    )
+    .await
+    {
         Ok(it) => it,
         Err(e) => {
             logging!(error, Type::Cmd, "[导入订阅] 下载失败: {e:#}");
