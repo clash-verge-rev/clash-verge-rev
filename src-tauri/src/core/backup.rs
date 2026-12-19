@@ -8,7 +8,7 @@ use clash_verge_logging::{Type, logging};
 use reqwest_dav::list_cmd::{ListEntity, ListFile, ListMultiStatus};
 use std::{
     collections::HashMap,
-    env::{consts::OS, temp_dir},
+    env::consts::OS,
     io::Write as _,
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
@@ -268,54 +268,35 @@ fn parse_webdav_list(xml: &str) -> Result<Vec<ListFile>, reqwest_dav::Error> {
     Ok(files)
 }
 
-pub struct TempBackup(PathBuf);
-
-impl TempBackup {
-    pub fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempBackup {
-    fn drop(&mut self) {
-        if let Err(err) = std::fs::remove_file(&self.0)
-            && err.kind() != std::io::ErrorKind::NotFound
-        {
-            logging!(warn, Type::Backup, "Failed to remove temp backup: {err:#}");
-        }
-    }
-}
-
-pub async fn create_backup() -> Result<(String, TempBackup), Error> {
+pub async fn create_backup(staging_dir: PathBuf) -> Result<(String, tempfile::TempPath), Error> {
     let now = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
-    let zip_file_name: String = format!("{OS}-backup-{now}.zip").into();
-    let zip_path = temp_dir().join(format!("{}-{zip_file_name}", nanoid::nanoid!()));
-
-    let (mut archive, mut temp) = AsyncHandler::spawn_blocking(move || {
-        let file = std::fs::File::create_new(&zip_path)?;
-        let temp = TempBackup(zip_path);
-        Ok::<_, Error>((BackupWriter::new(file)?, temp))
+    let name = format!("{OS}-backup-{now}-{}.zip", crate::utils::help::get_uid("")).into();
+    let mut archive = AsyncHandler::spawn_blocking(move || -> Result<_, Error> {
+        Ok(BackupWriter::new(tempfile::NamedTempFile::new_in(staging_dir)?)?)
     })
     .await??;
 
+    let profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
     {
         let mut entries = fs::read_dir(dirs::app_profiles_dir()?).await?;
         while let Some(entry) = entries.next_entry().await? {
             let path = entry.path();
             if fs::metadata(&path).await?.is_file() {
                 let file_name_os = entry.file_name();
-                (archive, temp) = AsyncHandler::spawn_blocking(move || {
+                archive = AsyncHandler::spawn_blocking(move || {
                     let file_name = file_name_os
                         .to_str()
                         .ok_or_else(|| anyhow::Error::msg("Invalid file name encoding"))?;
                     let mut source = std::fs::File::open(path)?;
                     std::io::copy(&mut source, &mut archive.start_profile(file_name)?)?;
-                    Ok::<_, Error>((archive, temp))
+                    Ok::<_, Error>(archive)
                 })
                 .await??;
             }
         }
     }
+
+    let profile_index = fs::read(dirs::profiles_path()?).await?;
 
     archive
         .start_file(dirs::CLASH_CONFIG)?
@@ -339,9 +320,7 @@ pub async fn create_backup() -> Result<(String, TempBackup), Error> {
             .write_all(&fs::read(&dns_config_path).await?)?;
     }
 
-    archive
-        .start_file(dirs::PROFILE_YAML)?
-        .write_all(&fs::read(dirs::profiles_path()?).await?)?;
-    archive.finish()?;
-    Ok((zip_file_name, temp))
+    drop(profile_write);
+    archive.start_file(dirs::PROFILE_YAML)?.write_all(&profile_index)?;
+    Ok((name, archive.finish()?.into_temp_path()))
 }

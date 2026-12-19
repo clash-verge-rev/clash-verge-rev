@@ -18,8 +18,8 @@ impl<W: Write + Seek> BackupWriter<W> {
         Ok(Self { zip, options })
     }
 
-    pub fn start_profile<'a>(&'a mut self, filename: &str) -> Result<impl Write + use<'a, W>, ArchiveError> {
-        self.start_file(&format!("profiles/{filename}"))
+    pub fn start_profile<'a>(&'a mut self, basename: &str) -> Result<impl Write + use<'a, W>, ArchiveError> {
+        self.start_file(&format!("profiles/{basename}"))
     }
 
     pub fn start_file<'a>(&'a mut self, name: &str) -> Result<impl Write + use<'a, W>, ArchiveError> {
