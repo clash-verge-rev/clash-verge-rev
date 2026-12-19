@@ -318,7 +318,11 @@ pub fn run() -> std::process::ExitCode {
                     let _ = hotkey::Hotkey::global().unregister_system_hotkey(SystemHotkey::CmdW);
                 }
 
-                let is_enable_global_hotkey = Config::verge().await.data_arc().enable_global_hotkey.unwrap_or(true);
+                let is_enable_global_hotkey = Config::verge()
+                    .await
+                    .committed_snapshot()
+                    .enable_global_hotkey
+                    .unwrap_or(true);
 
                 if focused {
                     #[cfg(target_os = "macos")]

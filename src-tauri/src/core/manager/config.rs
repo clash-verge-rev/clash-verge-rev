@@ -171,7 +171,7 @@ impl CoreManager {
 
     pub async fn use_default_config(&self, status: NoticeStatus, message: &str) -> Result<()> {
         let runtime_path = dirs::runtime_config_path()?;
-        let clash_config = &Config::clash().await.latest_arc().0;
+        let clash_config = &Config::clash().await.latest_snapshot().0;
 
         Config::runtime().await.replace_draft(IRuntime {
             config: Some(clash_config.to_owned()),
@@ -215,9 +215,12 @@ impl CoreManager {
         let outcome = self.perform_config_update(None).await?;
         if outcome.is_valid()
             && let Some((uid, snapshot)) = update.refreshed
-            && let Err(error) =
-                crate::config::profiles::prune_refreshed_groups(uid, snapshot, &Config::runtime().await.data_arc())
-                    .await
+            && let Err(error) = crate::config::profiles::prune_refreshed_groups(
+                uid,
+                snapshot,
+                &Config::runtime().await.committed_snapshot(),
+            )
+            .await
         {
             logging!(
                 warn,
@@ -345,12 +348,12 @@ impl CoreManager {
     /// Commits the applied runtime even if restoring the system proxy subsequently fails.
     async fn validate_and_apply(&self, transaction: DraftTransaction<'_>) -> Result<ValidationOutcome> {
         let runtime = Config::runtime().await;
-        let original_runtime = runtime.data_arc();
+        let original_runtime = runtime.committed_snapshot();
         let outcome = match self.validate_and_apply_draft(None).await {
             Ok(outcome) => outcome,
             Err(error) => {
                 transaction.rollback();
-                if !Arc::ptr_eq(&original_runtime, &runtime.data_arc()) {
+                if !Arc::ptr_eq(&original_runtime, &runtime.committed_snapshot()) {
                     handle::Handle::refresh_clash();
                 }
                 return Err(error);
@@ -487,7 +490,7 @@ impl CoreManager {
 
     // Only deliver the key over the local socket, including after a core replacement.
     async fn send_enrollment(&self, network: &TailscaleSettings) -> Result<()> {
-        let runtime = Config::runtime().await.latest_arc();
+        let runtime = Config::runtime().await.latest_snapshot();
         let mode = *self.get_running_mode();
         let network = network.clone();
         let payload = AsyncHandler::spawn_blocking(move || {
@@ -533,8 +536,8 @@ impl CoreManager {
     async fn restore_chains_after_reload(&self) {
         // A hot reload can reset the parent selector even if the chain itself is still selected.
         let profiles = Config::profiles().await;
-        let committed = profiles.data_arc();
-        if Arc::ptr_eq(&committed, &profiles.latest_arc())
+        let committed = profiles.committed_snapshot();
+        if Arc::ptr_eq(&committed, &profiles.latest_snapshot())
             && let Some(uid) = &committed.current
             && let Ok(item) = committed.get_item(uid)
             && item.selected_chains().next().is_some()
@@ -570,7 +573,10 @@ mod tests {
             let result = Err(anyhow::anyhow!("system proxy restore failed"));
             manager.retain_applied_runtime(&runtime, previous, &result);
             transaction.rollback();
-            assert_eq!(runtime.data_arc().exists_keys.contains("replacement"), replaced);
+            assert_eq!(
+                runtime.committed_snapshot().exists_keys.contains("replacement"),
+                replaced
+            );
         }
         Ok(())
     }

@@ -31,8 +31,8 @@ async fn load_optional_item(item: Option<&PrfItem>) -> Option<Arc<ChainItem>> {
 }
 
 async fn get_config_values(profile_uid: &str) -> ConfigValues {
-    let clash_config = Config::clash().await.latest_arc().0.clone();
-    let verge = Config::verge().await.latest_arc();
+    let clash_config = Config::clash().await.latest_snapshot().0.clone();
+    let verge = Config::verge().await.latest_snapshot();
     let tailscale = verge.tailscale.as_ref().filter(|settings| settings.enabled).cloned();
 
     ConfigValues {
