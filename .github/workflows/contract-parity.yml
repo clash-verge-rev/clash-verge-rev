@@ -5,6 +5,11 @@ on:
     paths:
       - "src-tauri/**/*.rs"
       - "crates/**/*.rs"
+      - "!crates/*/tests/**/*.rs"
+      - "!crates/*/benches/**/*.rs"
+      - "!crates/clash-verge-draft/bench/benche_me.rs"
+      - "!src-tauri/tests/**/*.rs"
+      - "!src-tauri/benches/**/*.rs"
       - "Cargo.toml"
       - "Cargo.lock"
       - "src-tauri/Cargo.toml"
