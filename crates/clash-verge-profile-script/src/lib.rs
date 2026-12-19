@@ -25,7 +25,7 @@ pub enum MainDeclaration {
 }
 
 /// Evaluates the source and checks that the entry point is callable.
-pub fn validate(source: &str) -> Result<MainDeclaration, std::string::String> {
+pub fn evaluate_main_declaration(source: &str) -> Result<MainDeclaration, std::string::String> {
     let mut context = Context::default();
     let _ = context.eval(Source::from_bytes(
         "var console = Object.freeze({log(...data){},info(...data){},error(...data){},debug(...data){},warn(...data){},table(...data){}});",
@@ -277,7 +277,7 @@ fn escape_profile_name(name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MainDeclaration, eval_script, validate};
+    use super::{MainDeclaration, eval_script, evaluate_main_declaration};
 
     #[test]
     fn profile_name_limit_counts_escaped_bytes() {
@@ -330,17 +330,25 @@ mod tests {
     #[test]
     fn validation_checks_the_evaluated_main_binding() {
         assert_eq!(
-            validate("const  main = config => config;"),
+            evaluate_main_declaration("const  main = config => config;"),
             Ok(MainDeclaration::Present)
         );
-        assert_eq!(validate("// function main goes here"), Ok(MainDeclaration::Missing));
-        assert_eq!(validate("const main = 42;"), Ok(MainDeclaration::Missing));
+        assert_eq!(
+            evaluate_main_declaration("// function main goes here"),
+            Ok(MainDeclaration::Missing)
+        );
+        assert_eq!(
+            evaluate_main_declaration("const main = 42;"),
+            Ok(MainDeclaration::Missing)
+        );
     }
 
     #[test]
     fn validation_supports_console_methods_at_top_level() {
         assert_eq!(
-            validate("console.warn('setup'); console.table([1]); function main(config) { return config; }"),
+            evaluate_main_declaration(
+                "console.warn('setup'); console.table([1]); function main(config) { return config; }"
+            ),
             Ok(MainDeclaration::Present)
         );
     }
@@ -348,10 +356,16 @@ mod tests {
     #[test]
     fn validation_distinguishes_missing_main_from_evaluation_failure() {
         assert_eq!(
-            validate("console.log('setup'); const main = config => config;"),
+            evaluate_main_declaration("console.log('setup'); const main = config => config;"),
             Ok(MainDeclaration::Present)
         );
-        assert_eq!(validate("console.log('setup');"), Ok(MainDeclaration::Missing));
-        assert!(validate("throw new Error('setup failed'); function main(config) { return config; }").is_err());
+        assert_eq!(
+            evaluate_main_declaration("console.log('setup');"),
+            Ok(MainDeclaration::Missing)
+        );
+        assert!(
+            evaluate_main_declaration("throw new Error('setup failed'); function main(config) { return config; }")
+                .is_err()
+        );
     }
 }
