@@ -88,7 +88,7 @@ async fn resolve_setup() {
         init_timer(),
         init_hotkey(),
         init_auto_lightweight_boot(),
-        init_auto_backup(),
+        auto_backup::init(),
     );
 
     Handle::refresh_clash();
@@ -151,10 +151,6 @@ async fn init_hotkey() {
 
 async fn init_auto_lightweight_boot() {
     logging_error!(Type::Setup, auto_lightweight_boot().await);
-}
-
-async fn init_auto_backup() {
-    auto_backup::init().await;
 }
 
 fn init_silent_updater() {

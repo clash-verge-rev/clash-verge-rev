@@ -259,7 +259,7 @@ impl Timer {
         uid: String,
         schedule: &TaskSchedule,
     ) {
-        let key = Self::schedule_task(queue, &uid, schedule.first_delay);
+        let key = queue.insert(uid.clone(), schedule.first_delay);
         logging!(
             debug,
             Type::Timer,
@@ -277,7 +277,7 @@ impl Timer {
         if let Some(key) = state.key.as_ref() {
             queue.reset(key, schedule.first_delay);
         } else if !state.running {
-            state.key = Some(Self::schedule_task(queue, uid, schedule.first_delay));
+            state.key = Some(queue.insert(uid.into(), schedule.first_delay));
         }
 
         logging!(
@@ -338,8 +338,7 @@ impl Timer {
             }
             _ => TaskSchedule::interval_duration(state.interval_minutes),
         };
-        let key = Self::schedule_task(queue, &uid, delay);
-        state.key = Some(key);
+        state.key = Some(queue.insert(uid, delay));
     }
 
     fn spawn_update_task(uid: String, command_tx: mpsc::UnboundedSender<TimerCommand>) {
@@ -349,10 +348,6 @@ impl Timer {
             Self::async_task(&uid).await;
             let _ = command_tx.send(TimerCommand::TaskFinished(uid));
         });
-    }
-
-    fn schedule_task(queue: &mut DelayQueue<String>, uid: &str, delay: Duration) -> Key {
-        queue.insert(String::from(uid), delay)
     }
 
     pub async fn get_next_update_time(&self, uid: &str) -> Option<i64> {

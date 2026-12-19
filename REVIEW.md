@@ -41,6 +41,8 @@ Use [task routing](AGENTS.md#task-routing) to select the applicable contracts.
 - For changed crate APIs, show the call site and the concrete mistake an
   ambiguous argument, misleading name or hidden effect could cause. Scope
   readability findings to the changed contract, not surrounding legacy code.
+- Compare a new wrapper with a direct call. Flag pure forwarding when removing
+  it preserves the caller's intent, ownership and regression coverage.
 - Check how older persisted data loads and what survives a save and restart.
 - Check what remains persisted or active after partial success, failure, or rollback,
   and whether returned errors and notifications describe that actual state.

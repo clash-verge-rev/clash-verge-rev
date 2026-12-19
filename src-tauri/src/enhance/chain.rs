@@ -18,7 +18,8 @@ struct CachedChain {
 
 static CHAIN_CACHE: LazyLock<Mutex<HashMap<PathBuf, CachedChain>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
-pub(super) async fn load_chain_item(item: &PrfItem) -> Option<Arc<ChainItem>> {
+pub(super) async fn load_chain_item(item: Option<&PrfItem>) -> Option<Arc<ChainItem>> {
+    let item = item?;
     let itype = item.itype.as_ref()?.as_str();
     let file = item.file.as_ref()?;
     let path = dirs::app_profiles_dir().ok()?.join(file.as_str());

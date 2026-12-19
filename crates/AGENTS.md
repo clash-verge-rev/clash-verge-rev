@@ -34,6 +34,9 @@
   dynamic dispatch for heterogeneous implementations.
 - Distinguish success, state change and required follow-up in names and
   return values. Reduce parameters only when input sources remain clear.
+- Call through directly unless a wrapper names a policy, protects an invariant,
+  adapts a boundary or makes the caller clearer. Test the operation that
+  owns the behavior rather than adding a forwarding layer for tests.
 - Read changed APIs at real call sites. Name operations for their effects,
   including mutation and resource acquisition. Make argument roles, precedence
   and outcomes clear. Use named fields or variants when positional flags,
