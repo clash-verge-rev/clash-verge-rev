@@ -6,6 +6,7 @@ use crate::{
     core::auto_backup::{self, AutoBackupTrigger},
     core::{
         CoreManager, handle,
+        manager::ConfigUpdate,
         validate::{CoreConfigValidator, ValidationOutcome},
     },
     utils::dirs,
@@ -33,6 +34,7 @@ pub async fn save_profile_file(
         _ => None,
     };
 
+    let _write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
     let (rel_path, is_merge_file, is_script_file, affects_runtime) = {
         let profiles = Config::profiles().await;
         let profiles_guard = profiles.latest_arc();
@@ -115,7 +117,7 @@ async fn handle_saved_profile_file(
         Type::Config,
         "[cmd配置save] 保存项影响当前运行时配置，开始统一应用"
     );
-    match CoreManager::global().update_config_forced().await {
+    match CoreManager::global().update_config(ConfigUpdate::FORCED).await {
         Ok(outcome) if outcome.is_valid() => {
             handle::Handle::refresh_clash();
             Ok(ValidationOutcome::Valid)

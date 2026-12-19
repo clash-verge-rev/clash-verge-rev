@@ -9,6 +9,26 @@ pub enum CompanionKind {
     Groups,
 }
 
+impl PrfOption {
+    pub fn prepare_missing_companions(&mut self, mut build: impl FnMut(CompanionKind) -> PrfItem) -> Vec<PrfItem> {
+        let mut companions = Vec::new();
+        for (reference, kind) in [
+            (&mut self.merge, CompanionKind::Merge),
+            (&mut self.script, CompanionKind::Script),
+            (&mut self.rules, CompanionKind::Rules),
+            (&mut self.proxies, CompanionKind::Proxies),
+            (&mut self.groups, CompanionKind::Groups),
+        ] {
+            if reference.is_none() {
+                let item = build(kind);
+                reference.clone_from(&item.uid);
+                companions.push(item);
+            }
+        }
+        companions
+    }
+}
+
 pub struct RemoteProfileRefresh {
     pub extra: Option<PrfExtra>,
     pub home: Option<String>,
