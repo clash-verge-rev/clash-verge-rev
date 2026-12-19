@@ -97,13 +97,7 @@ async fn ensure_effect(
             }
         }
         Effect::LogLevel => logger::Logger::global().update_log_level(patch.get_log_level())?,
-        Effect::LogFile => {
-            logger::update_log_config(
-                patch.app_log_max_size.unwrap_or(128),
-                patch.app_log_max_count.unwrap_or(8),
-            )
-            .await?;
-        }
+        Effect::LogFile => logger::update_file_limits(patch).await?,
     }
     Ok(())
 }

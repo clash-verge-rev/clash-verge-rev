@@ -142,11 +142,16 @@ const ROTATE_NAMING: Naming = Naming::TimestampsCustomFormat {
     format: "%Y-%m-%d_%H-%M-%S",
 };
 
+#[derive(Clone, Copy)]
+pub struct LogFileLimits {
+    pub max_size_kb: u64,
+    pub max_files: usize,
+}
+
 /// Directories and limits supplied by the embedder; the crate owns no path logic.
 pub struct LoggerConfig {
     pub level: LevelFilter,
-    pub max_size_kb: u64,
-    pub max_count: usize,
+    pub file_limits: LogFileLimits,
     pub log_dir: PathBuf,
     pub sidecar_log_dir: PathBuf,
 }
@@ -225,8 +230,12 @@ impl Logger {
     fn store_config(&self, cfg: &LoggerConfig) {
         self.log_dir.set(cfg.log_dir.clone()).ok();
         self.sidecar_log_dir.set(cfg.sidecar_log_dir.clone()).ok();
-        self.log_max_size.store(cfg.max_size_kb, Ordering::SeqCst);
-        self.log_max_count.store(cfg.max_count, Ordering::SeqCst);
+        self.store_file_limits(cfg.file_limits);
+    }
+
+    fn store_file_limits(&self, limits: LogFileLimits) {
+        self.log_max_size.store(limits.max_size_kb, Ordering::SeqCst);
+        self.log_max_count.store(limits.max_files, Ordering::SeqCst);
     }
 
     fn generate_file_log_writer(&self) -> FileLogWriterBuilder {
@@ -313,9 +322,8 @@ impl Logger {
     }
 
     /// Rebuilds both file writers with the new limits.
-    pub fn update_log_config(&self, log_max_size: u64, log_max_count: usize) -> Result<(), LoggerError> {
-        self.log_max_size.store(log_max_size, Ordering::SeqCst);
-        self.log_max_count.store(log_max_count, Ordering::SeqCst);
+    pub fn update_file_limits(&self, limits: LogFileLimits) -> Result<(), LoggerError> {
+        self.store_file_limits(limits);
         if let Some(pipeline) = self.pipeline.get() {
             let log_file_writer = self.generate_file_log_writer();
             if let Some(sink) = pipeline.sink.as_ref() {
