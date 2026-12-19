@@ -3,7 +3,7 @@ mod error;
 pub mod selected_nodes;
 mod subscription_schedule;
 
-pub use construction::{CompanionKind, RemoteProfileMetadata, RemoteProfileRefresh};
+pub use construction::{CompanionKind, LoadChanges, RemoteProfileMetadata, RemoteProfileRefresh};
 pub use error::{MissingProfileUrl, ProfileNotFound, ProfilePatchError, ProfileSourceChanged};
 pub use policy::{CompanionRefs, ProxyPreference, RemoteUpdate, UpdateTrigger};
 pub use subscription_schedule::{ScheduleOrigin, SubscriptionSchedule};

@@ -82,11 +82,13 @@ pub(crate) async fn load_profiles() -> IProfiles {
 
     match help::read_yaml::<IProfiles>(&path).await {
         Ok(mut profiles) => {
-            let home_changed = profiles.apply_load_defaults(
+            let changes = profiles.apply_load_defaults(
                 || help::get_uid("d").into(),
                 |home| normalize_profile_home_url(home).is_some(),
             );
-            if home_changed && let Err(err) = save_profiles(&profiles).await {
+            if changes.invalid_home_removed
+                && let Err(err) = save_profiles(&profiles).await
+            {
                 logging!(error, Type::Config, "无法保存已清理的 profiles.yaml: {err:#}");
             }
             profiles
