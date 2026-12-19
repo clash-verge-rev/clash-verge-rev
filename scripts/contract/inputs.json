@@ -1,12 +1,10 @@
 {
   "contract": [
-    "src-tauri/**/*.rs",
-    "crates/**/*.rs",
-    "!crates/*/tests/**/*.rs",
-    "!crates/*/benches/**/*.rs",
-    "!crates/clash-verge-draft/bench/benche_me.rs",
-    "!src-tauri/tests/**/*.rs",
-    "!src-tauri/benches/**/*.rs",
+    "src-tauri/src/**/*.rs",
+    "src-tauri/build.rs",
+    "src-tauri/examples/frontend-contract.rs",
+    "crates/*/src/**/*.rs",
+    "crates/*/build.rs",
     "Cargo.toml",
     "Cargo.lock",
     "src-tauri/Cargo.toml",

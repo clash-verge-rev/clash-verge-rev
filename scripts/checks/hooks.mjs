@@ -95,21 +95,14 @@ function newBranchBase(ref, local, remote) {
   return git('merge-base', local, base)
 }
 
-function isContractInput(path, contract) {
-  // Follow GitHub's ordered include/exclude rules, including dotfiles.
-  const nested = path.replaceAll('/.', '/_.')
-  let included = false
-  for (const pattern of contract) {
-    const exclude = pattern.startsWith('!')
-    const glob = exclude ? pattern.slice(1) : pattern
-    if (posix.matchesGlob(glob.includes('**') ? nested : path, glob))
-      included = !exclude
-  }
-  return included
-}
-
 function pushChecks(paths, pending, contract) {
-  const isContract = (path) => isContractInput(path, contract)
+  const isContract = (path) => {
+    // Git's recursive globs include dotfiles; node:path skips dot-prefixed components.
+    const nested = path.replaceAll('/.', '/_.')
+    return contract.some((glob) =>
+      posix.matchesGlob(glob.includes('**') ? nested : path, glob),
+    )
+  }
   const checks = {
     rust: paths.filter(isRustInput),
     contract: paths.some(isContract),

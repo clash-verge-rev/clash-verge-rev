@@ -177,15 +177,6 @@ mocks, browser previews, native runs, and remote CI establish different things.
 When code changes after verification, repeat affected checks. Attribute a failure
 to the baseline only after comparing the same check on the base revision.
 
-Use `cargo make rust-validate --dry-run` to see the selected tasks and the
-first input that requires a workspace-wide run. A local push can reuse the
-last successful Rust run for one hour in the same checkout when the tasks,
-file contents, toolchain and build settings match. Explicit validation and CI
-always run. If Apple's Git adds SDK paths to the hook environment, use
-`xcrun env cargo make rust-validate` to validate with those same paths.
-Contract checks are separate; integration tests and benchmarks
-in package-level `tests/` and `benches/` directories do not generate bindings.
-
 ### Before Committing
 
 Run the applicable checks from the validation guidance above. After formatting
