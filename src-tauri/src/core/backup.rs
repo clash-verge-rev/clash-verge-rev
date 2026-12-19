@@ -293,7 +293,6 @@ pub async fn create_backup(staging_dir: PathBuf) -> Result<(String, tempfile::Te
     }
 
     let profile_index = fs::read(dirs::profiles_path()?).await?;
-    drop(profile_write);
 
     archive
         .start_file(dirs::CLASH_CONFIG)?
@@ -317,6 +316,7 @@ pub async fn create_backup(staging_dir: PathBuf) -> Result<(String, tempfile::Te
             .write_all(&fs::read(&dns_config_path).await?)?;
     }
 
+    drop(profile_write);
     archive.start_file(dirs::PROFILE_YAML)?.write_all(&profile_index)?;
     archive.finish()?;
     Ok((name, pending))

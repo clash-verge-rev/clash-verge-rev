@@ -138,16 +138,17 @@ async fn restore_backup_archive(path: PathBuf) -> Result<()> {
     };
 
     let home_dir = app_home_dir()?;
-    AsyncHandler::spawn_blocking(move || -> Result<()> {
+    let profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
+    // Extraction continues even if the caller drops its join handle.
+    let _profile_write = AsyncHandler::spawn_blocking(move || -> Result<_> {
         let file = std::fs::File::open(&path)?;
         let mut zip = zip::ZipArchive::new(file)?;
         zip.extract(&home_dir)?;
-        Ok(())
+        Ok(profile_write)
     })
     .await
     .map_err(|join| anyhow!("backup extraction task failed: {join}"))??;
 
-    let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
     finalize_restored_verge_config(webdav_url, webdav_username, webdav_password).await
 }
 
