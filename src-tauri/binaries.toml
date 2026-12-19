@@ -1,0 +1,68 @@
+# Embedded at build time. Each Rust OS and architecture must match one group.
+# List trusted HTTPS release roots in priority order. All must serve the same release.
+# The asset template uses the mapped {target}, {archive} format and one {version}.
+# version_pattern matches the entire version. The tag can be fixed or use {version}.
+# Set exactly one of checksums (SHA-256 list) or version_file (version only).
+# Always verify the extracted executable with the configured version probe.
+# probe.field counts whitespace-separated stdout fields starting at 1.
+
+# Stable Mihomo publishes version.txt without a checksum list.
+[core.mihomo]
+asset = "mihomo-{target}-{version}.{archive}"
+version_pattern = 'v[0-9].*'
+tag = "{version}"
+probe = { arg = "-v", field = 3 }
+version_file = "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt"
+
+[[core.mihomo.windows]]
+archive = "zip"
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "windows-amd64-v2"
+targets.x86 = "windows-386"
+targets.aarch64 = "windows-arm64"
+
+[[core.mihomo.linux]]
+archive = "gz"
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "linux-amd64-v2"
+targets.x86 = "linux-386"
+targets.aarch64 = "linux-arm64"
+targets.arm = "linux-armv7"
+targets.riscv64 = "linux-riscv64"
+targets.loongarch64 = "linux-loong64-abi2"
+
+[[core.mihomo.macos]]
+archive = "gz"
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "darwin-amd64-v2-go122"
+targets.aarch64 = "darwin-arm64-go122"
+
+[core.mihomo-alpha]
+asset = "mihomo-{target}-{version}.{archive}"
+version_pattern = 'alpha-[A-Za-z0-9].*'
+tag = "Prerelease-Alpha"
+probe = { arg = "-v", field = 3 }
+checksums = "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/checksums.txt"
+
+[[core.mihomo-alpha.windows]]
+archive = "zip"
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "windows-amd64-v2"
+targets.x86 = "windows-386"
+targets.aarch64 = "windows-arm64"
+
+[[core.mihomo-alpha.linux]]
+archive = "gz"
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "linux-amd64-v2"
+targets.x86 = "linux-386"
+targets.aarch64 = "linux-arm64"
+targets.arm = "linux-armv7"
+targets.riscv64 = "linux-riscv64"
+targets.loongarch64 = "linux-loong64-abi2"
+
+[[core.mihomo-alpha.macos]]
+archive = "gz"
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "darwin-amd64-v1-go122"
+targets.aarch64 = "darwin-arm64-go122"
