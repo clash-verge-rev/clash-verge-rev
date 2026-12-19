@@ -5,7 +5,7 @@ mod subscription_schedule;
 
 pub use construction::{CompanionKind, RemoteProfileRefresh};
 pub use error::{MissingProfileUrl, ProfileNotFound, ProfilePatchError, ProfileSourceChanged};
-pub use policy::{ProxyPreference, RemoteUpdate, UpdateTrigger};
+pub use policy::{CompanionRefs, ProxyPreference, RemoteUpdate, UpdateTrigger};
 pub use subscription_schedule::{ScheduleOrigin, SubscriptionSchedule};
 
 use serde::{Deserialize, Serialize};
@@ -241,7 +241,7 @@ impl IProfiles {
                     && (matches!(uid, "Merge" | "Script")
                         || items.iter().any(|item| {
                             matches!(item.itype.as_deref(), Some("local" | "remote"))
-                                && item.chain_refs().contains(&uid)
+                                && item.companion_refs().uids().contains(&uid)
                         }))
                 {
                     continue;

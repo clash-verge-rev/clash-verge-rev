@@ -919,7 +919,7 @@ mod tests {
         let saved: IProfiles = serde_yaml_ng::from_slice(&fs::read(index).await?)?;
         assert_eq!(saved.current.as_deref(), Some("local"));
         assert_eq!(profiles.committed_snapshot().current, saved.current);
-        for uid in saved.get_item("local")?.chain_refs() {
+        for uid in saved.get_item("local")?.companion_refs().uids() {
             let file = saved.get_item(uid)?.file.as_deref().context("missing companion file")?;
             assert!(root.join(file).is_file());
         }
