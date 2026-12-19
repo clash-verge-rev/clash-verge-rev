@@ -57,7 +57,7 @@ async fn reapply() {
     // Checked under the locks: a task that queued behind a restart may be stale by now.
     if !Config::verge()
         .await
-        .latest_arc()
+        .latest_snapshot()
         .enable_system_proxy
         .unwrap_or_default()
     {

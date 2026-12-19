@@ -45,7 +45,10 @@ impl RunStateEnv for RealEnv {
             }) {
             let name = format!(
                 "{}{}",
-                crate::config::Config::verge().await.latest_arc().get_valid_clash_core(),
+                crate::config::Config::verge()
+                    .await
+                    .latest_snapshot()
+                    .get_valid_clash_core(),
                 std::env::consts::EXE_SUFFIX
             );
             let requirements = [clash_verge_service_ipc::CoreRequirement { name, sha256: None }];

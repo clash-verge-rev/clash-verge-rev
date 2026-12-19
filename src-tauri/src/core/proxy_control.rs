@@ -506,7 +506,7 @@ fn table_effect(result: &Result<()>) -> TableEffect<'_> {
 #[tracing::instrument(skip_all, level = "info", fields(route = tracing::field::Empty))]
 pub async fn apply() -> Result<()> {
     let running_mode = CoreManager::global().get_running_mode();
-    let verge = Config::verge().await.latest_arc();
+    let verge = Config::verge().await.latest_snapshot();
     let route = proxy_backend_route(cfg!(target_os = "macos"), &running_mode);
     tracing::Span::current().record("route", tracing::field::debug(&route));
     let result = match route {
@@ -621,7 +621,7 @@ pub async fn refresh_guard() -> Result<()> {
         return Ok(());
     }
 
-    let verge = Config::verge().await.latest_arc();
+    let verge = Config::verge().await.latest_snapshot();
     if !verge.enable_system_proxy.unwrap_or_default() || !verge.enable_proxy_guard.unwrap_or_default() {
         notification::retire_guard_failures();
         return Ok(());

@@ -24,14 +24,14 @@ fn edits_can_be_committed_or_discarded() {
     });
 
     draft.edit_draft(|config| config.enabled = true);
-    assert!(!draft.data_arc().enabled);
-    assert!(draft.latest_arc().enabled);
+    assert!(!draft.committed_snapshot().enabled);
+    assert!(draft.latest_snapshot().enabled);
     draft.apply();
-    assert!(draft.data_arc().enabled);
+    assert!(draft.committed_snapshot().enabled);
 
     draft.edit_draft(|config| config.port = 9090);
     draft.discard();
-    assert_eq!(draft.latest_arc().port, 7897);
+    assert_eq!(draft.latest_snapshot().port, 7897);
 }
 
 #[tokio::test]
@@ -43,7 +43,7 @@ async fn async_updates_are_serialized() -> Result<(), Box<dyn std::error::Error>
         let draft = Arc::clone(&draft);
         updates.push(tokio::spawn(async move {
             draft
-                .with_data_modify(|value| async move {
+                .try_update_committed(|value| async move {
                     tokio::task::yield_now().await;
                     Ok::<_, DraftConflict>((value + 1, ()))
                 })
@@ -54,7 +54,7 @@ async fn async_updates_are_serialized() -> Result<(), Box<dyn std::error::Error>
         update.await??;
     }
 
-    assert_eq!(**draft.data_arc(), 16);
+    assert_eq!(**draft.committed_snapshot(), 16);
     Ok(())
 }
 
@@ -69,7 +69,7 @@ async fn async_update_rejects_a_changed_committed_value() -> Result<(), Box<dyn 
         let finish = Arc::clone(&finish);
         tokio::spawn(async move {
             draft
-                .with_data_modify(|mut config| async move {
+                .try_update_committed(|mut config| async move {
                     started.notify_one();
                     finish.notified().await;
                     config.enabled = true;
@@ -85,8 +85,8 @@ async fn async_update_rejects_a_changed_committed_value() -> Result<(), Box<dyn 
     finish.notify_one();
 
     assert_eq!(update.await?, Err(DraftConflict));
-    assert!(!draft.data_arc().enabled);
-    assert_eq!(draft.data_arc().port, 7897);
+    assert!(!draft.committed_snapshot().enabled);
+    assert_eq!(draft.committed_snapshot().port, 7897);
     Ok(())
 }
 
@@ -103,7 +103,7 @@ fn parked_async_update_is_woken_after_optimistic_conflict() {
 
     let draft = Draft::new(1);
     let (finish, finished) = oneshot::channel();
-    let mut owner = pin!(draft.with_data_modify(|value| async move {
+    let mut owner = pin!(draft.try_update_committed(|value| async move {
         finished.await.expect("owner completion signal");
         Ok::<_, DraftConflict>((value + 10, ()))
     }));
@@ -113,7 +113,8 @@ fn parked_async_update_is_woken_after_optimistic_conflict() {
     let wake_flag = Arc::new(WakeFlag::default());
     let waker = Waker::from(Arc::clone(&wake_flag));
     let mut waiter_context = Context::from_waker(&waker);
-    let mut waiter = pin!(draft.with_data_modify(|value| async move { Ok::<_, DraftConflict>((value + 1, value)) }));
+    let mut waiter =
+        pin!(draft.try_update_committed(|value| async move { Ok::<_, DraftConflict>((value + 1, value)) }));
 
     // The fast retry wakes once before the waiter parks on Notify.
     assert!(waiter.as_mut().poll(&mut waiter_context).is_pending());
@@ -125,10 +126,10 @@ fn parked_async_update_is_woken_after_optimistic_conflict() {
     draft.apply();
     assert!(finish.send(()).is_ok());
     assert!(matches!(owner.as_mut().poll(&mut owner_context), Poll::Ready(Err(_))));
-    assert_eq!(**draft.data_arc(), 7);
+    assert_eq!(**draft.committed_snapshot(), 7);
     assert!(wake_flag.0.load(Ordering::Relaxed), "parked waiter was not notified");
     assert!(matches!(waiter.as_mut().poll(&mut waiter_context), Poll::Ready(Ok(7))));
-    assert_eq!(**draft.data_arc(), 8);
+    assert_eq!(**draft.committed_snapshot(), 8);
 }
 
 #[test]
@@ -141,8 +142,8 @@ fn transaction_commits_every_layer() -> Result<(), DraftBusy> {
     second.edit_draft(|value| *value = String::from("b"));
     transaction.commit();
 
-    assert_eq!(**first.data_arc(), 2);
-    assert_eq!(**second.data_arc(), "b");
+    assert_eq!(**first.committed_snapshot(), 2);
+    assert_eq!(**second.committed_snapshot(), "b");
     Ok(())
 }
 
@@ -157,8 +158,8 @@ fn dropped_transaction_rolls_every_layer_back() -> Result<(), DraftBusy> {
         second.edit_draft(|value| *value = String::from("b"));
     }
 
-    assert_eq!(**first.latest_arc(), 1);
-    assert_eq!(**second.latest_arc(), "a");
+    assert_eq!(**first.latest_snapshot(), 1);
+    assert_eq!(**second.latest_snapshot(), "a");
     Ok(())
 }
 

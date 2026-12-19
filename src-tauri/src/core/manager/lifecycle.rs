@@ -402,7 +402,7 @@ impl CoreManager {
             // Settling on Sidecar is what makes the verdict final, so ask only once it is recorded.
             // Elevation alone carries TUN on Sidecar; a Sidecar that cannot must write it off.
             let prepared = async {
-                let tun_enabled = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
+                let tun_enabled = Config::verge().await.latest_snapshot().enable_tun_mode.unwrap_or(false);
                 if crate::core::runstate::RUN_STATE
                     .state()
                     .tun_should_be_disabled(tun_enabled)
@@ -472,7 +472,7 @@ impl CoreManager {
             },
             || async {
                 // Must be asked after the uninstall: until then the Service still makes TUN capable.
-                let tun_enabled = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
+                let tun_enabled = Config::verge().await.latest_snapshot().enable_tun_mode.unwrap_or(false);
                 if crate::core::runstate::RUN_STATE
                     .state()
                     .tun_should_be_disabled(tun_enabled)
@@ -560,7 +560,7 @@ impl CoreManager {
         if defer_until_network
             && Config::verge()
                 .await
-                .latest_arc()
+                .latest_snapshot()
                 .enable_system_proxy
                 .unwrap_or_default()
             && !proxy_control::has_network_service().await
@@ -826,7 +826,7 @@ impl CoreManager {
         });
         Config::verge().await.apply();
 
-        let verge_data = Config::verge().await.latest_arc();
+        let verge_data = Config::verge().await.latest_snapshot();
         verge_data.save_file().await?;
         self.update_config_checked().await
     }
@@ -835,7 +835,7 @@ impl CoreManager {
         #[cfg(target_os = "windows")]
         self.wait_for_service_if_needed().await;
 
-        let service_required = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
+        let service_required = Config::verge().await.latest_snapshot().enable_tun_mode.unwrap_or(false);
         if service_required
             && matches!(SERVICE_MANAGER.current().await, ServiceStatus::NotInstalled)
             && SERVICE_MANAGER.require_install_for_session().is_err()
@@ -849,7 +849,7 @@ impl CoreManager {
     async fn wait_for_service_if_needed(&self) {
         use crate::{config::Config, constants::timing};
 
-        let tun_enabled = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
+        let tun_enabled = Config::verge().await.latest_snapshot().enable_tun_mode.unwrap_or(false);
         let service_ready = matches!(SERVICE_MANAGER.current().await, ServiceStatus::Ready);
         let is_admin = is_current_app_handle_admin(Handle::app_handle());
 
