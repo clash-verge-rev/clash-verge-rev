@@ -106,8 +106,7 @@ dark-light = "3.0.0"
 bytes = "1.12.2"
 tokio-util = { version = "0.7.20", features = ["time"] }
 specta = { workspace = true, features = ["derive", "function", "serde_json"] }
-tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"] }
-specta-typescript = "=0.0.13"
+tauri-specta = { version = "=2.0.0-rc.26", features = ["derive"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
@@ -165,6 +164,8 @@ tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-updater = "2.14.1"
 
 [dev-dependencies]
+specta-typescript = "=0.0.13"
+tauri-specta = { version = "=2.0.0-rc.26", features = ["typescript"] }
 tokio = { workspace = true, features = ["test-util"] }
 warp = { version = "0.4.4", features = ["test"] }
 
