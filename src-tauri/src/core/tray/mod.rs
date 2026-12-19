@@ -186,7 +186,7 @@ impl Tray {
         }
 
         let app_handle = handle::Handle::app_handle();
-        let tray_event = { Config::verge().await.latest_arc().tray_event.clone() };
+        let tray_event = { Config::verge().await.latest_snapshot().tray_event.clone() };
         let tray_event = TrayAction::from(tray_event.as_deref().unwrap_or("main_window"));
         let tray = app_handle
             .tray_by_id(TRAY_ID)
@@ -214,8 +214,8 @@ impl Tray {
         };
 
         let verge = Config::verge().await;
-        let fetch_proxy_groups =
-            include_proxy_groups && verge.latest_arc().tray_proxy_groups_display_mode.as_deref() != Some("disable");
+        let fetch_proxy_groups = include_proxy_groups
+            && verge.latest_snapshot().tray_proxy_groups_display_mode.as_deref() != Some("disable");
 
         // TODO: should update tray menu again when it was timeout error
         let (proxy_nodes_data, runtime_proxy_groups_order) = if fetch_proxy_groups {
@@ -223,7 +223,7 @@ impl Tray {
                 .await
                 .map_or(None, |res| res.ok());
 
-            let runtime = Config::runtime().await.latest_arc();
+            let runtime = Config::runtime().await.latest_snapshot();
             let runtime_proxy_groups_order = runtime.config.as_ref().map(tray_group_order);
 
             (proxy_nodes_data, runtime_proxy_groups_order)
@@ -239,8 +239,8 @@ impl Tray {
         app_handle
             .run_on_main_thread(move || {
                 let _ = tx.send((|| -> Result<()> {
-                    let verge = verge.latest_arc();
-                    let clash = clash.latest_arc();
+                    let verge = verge.latest_snapshot();
+                    let clash = clash.latest_snapshot();
                     let mode = clash.0.get("mode").and_then(|mode| mode.as_str()).unwrap_or("rule");
                     let menu = build_tray_menu(
                         &dispatch_handle,
@@ -252,7 +252,7 @@ impl Tray {
                             include_proxy_groups,
                         },
                         &verge,
-                        &profiles.latest_arc(),
+                        &profiles.latest_snapshot(),
                         runtime_proxy_groups_order,
                         proxy_nodes_data,
                     )?;
@@ -305,7 +305,7 @@ impl Tray {
 
         let app_handle = handle::Handle::app_handle();
 
-        let verge = Config::verge().await.latest_arc();
+        let verge = Config::verge().await.latest_snapshot();
         let system_proxy = verge.enable_system_proxy.unwrap_or(false);
         let tun_mode = verge.enable_tun_mode.unwrap_or(false) && crate::core::runstate::RUN_STATE.state().tun_capable();
 
@@ -316,7 +316,7 @@ impl Tray {
         let mut current_profile_name = "None".into();
         {
             let profiles = Config::profiles().await;
-            let profiles = profiles.latest_arc();
+            let profiles = profiles.latest_snapshot();
             if let Some(current_profile_uid) = profiles.current.as_ref()
                 && let Ok(profile) = profiles.get_item(current_profile_uid)
             {
@@ -359,7 +359,7 @@ impl Tray {
             logging!(debug, Type::Tray, "应用正在退出，跳过托盘局部更新");
             return Ok(());
         }
-        let verge = Config::verge().await.data_arc();
+        let verge = Config::verge().await.committed_snapshot();
         let app_handle = handle::Handle::app_handle();
         self.update_menu_internal(app_handle, false).await?;
         self.update_icon(&verge).await?;
@@ -371,7 +371,7 @@ impl Tray {
 
     pub async fn update_menu_and_icon(&self) {
         logging_error!(Type::Tray, self.update_menu().await);
-        let verge = Config::verge().await.data_arc();
+        let verge = Config::verge().await.committed_snapshot();
         logging_error!(Type::Tray, self.update_icon(&verge).await);
     }
 
@@ -383,7 +383,7 @@ impl Tray {
 
         logging!(info, Type::Tray, "正在从AppHandle创建系统托盘");
 
-        let verge = Config::verge().await.data_arc();
+        let verge = Config::verge().await.committed_snapshot();
 
         let icon_bytes = TrayState::get_tray_icon(&verge).await.1;
         let icon = tauri::image::Image::from_bytes(&icon_bytes)?;
@@ -869,7 +869,7 @@ fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
             let configured_event = if cfg!(target_os = "linux") {
                 None
             } else {
-                Config::verge().await.data_arc().tray_event.clone()
+                Config::verge().await.committed_snapshot().tray_event.clone()
             };
             let verge_tray_event = configured_event.as_deref().unwrap_or("main_window");
             let verge_tray_action = TrayAction::from(verge_tray_event);

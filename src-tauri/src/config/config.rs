@@ -86,7 +86,7 @@ impl Config {
     pub async fn init_config_before_window() -> Result<()> {
         Self::ensure_default_profile_items().await?;
 
-        let verge = Self::verge().await.latest_arc();
+        let verge = Self::verge().await.latest_snapshot();
         clash_verge_i18n::sync_locale(verge.language.as_deref());
 
         Ok(())
@@ -98,7 +98,7 @@ impl Config {
             draft.enable_tun_mode = Some(false);
         });
         verge.apply();
-        verge.data_arc().save_file().await?;
+        verge.committed_snapshot().save_file().await?;
         Handle::refresh_verge();
         let _ = tray::Tray::global().update_menu().await;
         Ok(())
@@ -131,7 +131,7 @@ impl Config {
 
     async fn ensure_default_profile_items() -> Result<()> {
         let profiles = Self::profiles().await;
-        if profiles.latest_arc().items.is_none() {
+        if profiles.latest_snapshot().items.is_none() {
             logging!(
                 warn,
                 Type::Config,
@@ -140,11 +140,11 @@ impl Config {
             return Ok(());
         }
 
-        if profiles.latest_arc().get_item("Merge").is_err() {
+        if profiles.latest_snapshot().get_item("Merge").is_err() {
             let merge_item = &mut build_merge_profile(Some("Merge".into()));
             append_to_profile_index(&profiles, merge_item).await?;
         }
-        if profiles.latest_arc().get_item("Script").is_err() {
+        if profiles.latest_snapshot().get_item("Script").is_err() {
             let script_item = &mut build_script_profile(Some("Script".into()));
             append_to_profile_index(&profiles, script_item).await?;
         }
@@ -215,8 +215,8 @@ impl Config {
     pub(crate) async fn runtime_config_yaml() -> Result<std::sync::Arc<std::string::String>> {
         let runtime = Self::runtime().await;
         AsyncHandler::spawn_blocking(move || {
-            let runtime_lastest = runtime.latest_arc();
-            let runtime_data = runtime.data_arc();
+            let runtime_lastest = runtime.latest_snapshot();
+            let runtime_data = runtime.committed_snapshot();
             let config = runtime_lastest
                 .config
                 .as_ref()
@@ -245,7 +245,7 @@ impl Config {
     }
 
     pub async fn generate() -> Result<()> {
-        let profiles = Self::profiles().await.latest_arc();
+        let profiles = Self::profiles().await.latest_snapshot();
         Self::generate_with_profiles(&profiles).await
     }
 
@@ -283,7 +283,7 @@ impl Config {
             .with_max_times(10);
 
         if let Err(e) = (|| async {
-            if Self::runtime().await.latest_arc().config.is_some() {
+            if Self::runtime().await.latest_snapshot().config.is_some() {
                 return Ok::<(), anyhow::Error>(());
             }
             Self::generate().await
@@ -301,20 +301,20 @@ impl Config {
         let save_clash_task = AsyncHandler::spawn(|| async {
             let clash = Self::clash().await;
             clash.apply();
-            logging_error!(Type::Config, clash.data_arc().save_config().await);
+            logging_error!(Type::Config, clash.committed_snapshot().save_config().await);
         });
 
         let save_verge_task = AsyncHandler::spawn(|| async {
             let verge = Self::verge().await;
             verge.apply();
-            logging_error!(Type::Config, verge.data_arc().save_file().await);
+            logging_error!(Type::Config, verge.committed_snapshot().save_file().await);
         });
 
         let save_profiles_task = AsyncHandler::spawn(|| async {
             let _profile_write = super::profiles::PROFILE_WRITE_LOCK.lock().await;
             let profiles = Self::profiles().await;
             profiles.apply();
-            logging_error!(Type::Config, save_profiles(&profiles.data_arc()).await);
+            logging_error!(Type::Config, save_profiles(&profiles.committed_snapshot()).await);
         });
 
         let _ = tokio::join!(save_clash_task, save_verge_task, save_profiles_task);

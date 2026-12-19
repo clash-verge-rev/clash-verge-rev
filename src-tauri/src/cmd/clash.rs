@@ -25,7 +25,7 @@ pub async fn copy_clash_env() -> CmdResult {
 #[tauri::command]
 #[specta::specta]
 pub async fn get_clash_info() -> CmdResult<ClashInfo> {
-    Ok(Config::clash().await.data_arc().get_client_info())
+    Ok(Config::clash().await.committed_snapshot().get_client_info())
 }
 
 #[tauri::command]
@@ -49,7 +49,7 @@ pub async fn patch_clash_mode(payload: std::string::String) -> CmdResult {
 #[tauri::command]
 #[specta::specta]
 pub async fn get_clash_mode() -> CmdResult<Option<std::string::String>> {
-    Ok(Config::clash().await.data_arc().get_mode())
+    Ok(Config::clash().await.committed_snapshot().get_mode())
 }
 
 #[tauri::command]

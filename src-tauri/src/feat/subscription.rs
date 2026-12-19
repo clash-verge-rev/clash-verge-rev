@@ -22,7 +22,7 @@ use tristr::alias::String;
 
 async fn should_update_profile(uid: &str, ignore_auto_update: bool) -> Result<Option<(String, Option<PrfOption>)>> {
     let profiles = Config::profiles().await;
-    let profiles = profiles.latest_arc();
+    let profiles = profiles.latest_snapshot();
     let item = profiles.get_item(uid)?;
     match item.remote_update(ignore_auto_update).inspect_err(|_| {
         logging!(warn, Type::Config, "[订阅更新] 缺少URL，无法更新");
@@ -54,7 +54,7 @@ async fn perform_profile_update(
     let effective_options = effective_options.as_ref();
     let configured_proxy = subscription_proxy(effective_options);
     let profiles = Config::profiles().await;
-    let profiles_arc = profiles.latest_arc();
+    let profiles_arc = profiles.latest_snapshot();
     let profile_name = profiles_arc
         .get_item(uid)
         .ok()
@@ -156,7 +156,7 @@ pub async fn update_profile(uid: &str, option: Option<&PrfOption>, is_manual_tri
         None => PROFILE_WRITE_LOCK.lock().await,
     };
     let profiles = Config::profiles().await;
-    let snapshot = profiles.latest_arc();
+    let snapshot = profiles.latest_snapshot();
     let is_current = snapshot.current.as_deref() == Some(uid);
     let should_refresh = is_current || (!profile_persisted && is_manual_trigger);
 

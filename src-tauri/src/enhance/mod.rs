@@ -32,14 +32,14 @@ async fn load_optional_item(item: Option<&PrfItem>) -> Option<Arc<ChainItem>> {
 
 async fn get_config_values(profile_uid: &str) -> ConfigValues {
     let clash = Config::clash().await;
-    let clash_arc = clash.latest_arc();
+    let clash_arc = clash.latest_snapshot();
     let clash_config = clash_arc.0.clone();
     drop(clash_arc);
     drop(clash);
 
     let verge = Config::verge().await;
 
-    let verge_arc = verge.latest_arc();
+    let verge_arc = verge.latest_snapshot();
     let IVerge {
         ref enable_tun_mode,
         ref enable_builtin_enhanced,

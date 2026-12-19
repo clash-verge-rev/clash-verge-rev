@@ -52,14 +52,14 @@ impl<T: Clone> Draft<T> {
     }
     /// Returns the committed snapshot without cloning `T`.
     #[inline]
-    pub fn data_arc(&self) -> SharedDraft<T> {
+    pub fn committed_snapshot(&self) -> SharedDraft<T> {
         let guard = self.inner.data.lock();
         Arc::clone(&guard.0)
     }
 
     /// Returns the draft when present, otherwise the committed snapshot.
     #[inline]
-    pub fn latest_arc(&self) -> SharedDraft<T> {
+    pub fn latest_snapshot(&self) -> SharedDraft<T> {
         let guard = self.inner.data.lock();
         guard.1.clone().unwrap_or_else(|| Arc::clone(&guard.0))
     }
@@ -97,7 +97,7 @@ impl<T: Clone> Draft<T> {
     /// Optimistically replaces committed data after an asynchronous edit.
     /// The caller's error type carries both edit failures and publication conflicts.
     #[inline]
-    pub async fn with_data_modify<F, Fut, R, E>(&self, f: F) -> Result<R, E>
+    pub async fn try_update_committed<F, Fut, R, E>(&self, f: F) -> Result<R, E>
     where
         T: Send + Sync + 'static,
         F: FnOnce(T) -> Fut + Send,

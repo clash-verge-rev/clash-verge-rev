@@ -141,7 +141,11 @@ async fn init_timer() {
 }
 
 async fn init_hotkey() {
-    let skip_register_hotkeys = !Config::verge().await.latest_arc().enable_global_hotkey.unwrap_or(true);
+    let skip_register_hotkeys = !Config::verge()
+        .await
+        .latest_snapshot()
+        .enable_global_hotkey
+        .unwrap_or(true);
     logging_error!(Type::Setup, Hotkey::global().init(skip_register_hotkeys).await);
 }
 
@@ -217,13 +221,21 @@ async fn refresh_tray_menu() {
 }
 
 async fn init_window() {
-    let is_silent_start = Config::verge().await.data_arc().enable_silent_start.unwrap_or(false);
+    let is_silent_start = Config::verge()
+        .await
+        .committed_snapshot()
+        .enable_silent_start
+        .unwrap_or(false);
     WindowManager::create_window(!is_silent_start).await;
 }
 
 #[cfg(target_os = "macos")]
 async fn resolve_dock_show() {
-    let is_silent_start = Config::verge().await.data_arc().enable_silent_start.unwrap_or(false);
+    let is_silent_start = Config::verge()
+        .await
+        .committed_snapshot()
+        .enable_silent_start
+        .unwrap_or(false);
     if is_silent_start {
         Handle::global().set_activation_policy_accessory();
     }

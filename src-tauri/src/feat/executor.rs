@@ -62,7 +62,7 @@ async fn ensure_effect(
             // Disabling only writes OS state and must remain available when the Core is stopped.
             if Config::verge()
                 .await
-                .latest_arc()
+                .latest_snapshot()
                 .enable_system_proxy
                 .unwrap_or_default()
             {
@@ -80,7 +80,7 @@ async fn ensure_effect(
         Effect::TrayMenu => tray::Tray::global().update_menu().await?,
         Effect::TrayIcon => {
             tray::Tray::global()
-                .update_icon(&Config::verge().await.latest_arc())
+                .update_icon(&Config::verge().await.latest_snapshot())
                 .await?;
             #[cfg(target_os = "macos")]
             if let Some(enabled) = patch.enable_tray_speed {
@@ -118,7 +118,7 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
         Patch::Verge { .. } => DraftTransaction::begin(vec![&verge, &runtime])?,
         Patch::Clash(_) => DraftTransaction::begin(vec![&clash, &runtime])?,
     };
-    let original_runtime = runtime.data_arc();
+    let original_runtime = runtime.committed_snapshot();
     let mut snapshots = capture_config_files().await?;
     let empty = IVerge::default();
     let verge_patch = match &patch {
@@ -140,16 +140,16 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
             }
         }
         match patch {
-            Patch::Verge { persist: true, .. } => verge.latest_arc().save_file().await?,
+            Patch::Verge { persist: true, .. } => verge.latest_snapshot().save_file().await?,
             Patch::Verge { persist: false, .. } => {}
-            Patch::Clash(_) => clash.latest_arc().save_config().await?,
+            Patch::Clash(_) => clash.latest_snapshot().save_config().await?,
         }
         Ok(())
     }
     .await;
     if let Err(error) = result {
         transaction.rollback();
-        if !Arc::ptr_eq(&original_runtime, &runtime.data_arc()) {
+        if !Arc::ptr_eq(&original_runtime, &runtime.committed_snapshot()) {
             announce(Refresh::Clash);
             // The Core already loaded this runtime; restoring its file would only hide that state.
             let runtime_path = crate::utils::dirs::app_home_dir()?.join(crate::constants::files::RUNTIME_CONFIG);
@@ -171,7 +171,7 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
             }
             for effect in effects.after_commit {
                 match effect {
-                    AfterCommit::BackupSettings => auto_backup::publish_settings(&verge.data_arc()),
+                    AfterCommit::BackupSettings => auto_backup::publish_settings(&verge.committed_snapshot()),
                 }
             }
             announce(Refresh::Verge);
