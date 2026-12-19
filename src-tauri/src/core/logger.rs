@@ -44,8 +44,8 @@ pub async fn init() -> Result<()> {
     Ok(())
 }
 
-pub async fn update_file_limits(patch: &IVerge) -> Result<()> {
-    let limits = file_limits(patch);
+pub async fn update_file_limits(verge: &IVerge) -> Result<()> {
+    let limits = file_limits(verge);
     Logger::global().update_file_limits(limits)?;
 
     // The service writer is auxiliary to the local logger. Synchronize it only
