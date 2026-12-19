@@ -99,7 +99,6 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::check_media_unlock_item,
         ])
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
-        .dangerously_cast_bigints_to_number()
         .typ::<crate::core::notify::notification::VergeEventPayloads>()
 }
 
