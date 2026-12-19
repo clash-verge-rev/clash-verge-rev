@@ -166,7 +166,7 @@ pub async fn delete_profile(index: std::string::String) -> CmdResult {
         .try_update_committed::<_, _, _, anyhow::Error>(|mut candidate| async move {
             let original = candidate.clone();
             let plan = candidate.remove_item_and_plan_cleanup(&index)?;
-            let should_update = plan.deleting_current;
+            let should_update = plan.requires_runtime_update;
             let guard = if should_update {
                 match CoreManager::global()
                     .update_config_forced_with_profiles(&candidate, &original, &[])
@@ -219,7 +219,7 @@ async fn restore_previous_profile(prev_profile: &String) -> CmdResult<()> {
     logging!(info, Type::Cmd, "尝试恢复到之前的配置: {}", prev_profile);
     Config::profiles()
         .await
-        .edit_draft(|d| d.patch_current(Some(prev_profile)));
+        .edit_draft(|d| d.select_if_present(Some(prev_profile)));
     Config::profiles().await.apply();
     crate::process::AsyncHandler::spawn(|| async move {
         if let Err(e) = save_committed_profiles().await {
@@ -237,7 +237,7 @@ async fn commit_current_profile(profiles: &Draft<IProfiles>, current: Option<Str
 
     profiles
         .try_update_committed(|mut committed| async move {
-            committed.patch_current(Some(&current));
+            committed.select_if_present(Some(&current));
             Ok((committed, ()))
         })
         .await
@@ -401,7 +401,7 @@ pub async fn patch_profiles_config(profiles: ProfileSelection) -> CmdResult<Vali
     let previous_profile = Config::profiles().await.committed_snapshot().current.clone();
 
     Config::profiles().await.edit_draft(|d| {
-        d.patch_current(target_profile);
+        d.select_if_present(target_profile);
     });
 
     perform_config_update(target_profile, previous_profile.as_ref())
@@ -557,7 +557,7 @@ mod tests {
             current: Some("a".into()),
             items: Some(vec![profile("a"), profile("b")]),
         });
-        profiles.edit_draft(|draft| draft.patch_current(Some(&"b".into())));
+        profiles.edit_draft(|draft| draft.select_if_present(Some(&"b".into())));
         profiles
             .try_update_committed(|mut committed| async move {
                 committed.items.get_or_insert_with(Vec::new).push(profile("new"));

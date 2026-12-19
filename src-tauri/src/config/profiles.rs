@@ -15,7 +15,8 @@ use anyhow::{Context as _, Result, bail};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging};
 use clash_verge_profile::selected_nodes::{
-    SelectedGroup, SelectionEdit, reconcile_selected_nodes, selected_nodes_need_confirmation, unsettled_selections,
+    NodeActivation, SelectedGroup, SelectionEdit, SelectionEvidence, reconcile_selected_nodes,
+    selected_nodes_need_confirmation, unsettled_selections,
 };
 pub use clash_verge_profile::{IProfilePreview, IProfiles};
 use clash_verge_profile::{ProfilePatchChanges, RemoteProfileRefresh};
@@ -258,7 +259,7 @@ pub(crate) async fn patch_profile_item(index: &str, item: &PrfItem) -> Result<Pr
 
 pub(crate) async fn reorder_profiles(active_id: &str, over_id: &str) -> Result<()> {
     with_profiles_edit(|mut profiles| async move {
-        if profiles.reorder(active_id, over_id) {
+        if profiles.try_reorder(active_id, over_id) {
             save_profiles(&profiles).await?;
         }
         Ok(profiles)
@@ -430,24 +431,25 @@ async fn leave_default_global_exit_if(is_current: impl FnOnce() -> bool) -> Resu
     Ok(())
 }
 
-fn remaining_activations(
-    activations: &[(String, String)],
-    completed: &HashMap<String, String>,
-) -> Vec<(String, String)> {
+fn remaining_activations(activations: &[NodeActivation], completed: &HashMap<String, String>) -> Vec<NodeActivation> {
     activations
         .iter()
-        .filter(|(group_name, node)| completed.get(group_name) != Some(node))
+        .filter(|activation| completed.get(&activation.group) != Some(&activation.node))
         .cloned()
         .collect()
 }
 
 async fn apply_activations(
-    activations: &[(String, String)],
+    activations: &[NodeActivation],
     completed: &mut HashMap<String, String>,
     generation: u64,
 ) -> Option<usize> {
     let mut activated_count = 0;
-    for (group_name, node) in remaining_activations(activations, completed) {
+    for NodeActivation {
+        group: group_name,
+        node,
+    } in remaining_activations(activations, completed)
+    {
         if !is_activation_current(generation) {
             return None;
         }
@@ -655,7 +657,7 @@ async fn settle_pending_selections(selected: &[PrfSelected], completed: &mut Has
                     );
                     return Ok(());
                 }
-                let plan = reconcile_selected_nodes(selected, None, &snapshot, selected_group);
+                let plan = reconcile_selected_nodes(selected, SelectionEvidence::Single(&snapshot), selected_group);
                 if apply_activations(&plan.activations, completed, *generation)
                     .await
                     .is_none()
@@ -684,7 +686,8 @@ async fn activate_selected_nodes_worker(
     }
 
     let needs_confirmation = selected_nodes_need_confirmation(&selected, &first_snapshot, selected_group);
-    let immediate_plan = reconcile_selected_nodes(&selected, None, &first_snapshot, selected_group);
+    let immediate_plan =
+        reconcile_selected_nodes(&selected, SelectionEvidence::Single(&first_snapshot), selected_group);
     logging!(
         debug,
         Type::Config,
@@ -712,8 +715,14 @@ async fn activate_selected_nodes_worker(
         if !is_activation_current(generation) {
             return Ok(());
         }
-        let confirmed_plan =
-            reconcile_selected_nodes(&selected, Some(&first_snapshot), &second_snapshot, selected_group);
+        let confirmed_plan = reconcile_selected_nodes(
+            &selected,
+            SelectionEvidence::Recheck {
+                previous: &first_snapshot,
+                current: &second_snapshot,
+            },
+            selected_group,
+        );
         logging!(
             debug,
             Type::Config,
@@ -981,6 +990,13 @@ mod tests {
         Ok(())
     }
 
+    fn activation(group: &str, node: &str) -> NodeActivation {
+        NodeActivation {
+            group: group.into(),
+            node: node.into(),
+        }
+    }
+
     fn selected(group: &str, node: &str) -> PrfSelected {
         PrfSelected {
             name: Some(group.into()),
@@ -1018,9 +1034,16 @@ mod tests {
         let unloaded = proxies(vec![("provider-group", &[], None)]);
 
         assert!(
-            reconcile_selected_nodes(&saved, Some(&unloaded), &unloaded, selected_group)
-                .activations
-                .is_empty(),
+            reconcile_selected_nodes(
+                &saved,
+                SelectionEvidence::Recheck {
+                    previous: &unloaded,
+                    current: &unloaded
+                },
+                selected_group
+            )
+            .activations
+            .is_empty(),
             "nothing can be activated while the group is empty"
         );
         assert_eq!(
@@ -1081,7 +1104,14 @@ mod tests {
         let saved = vec![selected("provider-group", "saved")];
         let empty = proxies(vec![]);
 
-        let plan = reconcile_selected_nodes(&saved, Some(&empty), &empty, selected_group);
+        let plan = reconcile_selected_nodes(
+            &saved,
+            SelectionEvidence::Recheck {
+                previous: &empty,
+                current: &empty,
+            },
+            selected_group,
+        );
 
         assert!(
             plan.selected.is_empty(),
@@ -1098,7 +1128,14 @@ mod tests {
         let had_it = proxies(vec![("provider-group", &["saved"], Some("saved"))]);
         let lost_it = proxies(vec![]);
 
-        let plan = reconcile_selected_nodes(&saved, Some(&had_it), &lost_it, selected_group);
+        let plan = reconcile_selected_nodes(
+            &saved,
+            SelectionEvidence::Recheck {
+                previous: &had_it,
+                current: &lost_it,
+            },
+            selected_group,
+        );
 
         assert_eq!(plan.selected, saved);
         assert_eq!(plan.repaired_count, 0);
@@ -1122,13 +1159,12 @@ mod tests {
         let saved = vec![selected("group", "saved")];
         let plan = reconcile_selected_nodes(
             &saved,
-            None,
-            &proxies(vec![("group", &["current", "saved"], Some("current"))]),
+            SelectionEvidence::Single(&proxies(vec![("group", &["current", "saved"], Some("current"))])),
             selected_group,
         );
 
         assert_eq!(plan.selected, saved);
-        assert_eq!(plan.activations, vec![("group".into(), "saved".into())]);
+        assert_eq!(plan.activations, vec![activation("group", "saved")]);
         assert_eq!(plan.repaired_count, 0);
     }
 
@@ -1137,8 +1173,10 @@ mod tests {
         let snapshot = proxies(vec![("group", &["current"], Some("current"))]);
         let plan = reconcile_selected_nodes(
             &[selected("group", "renamed-node")],
-            Some(&snapshot),
-            &snapshot,
+            SelectionEvidence::Recheck {
+                previous: &snapshot,
+                current: &snapshot,
+            },
             selected_group,
         );
 
@@ -1155,8 +1193,10 @@ mod tests {
         ]);
         let plan = reconcile_selected_nodes(
             &[selected("group", "other-node")],
-            Some(&snapshot),
-            &snapshot,
+            SelectionEvidence::Recheck {
+                previous: &snapshot,
+                current: &snapshot,
+            },
             selected_group,
         );
 
@@ -1180,7 +1220,11 @@ mod tests {
             )]),
         };
 
-        let plan = reconcile_selected_nodes(&[selected("group", "saved")], None, &snapshot, selected_group);
+        let plan = reconcile_selected_nodes(
+            &[selected("group", "saved")],
+            SelectionEvidence::Single(&snapshot),
+            selected_group,
+        );
 
         assert_eq!(plan.selected, vec![selected("group", "current")]);
         assert!(plan.activations.is_empty());
@@ -1196,8 +1240,10 @@ mod tests {
                 selected("group", "missing-node"),
                 PrfSelected::default(),
             ],
-            Some(&snapshot),
-            &snapshot,
+            SelectionEvidence::Recheck {
+                previous: &snapshot,
+                current: &snapshot,
+            },
             selected_group,
         );
 
@@ -1212,8 +1258,8 @@ mod tests {
         let incomplete = proxies(vec![("group", &[], None)]);
         let complete = proxies(vec![("group", &["current"], Some("current"))]);
 
-        let incomplete_plan = reconcile_selected_nodes(&saved, None, &incomplete, selected_group);
-        let one_snapshot_plan = reconcile_selected_nodes(&saved, None, &complete, selected_group);
+        let incomplete_plan = reconcile_selected_nodes(&saved, SelectionEvidence::Single(&incomplete), selected_group);
+        let one_snapshot_plan = reconcile_selected_nodes(&saved, SelectionEvidence::Single(&complete), selected_group);
 
         assert_eq!(incomplete_plan.selected, saved);
         assert_eq!(incomplete_plan.repaired_count, 0);
@@ -1227,10 +1273,17 @@ mod tests {
         let incomplete = Proxies::default();
         let complete = proxies(vec![("group", &["current", "saved"], Some("current"))]);
 
-        let plan = reconcile_selected_nodes(&saved, Some(&incomplete), &complete, selected_group);
+        let plan = reconcile_selected_nodes(
+            &saved,
+            SelectionEvidence::Recheck {
+                previous: &incomplete,
+                current: &complete,
+            },
+            selected_group,
+        );
 
         assert_eq!(plan.selected, saved);
-        assert_eq!(plan.activations, vec![("group".into(), "saved".into())]);
+        assert_eq!(plan.activations, vec![activation("group", "saved")]);
         assert_eq!(plan.repaired_count, 0);
     }
 
@@ -1239,10 +1292,10 @@ mod tests {
         let saved = vec![selected("group", "old"), selected("group", "new")];
         let snapshot = proxies(vec![("group", &["old", "new"], Some("old"))]);
 
-        let plan = reconcile_selected_nodes(&saved, None, &snapshot, selected_group);
+        let plan = reconcile_selected_nodes(&saved, SelectionEvidence::Single(&snapshot), selected_group);
 
         assert_eq!(plan.selected, vec![selected("group", "new")]);
-        assert_eq!(plan.activations, vec![("group".into(), "new".into())]);
+        assert_eq!(plan.activations, vec![activation("group", "new")]);
         assert_eq!(plan.repaired_count, 1);
     }
 
@@ -1259,27 +1312,28 @@ mod tests {
             &first_snapshot,
             selected_group
         ));
-        let immediate_plan = reconcile_selected_nodes(&saved, None, &first_snapshot, selected_group);
+        let immediate_plan =
+            reconcile_selected_nodes(&saved, SelectionEvidence::Single(&first_snapshot), selected_group);
 
         assert_eq!(immediate_plan.selected, saved);
-        assert_eq!(immediate_plan.activations, vec![("valid-group".into(), "saved".into())]);
+        assert_eq!(immediate_plan.activations, vec![activation("valid-group", "saved")]);
         assert_eq!(immediate_plan.repaired_count, 0);
     }
 
     #[test]
     fn skips_only_activations_that_already_succeeded() {
         let activations = vec![
-            ("first-group".into(), "saved".into()),
-            ("second-group".into(), "new".into()),
-            ("first-group".into(), "replacement".into()),
+            activation("first-group", "saved"),
+            activation("second-group", "new"),
+            activation("first-group", "replacement"),
         ];
         let completed = HashMap::from([("first-group".into(), "saved".into())]);
 
         assert_eq!(
             remaining_activations(&activations, &completed),
             vec![
-                ("second-group".into(), "new".into()),
-                ("first-group".into(), "replacement".into()),
+                activation("second-group", "new"),
+                activation("first-group", "replacement"),
             ]
         );
     }

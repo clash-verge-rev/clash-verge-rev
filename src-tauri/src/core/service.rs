@@ -496,7 +496,7 @@ fn uninstall_service() -> Result<()> {
 
     let uninstall_shell: String = uninstall_path.to_string_lossy().into_owned();
 
-    // clash_verge_i18n::sync_locale(Config::verge().await.latest_snapshot().language.as_deref());
+    // clash_verge_i18n::apply_configured_locale(Config::verge().await.latest_snapshot().language.as_deref());
 
     let prompt = clash_verge_i18n::t!("service.adminUninstallPrompt");
     let uninstall_quoted = shell_single_quote(&uninstall_shell);

@@ -336,7 +336,8 @@ impl Logger {
         Ok(())
     }
 
-    pub fn writer_sidecar_log(&self, level: Level, message: &str) {
+    /// Best effort: missing writers and write failures are ignored.
+    pub fn write_sidecar_log(&self, level: Level, message: &str) {
         if let Some(writer) = self.sidecar_file_writer.read().as_ref() {
             let mut now = DeferredNow::default();
             let args = format_args!("{}", message);
