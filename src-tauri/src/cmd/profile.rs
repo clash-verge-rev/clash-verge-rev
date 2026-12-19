@@ -18,6 +18,7 @@ use crate::{
 };
 use clash_verge_draft::{Draft, SharedDraft};
 use clash_verge_logging::{Type, logging, logging_error};
+use clash_verge_profile::UpdateTrigger;
 use std::{
     mem::DropGuard,
     sync::atomic::{AtomicBool, Ordering},
@@ -71,7 +72,13 @@ pub async fn enhance_profiles() -> CmdResult<ValidationOutcome> {
 #[tracing::instrument(skip_all, level = "info", fields(url = %help::mask_url(&url), uid = tracing::field::Empty))]
 #[specta::specta]
 pub async fn import_profile(url: std::string::String, option: Option<PrfOption>) -> CmdResult {
-    let item = match build_remote_profile(&url, None, None, option.as_ref()).await {
+    let item = match build_remote_profile(
+        &url,
+        clash_verge_profile::RemoteProfileMetadata::default(),
+        option.as_ref(),
+    )
+    .await
+    {
         Ok(it) => it,
         Err(e) => {
             logging!(error, Type::Cmd, "[导入订阅] 下载失败: {e:#}");
@@ -136,7 +143,10 @@ pub async fn create_profile(item: ProfileCreate, file_data: Option<std::string::
 #[specta::specta]
 pub async fn update_profile(index: std::string::String, option: Option<PrfOption>) -> CmdResult {
     let index: String = index.into();
-    match feat::update_profile(&index, option.as_ref(), true).await {
+    let trigger = UpdateTrigger::Manual {
+        overrides: option.as_ref(),
+    };
+    match feat::update_profile(&index, trigger).await {
         Ok(_) => Ok(()),
         Err(e) => {
             logging!(error, Type::Cmd, "update profile failed: {e:#}");
@@ -156,7 +166,7 @@ pub async fn delete_profile(index: std::string::String) -> CmdResult {
         .try_update_committed::<_, _, _, anyhow::Error>(|mut candidate| async move {
             let original = candidate.clone();
             let plan = candidate.remove_item_and_plan_cleanup(&index)?;
-            let should_update = plan.deleting_current;
+            let should_update = plan.requires_runtime_update;
             let guard = if should_update {
                 match CoreManager::global()
                     .update_config_forced_with_profiles(&candidate, &original, &[])
@@ -209,7 +219,7 @@ async fn restore_previous_profile(prev_profile: &String) -> CmdResult<()> {
     logging!(info, Type::Cmd, "尝试恢复到之前的配置: {}", prev_profile);
     Config::profiles()
         .await
-        .edit_draft(|d| d.patch_current(Some(prev_profile)));
+        .edit_draft(|d| d.select_if_present(Some(prev_profile)));
     Config::profiles().await.apply();
     crate::process::AsyncHandler::spawn(|| async move {
         if let Err(e) = save_committed_profiles().await {
@@ -227,7 +237,7 @@ async fn commit_current_profile(profiles: &Draft<IProfiles>, current: Option<Str
 
     profiles
         .try_update_committed(|mut committed| async move {
-            committed.patch_current(Some(&current));
+            committed.select_if_present(Some(&current));
             Ok((committed, ()))
         })
         .await
@@ -284,25 +294,13 @@ async fn handle_update_error<E: std::fmt::Display>(
     Ok(ValidationOutcome::invalid_from_message(message))
 }
 
-async fn run_profile_config_update_transition<Update, UpdateFuture>(
-    update_config: Update,
-) -> anyhow::Result<ValidationOutcome>
-where
-    Update: FnOnce() -> UpdateFuture,
-    UpdateFuture: std::future::Future<Output = anyhow::Result<ValidationOutcome>>,
-{
-    update_config().await
-}
-
-async fn perform_config_update(
-    current_value: Option<&String>,
+async fn perform_config_update<F: Future<Output = anyhow::Result<ValidationOutcome>>>(
+    update: impl FnOnce() -> F,
+    on_success: impl Future<Output = CmdResult<ValidationOutcome>>,
     current_profile: Option<&String>,
 ) -> CmdResult<ValidationOutcome> {
-    let update_result =
-        run_profile_config_update_transition(|| CoreManager::global().update_config(ConfigUpdate::FORCED)).await;
-
-    match update_result {
-        Ok(outcome) if outcome.is_valid() => handle_success(current_value).await,
+    match update().await {
+        Ok(outcome) if outcome.is_valid() => on_success.await,
         Ok(outcome) => handle_validation_failure(outcome, current_profile).await,
         Err(e) => handle_update_error(e, current_profile).await,
     }
@@ -391,19 +389,16 @@ pub async fn patch_profiles_config(profiles: ProfileSelection) -> CmdResult<Vali
     let previous_profile = Config::profiles().await.committed_snapshot().current.clone();
 
     Config::profiles().await.edit_draft(|d| {
-        d.patch_current(target_profile);
+        d.select_if_present(target_profile);
     });
 
-    perform_config_update(target_profile, previous_profile.as_ref())
-        .await
-        .map_err(|error| coded_error("PROFILE_SWITCH_FAILED", error))
-}
-
-pub async fn patch_profiles_config_by_profile_index(profile_index: String) -> CmdResult<ValidationOutcome> {
-    let profiles = ProfileSelection {
-        current: Some(profile_index),
-    };
-    patch_profiles_config(profiles).await
+    perform_config_update(
+        || CoreManager::global().update_config(ConfigUpdate::FORCED),
+        handle_success(target_profile),
+        previous_profile.as_ref(),
+    )
+    .await
+    .map_err(|error| coded_error("PROFILE_SWITCH_FAILED", error))
 }
 
 #[tauri::command]
@@ -507,32 +502,10 @@ pub async fn get_next_update_time(uid: std::string::String) -> CmdResult<Option<
 
 #[cfg(test)]
 mod tests {
-    use super::{commit_current_profile, run_profile_config_update_transition};
+    use super::{ValidationOutcome, commit_current_profile, perform_config_update};
     use crate::config::{IProfiles, PrfItem};
-    use crate::core::validate::ValidationOutcome;
     use clash_verge_draft::Draft;
-    use std::{
-        sync::{
-            Arc,
-            atomic::{AtomicBool, Ordering},
-        },
-        task::Poll,
-        time::Duration,
-    };
-    use tokio::sync::Barrier;
-
-    struct CancellationProbe {
-        cancelled: Arc<AtomicBool>,
-        completed: Arc<AtomicBool>,
-    }
-
-    impl Drop for CancellationProbe {
-        fn drop(&mut self) {
-            if !self.completed.load(Ordering::Acquire) {
-                self.cancelled.store(true, Ordering::Release);
-            }
-        }
-    }
+    use std::time::Duration;
 
     fn profile(uid: &str) -> PrfItem {
         PrfItem {
@@ -547,7 +520,7 @@ mod tests {
             current: Some("a".into()),
             items: Some(vec![profile("a"), profile("b")]),
         });
-        profiles.edit_draft(|draft| draft.patch_current(Some(&"b".into())));
+        profiles.edit_draft(|draft| draft.select_if_present(Some(&"b".into())));
         profiles
             .try_update_committed(|mut committed| async move {
                 committed.items.get_or_insert_with(Vec::new).push(profile("new"));
@@ -564,40 +537,26 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn profile_config_update_runs_past_former_deadline_without_cancellation() -> anyhow::Result<()> {
-        let update_started = Arc::new(Barrier::new(2));
-        let release_update = Arc::new(Barrier::new(2));
-        let update_cancelled = Arc::new(AtomicBool::new(false));
-        let update_completed = Arc::new(AtomicBool::new(false));
-
-        let mut update = Box::pin(run_profile_config_update_transition({
-            let update_started = Arc::clone(&update_started);
-            let release_update = Arc::clone(&release_update);
-            let update_cancelled = Arc::clone(&update_cancelled);
-            let update_completed = Arc::clone(&update_completed);
-            move || async move {
-                let _probe = CancellationProbe {
-                    cancelled: update_cancelled,
-                    completed: Arc::clone(&update_completed),
-                };
-                update_started.wait().await;
-                release_update.wait().await;
-                update_completed.store(true, Ordering::Release);
-                Ok(ValidationOutcome::Valid)
-            }
-        }));
-
-        assert!(matches!(futures::poll!(update.as_mut()), Poll::Pending));
-        update_started.wait().await;
+    async fn profile_config_update_runs_past_former_deadline_without_cancellation() {
+        let started = std::cell::Cell::new(false);
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let update = perform_config_update(
+            || async {
+                started.set(true);
+                receiver.await.map_err(Into::into)
+            },
+            async { Ok(ValidationOutcome::Valid) },
+            None,
+        );
+        tokio::pin!(update);
+        assert!(futures::poll!(update.as_mut()).is_pending());
+        assert!(started.get());
         tokio::time::advance(Duration::from_secs(31)).await;
-
-        assert!(matches!(futures::poll!(update.as_mut()), Poll::Pending));
-        assert!(!update_cancelled.load(Ordering::Acquire));
-
-        release_update.wait().await;
-        assert!(update.await?.is_valid());
-        assert!(update_completed.load(Ordering::Acquire));
-        assert!(!update_cancelled.load(Ordering::Acquire));
-        Ok(())
+        assert!(futures::poll!(update.as_mut()).is_pending());
+        sender.send(ValidationOutcome::Valid).unwrap();
+        assert!(matches!(
+            futures::poll!(update.as_mut()),
+            std::task::Poll::Ready(Ok(ValidationOutcome::Valid))
+        ));
     }
 }

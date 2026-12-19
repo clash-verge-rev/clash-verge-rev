@@ -60,6 +60,12 @@ pub struct ProfileDnsSettings {
     pub confirmation: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsOrigin {
+    Explicit,
+    Inherited,
+}
+
 #[derive(Debug)]
 pub struct ConfirmationRequired {
     pub source: String,
@@ -120,13 +126,13 @@ impl DnsOverrideState {
         self.requested.enabled && unconfirmed(self.source.as_ref(), self.requested.confirmation.as_ref()).is_some()
     }
 
-    pub fn reconcile(&self, current: &ProfileDnsSettings, explicit: bool) -> Option<ProfileDnsSettings> {
+    pub fn reconcile(&self, current: &ProfileDnsSettings, origin: SettingsOrigin) -> Option<ProfileDnsSettings> {
         // A later settings write must not be overwritten by an earlier runtime generation.
         if self.profile_uid.is_empty() || current != &self.requested {
             return None;
         }
         let clear_confirmation = current.confirmation.is_some() && self.source != current.confirmation;
-        if explicit && !self.auto_disabled() && !clear_confirmation {
+        if origin == SettingsOrigin::Explicit && !self.auto_disabled() && !clear_confirmation {
             return None;
         }
         Some(ProfileDnsSettings {

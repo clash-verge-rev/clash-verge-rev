@@ -6,28 +6,21 @@ use crate::core::handle::Handle;
 use crate::core::notify::NoticeStatus;
 use crate::utils::dirs;
 use crate::{
-    config::{Config, IProfiles, IVerge, PrfItem, profiles::current_mapping},
+    config::{Config, IProfiles, IVerge, profiles::current_mapping},
     constants,
 };
 use anyhow::{Context as _, Result};
-use clash_verge_config_render::{
-    ChainItem, RenderChain, RenderProfile, RenderSettings, RenderedConfig, ResultLog, render,
-};
+use clash_verge_config_render::{RenderChain, RenderProfile, RenderSettings, RenderedConfig, ResultLog, render};
 use clash_verge_dns_policy::{DnsOverrideState, ProfileDnsSettings, dns_override_source};
 use parking_lot::Mutex;
 use serde_yaml_ng::Mapping;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use tokio::fs;
 use tristr::alias::String;
 
 struct ConfigValues {
     render: RenderSettings,
     dns_settings: ProfileDnsSettings,
-}
-
-async fn load_optional_item(item: Option<&PrfItem>) -> Option<Arc<ChainItem>> {
-    load_chain_item(item?).await
 }
 
 async fn get_config_values(profile_uid: &str) -> ConfigValues {
@@ -101,18 +94,18 @@ async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
         }
     };
 
-    let [merge_uid, script_uid, rules_uid, proxies_uid, groups_uid] = current_item.chain_refs();
+    let refs = current_item.companion_refs();
 
     let name = current_item.name.clone().unwrap_or_default();
 
     let (merge_item, script_item, rules_item, proxies_item, groups_item, global_merge, global_script) = tokio::join!(
-        load_optional_item(profiles.get_item(merge_uid).ok()),
-        load_optional_item(profiles.get_item(script_uid).ok()),
-        load_optional_item(profiles.get_item(rules_uid).ok()),
-        load_optional_item(profiles.get_item(proxies_uid).ok()),
-        load_optional_item(profiles.get_item(groups_uid).ok()),
-        load_optional_item(profiles.get_item("Merge").ok()),
-        load_optional_item(profiles.get_item("Script").ok()),
+        load_chain_item(profiles.get_item(refs.merge).ok()),
+        load_chain_item(profiles.get_item(refs.script).ok()),
+        load_chain_item(profiles.get_item(refs.rules).ok()),
+        load_chain_item(profiles.get_item(refs.proxies).ok()),
+        load_chain_item(profiles.get_item(refs.groups).ok()),
+        load_chain_item(profiles.get_item("Merge").ok()),
+        load_chain_item(profiles.get_item("Script").ok()),
     );
 
     Ok(RenderProfile::new(

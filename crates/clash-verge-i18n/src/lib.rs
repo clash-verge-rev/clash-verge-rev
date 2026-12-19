@@ -42,7 +42,7 @@ fn resolve_supported_language(language: &str) -> Option<Cow<'static, str>> {
 }
 
 #[inline]
-pub fn current_language(language: Option<&str>) -> Cow<'static, str> {
+pub fn resolve_configured_language(language: Option<&str>) -> Cow<'static, str> {
     language
         .filter(|lang| !lang.is_empty())
         .and_then(resolve_supported_language)
@@ -58,12 +58,12 @@ pub fn system_language() -> Cow<'static, str> {
 }
 
 #[inline]
-pub fn sync_locale(language: Option<&str>) {
-    rust_i18n::set_locale(&current_language(language));
+pub fn apply_configured_locale(language: Option<&str>) {
+    rust_i18n::set_locale(&resolve_configured_language(language));
 }
 
 #[inline]
-pub fn set_locale(language: &str) {
+pub fn set_locale_or_default(language: &str) {
     let lang = resolve_supported_language(language).unwrap_or(Cow::Borrowed(DEFAULT_LANGUAGE));
     rust_i18n::set_locale(&lang);
 }

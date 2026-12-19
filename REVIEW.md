@@ -31,10 +31,18 @@ Use [task routing](AGENTS.md#task-routing) to select the applicable contracts.
 
 ## Backend
 
+- For partial updates, trace the patch, merged draft, committed snapshot and
+  runtime effect. Check that omitted fields and edits made during an await
+  survive wherever the operation does not own them.
 - Trace each changed domain decision from caller inputs through the crate API.
   Report misplaced behavior as an architecture finding: name the owning crate
   and the rule the caller duplicates, overrides or bypasses. Distinguish
   input mapping, orchestration and effect handling from domain decisions.
+- For changed crate APIs, show the call site and the concrete mistake an
+  ambiguous argument, misleading name or hidden effect could cause. Scope
+  readability findings to the changed contract, not surrounding legacy code.
+- Compare a new wrapper with a direct call. Flag pure forwarding when removing
+  it preserves the caller's intent, ownership and regression coverage.
 - Check how older persisted data loads and what survives a save and restart.
 - Check what remains persisted or active after partial success, failure, or rollback,
   and whether returned errors and notifications describe that actual state.

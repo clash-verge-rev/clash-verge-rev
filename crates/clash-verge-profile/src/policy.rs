@@ -57,7 +57,7 @@ impl IProfiles {
             current == uid
                 || self
                     .get_item(current)
-                    .is_ok_and(|item| item.chain_refs().contains(&uid))
+                    .is_ok_and(|item| item.companion_refs().uids().contains(&uid))
         })
     }
 }
@@ -100,29 +100,55 @@ impl PrfOption {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum UpdateTrigger<'a> {
+    Manual { overrides: Option<&'a PrfOption> },
+    Scheduled,
+}
+
+impl UpdateTrigger<'_> {
+    pub const fn is_manual(self) -> bool {
+        matches!(self, Self::Manual { .. })
+    }
+}
+
 pub enum RemoteUpdate<'a> {
     NotRemote,
     Disabled,
     Fetch(&'a String),
 }
 
+pub struct CompanionRefs<'a> {
+    pub merge: &'a str,
+    pub script: &'a str,
+    pub rules: &'a str,
+    pub proxies: &'a str,
+    pub groups: &'a str,
+}
+
+impl<'a> CompanionRefs<'a> {
+    pub const fn uids(&self) -> [&'a str; 5] {
+        [self.merge, self.script, self.rules, self.proxies, self.groups]
+    }
+}
+
 impl PrfItem {
-    pub fn chain_refs(&self) -> [&str; 5] {
-        [
-            self.current_merge().map_or("Merge", String::as_str),
-            self.current_script().map_or("Script", String::as_str),
-            self.current_rules().map_or("Rules", String::as_str),
-            self.current_proxies().map_or("Proxies", String::as_str),
-            self.current_groups().map_or("Groups", String::as_str),
-        ]
+    pub fn companion_refs(&self) -> CompanionRefs<'_> {
+        CompanionRefs {
+            merge: self.current_merge().map_or("Merge", String::as_str),
+            script: self.current_script().map_or("Script", String::as_str),
+            rules: self.current_rules().map_or("Rules", String::as_str),
+            proxies: self.current_proxies().map_or("Proxies", String::as_str),
+            groups: self.current_groups().map_or("Groups", String::as_str),
+        }
     }
 
-    pub fn remote_update(&self, manual: bool) -> Result<RemoteUpdate<'_>, MissingProfileUrl> {
+    pub fn remote_update(&self, trigger: UpdateTrigger<'_>) -> Result<RemoteUpdate<'_>, MissingProfileUrl> {
         if self.itype.as_deref() != Some("remote") {
             return Ok(RemoteUpdate::NotRemote);
         }
         let url = self.url.as_ref().ok_or(MissingProfileUrl)?;
-        if !manual && self.option.as_ref().and_then(|o| o.allow_auto_update) == Some(false) {
+        if !trigger.is_manual() && self.option.as_ref().and_then(|o| o.allow_auto_update) == Some(false) {
             return Ok(RemoteUpdate::Disabled);
         }
         Ok(RemoteUpdate::Fetch(url))
@@ -222,7 +248,7 @@ mod tests {
         let mut profiles: IProfiles =
             serde_yaml_ng::from_str("current: a\nitems: [{uid: a, option: {merge: '', groups: g}}]")?;
         assert_eq!(
-            profiles.get_item("a")?.chain_refs(),
+            profiles.get_item("a")?.companion_refs().uids(),
             ["", "Script", "Rules", "Proxies", "g"]
         );
         assert!(profiles.affects_runtime(""));
@@ -284,10 +310,14 @@ mod tests {
         let mut item: PrfItem = serde_yaml_ng::from_str(
             "type: remote\nhome: old\noption: {allow_auto_update: false, timeout_seconds: 5, update_interval: 0}",
         )?;
-        assert!(item.remote_update(false).is_err());
+        let manual = UpdateTrigger::Manual { overrides: None };
+        assert!(item.remote_update(UpdateTrigger::Scheduled).is_err());
         item.url = Some("new".into());
-        assert!(matches!(item.remote_update(false), Ok(RemoteUpdate::Disabled)));
-        assert!(matches!(item.remote_update(true), Ok(RemoteUpdate::Fetch(url)) if url == "new"));
+        assert!(matches!(
+            item.remote_update(UpdateTrigger::Scheduled),
+            Ok(RemoteUpdate::Disabled)
+        ));
+        assert!(matches!(item.remote_update(manual), Ok(RemoteUpdate::Fetch(url)) if url == "new"));
         let options = PrfOption::for_remote(item.option.as_ref(), Some(60));
         assert_eq!(options.update_interval, Some(0));
         assert_eq!(options.allow_auto_update, Some(false));
@@ -308,7 +338,7 @@ mod tests {
         assert_eq!(item.option.as_ref().and_then(|o| o.timeout_seconds), Some(5));
         item.itype = Some("local".into());
         assert!(item.check_remote_source("new").is_err());
-        assert!(matches!(item.remote_update(true), Ok(RemoteUpdate::NotRemote)));
+        assert!(matches!(item.remote_update(manual), Ok(RemoteUpdate::NotRemote)));
         Ok(())
     }
 

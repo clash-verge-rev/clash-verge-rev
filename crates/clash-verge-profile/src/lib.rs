@@ -3,9 +3,9 @@ mod error;
 pub mod selected_nodes;
 mod subscription_schedule;
 
-pub use construction::{CompanionKind, RemoteProfileRefresh};
+pub use construction::{CompanionKind, LoadChanges, RemoteProfileMetadata, RemoteProfileRefresh};
 pub use error::{MissingProfileUrl, ProfileNotFound, ProfilePatchError, ProfileSourceChanged};
-pub use policy::{ProxyPreference, RemoteUpdate};
+pub use policy::{CompanionRefs, ProxyPreference, RemoteUpdate, UpdateTrigger};
 pub use subscription_schedule::{ScheduleOrigin, SubscriptionSchedule};
 
 use serde::{Deserialize, Serialize};
@@ -168,12 +168,12 @@ pub struct ProfilePatchChanges {
 }
 
 pub struct ProfileDeletePlan {
-    pub deleting_current: bool,
+    pub requires_runtime_update: bool,
     pub files: Vec<String>,
 }
 
 impl IProfiles {
-    pub fn patch_current(&mut self, current: Option<&String>) {
+    pub fn select_if_present(&mut self, current: Option<&String>) {
         let items = self.items.get_or_insert_with(Vec::new);
         if let Some(current) = current
             && items.iter().any(|item| item.uid.as_ref() == Some(current))
@@ -209,7 +209,7 @@ impl IProfiles {
     }
 
     /// Returns true if both IDs were found, including when the item stayed at its old position.
-    pub fn reorder(&mut self, active_id: &str, over_id: &str) -> bool {
+    pub fn try_reorder(&mut self, active_id: &str, over_id: &str) -> bool {
         let Some(items) = self.items.as_mut() else {
             return false;
         };
@@ -224,7 +224,7 @@ impl IProfiles {
     }
 
     pub fn remove_item_and_plan_cleanup(&mut self, uid: &str) -> Result<ProfileDeletePlan, ProfileNotFound> {
-        let deleting_current = self.current.as_deref().is_none_or(|current| current == uid);
+        let requires_runtime_update = self.current.as_deref().is_none_or(|current| current == uid);
         let missing_profile = || ProfileNotFound { uid: uid.to_owned() };
         let items = self.items.as_mut().ok_or_else(missing_profile)?;
         let profile = remove_item(items, Some(uid)).ok_or_else(missing_profile)?;
@@ -241,7 +241,7 @@ impl IProfiles {
                     && (matches!(uid, "Merge" | "Script")
                         || items.iter().any(|item| {
                             matches!(item.itype.as_deref(), Some("local" | "remote"))
-                                && item.chain_refs().contains(&uid)
+                                && item.companion_refs().uids().contains(&uid)
                         }))
                 {
                     continue;
@@ -252,7 +252,7 @@ impl IProfiles {
             }
         }
 
-        if deleting_current {
+        if requires_runtime_update {
             self.current = items
                 .iter()
                 .find(|item| matches!(item.itype.as_deref(), Some("remote" | "local")))
@@ -260,7 +260,7 @@ impl IProfiles {
         }
         files.retain(|file| !items.iter().any(|item| item.file.as_ref() == Some(file)));
         Ok(ProfileDeletePlan {
-            deleting_current,
+            requires_runtime_update,
             files,
         })
     }
@@ -372,10 +372,10 @@ items:
 "#,
         )?;
         assert_eq!(profiles.get_item("duplicate")?.name.as_deref(), Some("first"));
-        assert!(!profiles.reorder("missing", "target"));
-        assert!(!profiles.reorder("duplicate", "missing"));
-        assert!(profiles.reorder("duplicate", "duplicate"));
-        assert!(profiles.reorder("duplicate", "target"));
+        assert!(!profiles.try_reorder("missing", "target"));
+        assert!(!profiles.try_reorder("duplicate", "missing"));
+        assert!(profiles.try_reorder("duplicate", "duplicate"));
+        assert!(profiles.try_reorder("duplicate", "target"));
         let preview = profiles.profiles_preview().unwrap_or_default();
         let names: Vec<_> = preview
             .iter()
@@ -388,7 +388,7 @@ items:
     #[test]
     fn current_patch_initializes_missing_items_and_only_selects_an_existing_uid() {
         let mut profiles = IProfiles::default();
-        profiles.patch_current(None);
+        profiles.select_if_present(None);
         assert!(matches!(&profiles.items, Some(items) if items.is_empty()));
         assert!(profiles.current.is_none());
         profiles.append_item(&PrfItem {
@@ -403,10 +403,10 @@ items:
             ..Default::default()
         });
         assert_eq!(profiles.current.as_deref(), Some("local"));
-        profiles.patch_current(None);
-        profiles.patch_current(Some(&String::from("missing")));
+        profiles.select_if_present(None);
+        profiles.select_if_present(Some(&String::from("missing")));
         assert_eq!(profiles.current.as_deref(), Some("local"));
-        profiles.patch_current(Some(&String::from("script")));
+        profiles.select_if_present(Some(&String::from("script")));
         assert_eq!(profiles.current.as_deref(), Some("script"));
     }
 
@@ -455,7 +455,7 @@ items:
 ",
         )?;
         let plan = profiles.remove_item_and_plan_cleanup("active")?;
-        assert!(plan.deleting_current);
+        assert!(plan.requires_runtime_update);
         assert_eq!(
             plan.files,
             ["first.yaml", "owned.yaml", "missing-uid.js"].map(String::from)

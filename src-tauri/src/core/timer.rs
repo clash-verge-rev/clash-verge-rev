@@ -8,7 +8,7 @@ use crate::{
 use anyhow::{Context as _, Result};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging, logging_error};
-use clash_verge_profile::{ScheduleOrigin, SubscriptionSchedule as TaskSchedule};
+use clash_verge_profile::{ScheduleOrigin, SubscriptionSchedule as TaskSchedule, UpdateTrigger};
 use futures::{FutureExt as _, StreamExt as _};
 use std::{collections::HashMap, panic::AssertUnwindSafe, time::Duration};
 use tokio::{
@@ -259,7 +259,7 @@ impl Timer {
         uid: String,
         schedule: &TaskSchedule,
     ) {
-        let key = Self::schedule_task(queue, &uid, schedule.first_delay);
+        let key = queue.insert(uid.clone(), schedule.first_delay);
         logging!(
             debug,
             Type::Timer,
@@ -277,7 +277,7 @@ impl Timer {
         if let Some(key) = state.key.as_ref() {
             queue.reset(key, schedule.first_delay);
         } else if !state.running {
-            state.key = Some(Self::schedule_task(queue, uid, schedule.first_delay));
+            state.key = Some(queue.insert(uid.into(), schedule.first_delay));
         }
 
         logging!(
@@ -338,8 +338,7 @@ impl Timer {
             }
             _ => TaskSchedule::interval_duration(state.interval_minutes),
         };
-        let key = Self::schedule_task(queue, &uid, delay);
-        state.key = Some(key);
+        state.key = Some(queue.insert(uid, delay));
     }
 
     fn spawn_update_task(uid: String, command_tx: mpsc::UnboundedSender<TimerCommand>) {
@@ -349,10 +348,6 @@ impl Timer {
             Self::async_task(&uid).await;
             let _ = command_tx.send(TimerCommand::TaskFinished(uid));
         });
-    }
-
-    fn schedule_task(queue: &mut DelayQueue<String>, uid: &str, delay: Duration) -> Key {
-        queue.insert(String::from(uid), delay)
     }
 
     pub async fn get_next_update_time(&self, uid: &str) -> Option<i64> {
@@ -383,7 +378,7 @@ impl Timer {
 
         run_timer_profile_update_transition(
             || Self::emit_update_event(uid, true),
-            || feat::update_profile(uid, None, false),
+            || feat::update_profile(uid, UpdateTrigger::Scheduled),
             |result| match result {
                 Ok(Ok(_)) => {
                     logging!(debug, Type::Timer, "timer task completed for uid: {}", uid);

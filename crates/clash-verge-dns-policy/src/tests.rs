@@ -1,4 +1,4 @@
-use super::{DnsOverrideState, ProfileDnsSettings, dns_override_source};
+use super::{DnsOverrideState, ProfileDnsSettings, SettingsOrigin, dns_override_source};
 use serde_yaml_ng::Mapping;
 
 fn mapping(yaml: &str) -> Mapping {
@@ -51,13 +51,16 @@ fn dns_override_confirmation_survives_formatting_but_not_a_different_source() {
 fn source_change_during_validation_requires_new_confirmation_but_cannot_undo_a_later_edit() {
     let saved = ProfileDnsSettings::request(true, Some("old".into()), Some("old".into())).unwrap();
     let previous = DnsOverrideState::new("one", Some("old".into()), saved.clone());
-    assert_eq!(previous.reconcile(&saved, true), None);
+    assert_eq!(previous.reconcile(&saved, SettingsOrigin::Explicit), None);
     let state = DnsOverrideState::new("one", Some("new".into()), saved.clone());
     assert_eq!(state.profile_uid(), "one");
     assert!(!state.enabled());
-    assert_eq!(state.reconcile(&saved, true), Some(ProfileDnsSettings::default()));
+    assert_eq!(
+        state.reconcile(&saved, SettingsOrigin::Explicit),
+        Some(ProfileDnsSettings::default())
+    );
     let edited = ProfileDnsSettings::request(true, Some("new".into()), Some("new".into())).unwrap();
-    assert_eq!(state.reconcile(&edited, true), None);
+    assert_eq!(state.reconcile(&edited, SettingsOrigin::Explicit), None);
     assert_eq!(state.into_source().as_deref(), Some("new"));
     assert_eq!(
         ProfileDnsSettings::request(true, Some("new".into()), saved.confirmation)
@@ -71,9 +74,9 @@ fn source_change_during_validation_requires_new_confirmation_but_cannot_undo_a_l
 fn inherited_preference_is_saved_once_only_for_a_named_profile() {
     let inherited = ProfileDnsSettings::request(true, None, None).unwrap();
     let anonymous = DnsOverrideState::new("", None, inherited.clone());
-    assert_eq!(anonymous.reconcile(&inherited, false), None);
+    assert_eq!(anonymous.reconcile(&inherited, SettingsOrigin::Inherited), None);
     let state = DnsOverrideState::new("one", None, inherited.clone());
-    let explicit = state.reconcile(&inherited, false).unwrap();
+    let explicit = state.reconcile(&inherited, SettingsOrigin::Inherited).unwrap();
     assert_eq!(explicit, inherited);
-    assert_eq!(state.reconcile(&explicit, true), None);
+    assert_eq!(state.reconcile(&explicit, SettingsOrigin::Explicit), None);
 }

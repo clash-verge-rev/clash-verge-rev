@@ -29,6 +29,12 @@ impl PrfOption {
     }
 }
 
+#[derive(Default)]
+pub struct RemoteProfileMetadata<'a> {
+    pub name: Option<&'a String>,
+    pub desc: Option<&'a String>,
+}
+
 pub struct RemoteProfileRefresh {
     pub extra: Option<PrfExtra>,
     pub home: Option<String>,
@@ -66,18 +72,18 @@ impl PrfItem {
     pub fn remote(
         uid: String,
         url: String,
-        name: Option<&String>,
+        metadata: RemoteProfileMetadata<'_>,
         suggested_name: Option<std::string::String>,
-        desc: Option<&String>,
         refresh: RemoteProfileRefresh,
     ) -> Self {
-        let name = name
+        let name = metadata
+            .name
             .cloned()
             .or_else(|| suggested_name.map(Into::into))
             .unwrap_or_else(|| "Remote File".into());
         Self {
             name: Some(name),
-            desc: desc.cloned(),
+            desc: metadata.desc.cloned(),
             url: Some(url),
             extra: refresh.extra,
             option: Some(refresh.option),
@@ -98,14 +104,20 @@ impl PrfItem {
     }
 }
 
+pub struct LoadChanges {
+    pub invalid_home_removed: bool,
+}
+
 impl IProfiles {
-    /// Returns true only when an invalid home was removed. Filling defaults alone must not trigger a save.
+    /// Filling defaults alone must not trigger a save.
     pub fn apply_load_defaults(
         &mut self,
         mut next_uid: impl FnMut() -> String,
         valid_home: impl Fn(&str) -> bool,
-    ) -> bool {
-        let mut home_changed = false;
+    ) -> LoadChanges {
+        let mut changes = LoadChanges {
+            invalid_home_removed: false,
+        };
         for item in self.items.get_or_insert_with(Vec::new) {
             item.uid.get_or_insert_with(&mut next_uid);
             if item.itype.as_deref() == Some("remote") {
@@ -116,10 +128,10 @@ impl IProfiles {
             }
             if item.home.as_deref().is_some_and(|home| !valid_home(home)) {
                 item.home = None;
-                home_changed = true;
+                changes.invalid_home_removed = true;
             }
         }
-        home_changed
+        changes
     }
 }
 
@@ -167,9 +179,11 @@ mod tests {
             let item = PrfItem::remote(
                 "R1".into(),
                 "https://example.org/sub".into(),
-                name.as_ref(),
+                RemoteProfileMetadata {
+                    name: name.as_ref(),
+                    desc: desc.as_ref(),
+                },
                 suggested,
-                desc.as_ref(),
                 refresh,
             );
             assert_eq!(item.name.as_deref(), Some(expected));
@@ -222,17 +236,17 @@ items:
                 |home| home.trim() == "keep",
             )
         };
-        assert!(!load(&mut profiles));
+        assert!(!load(&mut profiles).invalid_home_removed);
         let remote = profiles.get_item("d1")?;
         let disabled = profiles.get_item("")?;
         assert_eq!(remote.option.as_ref().and_then(|o| o.allow_auto_update), Some(true));
         assert_eq!(disabled.option.as_ref().and_then(|o| o.allow_auto_update), Some(false));
         assert!(profiles.get_item("L")?.option.is_none());
         profiles.get_item_mut("L")?.home = Some("invalid".into());
-        assert!(load(&mut profiles));
+        assert!(load(&mut profiles).invalid_home_removed);
         assert!(profiles.get_item("L")?.home.is_none());
         assert_eq!(profiles.get_item("d1")?.home.as_deref(), Some(" keep "));
-        assert!(!load(&mut profiles));
+        assert!(!load(&mut profiles).invalid_home_removed);
         assert_eq!(generated, 1);
         Ok(())
     }
