@@ -1,10 +1,12 @@
 use crate::{
     config::{
-        Config, PrfOption, download_subscription, prepare_remote_refresh, profiles::save_remote_refresh,
+        Config, PrfOption, download_subscription, prepare_remote_refresh,
+        profiles::{PROFILE_WRITE_LOCK, save_remote_refresh},
         subscription_proxy,
     },
     core::{
-        CoreManager, handle,
+        CoreManager, Timer, handle,
+        manager::ConfigUpdate,
         notify::{NoticeStatus, Refresh, announce},
         validate::ValidationOutcome,
     },
@@ -44,13 +46,13 @@ async fn should_update_profile(uid: &str, ignore_auto_update: bool) -> Result<Op
 async fn perform_profile_update(
     uid: &str,
     url: &str,
-    profile_options: Option<&PrfOption>,
+    original_profile_options: Option<&PrfOption>,
     overrides: Option<&PrfOption>,
     is_manual_trigger: bool,
-) -> Result<()> {
-    let options = PrfOption::merge(profile_options, overrides);
-    let options = options.as_ref();
-    let configured_proxy = subscription_proxy(options);
+) -> Result<tokio::sync::MutexGuard<'static, ()>> {
+    let effective_options = PrfOption::merge(original_profile_options, overrides);
+    let effective_options = effective_options.as_ref();
+    let configured_proxy = subscription_proxy(effective_options);
     let profiles = Config::profiles().await;
     let profiles_arc = profiles.latest_arc();
     let profile_name = profiles_arc
@@ -95,7 +97,7 @@ async fn perform_profile_update(
             };
             tracing::Span::current().record("strategy", name);
             let started = std::time::Instant::now();
-            let result = download_subscription(url, options, proxy).await;
+            let result = download_subscription(url, effective_options, proxy).await;
             tracing::Span::current().record(elapsed_field, tracing::field::debug(started.elapsed()));
             match &result {
                 Ok(_) => logging!(info, Type::Config, "{success}"),
@@ -113,16 +115,21 @@ async fn perform_profile_update(
     let last_err = match result {
         Ok((strategy, downloaded)) => {
             // A persistence error must not replay a successful download with another transport.
-            let profiles = Config::profiles().await;
-            let snapshot = profiles.latest_arc();
-            let current = snapshot.get_item(uid)?;
-            current.check_remote_source(url)?;
-            let refresh = prepare_remote_refresh(downloaded, options).await?;
-            save_remote_refresh(uid, url, refresh).await?;
+            let refresh = prepare_remote_refresh(downloaded, effective_options);
+            // Serialize the saved source with its reload and selection cleanup, not the download.
+            let write = PROFILE_WRITE_LOCK.lock().await;
+            save_remote_refresh(uid, url, original_profile_options, refresh).await?;
+            if is_manual_trigger {
+                if let Err(error) = Timer::global().refresh_after_manual_save(uid).await {
+                    logging!(error, Type::Timer, "Failed to refresh timer: {error:#}");
+                } else {
+                    handle::Handle::notify_timer_updated(uid);
+                }
+            }
             if !matches!(strategy, Strategy::Configured) {
                 handle::Handle::notice(NoticeStatus::UpdateWithClashProxy, profile_name.as_str());
             }
-            return Ok(());
+            return Ok(write);
         }
         Err(error) => error,
     };
@@ -141,21 +148,25 @@ async fn perform_profile_update(
 pub async fn update_profile(uid: &str, option: Option<&PrfOption>, is_manual_trigger: bool) -> Result<()> {
     let subscription = should_update_profile(uid, is_manual_trigger).await?;
 
-    let profile_persisted = match subscription {
+    let profile_persisted = subscription.is_some();
+    let _write = match subscription {
         Some((url, profile_options)) => {
-            perform_profile_update(uid, &url, profile_options.as_ref(), option, is_manual_trigger).await?;
-            true
+            perform_profile_update(uid, &url, profile_options.as_ref(), option, is_manual_trigger).await?
         }
-        None => false,
+        None => PROFILE_WRITE_LOCK.lock().await,
     };
-    let _write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
     let profiles = Config::profiles().await;
-    let is_current = profiles.latest_arc().current.as_deref() == Some(uid);
+    let snapshot = profiles.latest_arc();
+    let is_current = snapshot.current.as_deref() == Some(uid);
     let should_refresh = is_current || (!profile_persisted && is_manual_trigger);
 
     if should_refresh {
         logging!(debug, Type::Config, "[订阅更新] 更新内核配置");
-        match CoreManager::global().update_config_with_force(is_manual_trigger).await {
+        let update = ConfigUpdate {
+            force: is_manual_trigger,
+            refreshed: (profile_persisted && is_current).then_some((uid, &snapshot)),
+        };
+        match CoreManager::global().update_config(update).await {
             Ok(outcome) if outcome.is_valid() => announce(Refresh::Clash),
             Ok(outcome @ (ValidationOutcome::Skipped { .. } | ValidationOutcome::Busy)) if !is_manual_trigger => {
                 logging!(info, Type::Config, "[订阅更新] 本次配置刷新已跳过: {}", outcome);
