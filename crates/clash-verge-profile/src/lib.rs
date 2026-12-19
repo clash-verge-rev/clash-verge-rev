@@ -6,7 +6,7 @@ mod subscription_schedule;
 pub use construction::{CompanionKind, RemoteProfileRefresh};
 pub use error::{MissingProfileUrl, ProfileNotFound, ProfilePatchError, ProfileSourceChanged};
 pub use policy::{ProxyPreference, RemoteUpdate};
-pub use subscription_schedule::SubscriptionSchedule;
+pub use subscription_schedule::{ScheduleOrigin, SubscriptionSchedule};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -237,6 +237,15 @@ impl IProfiles {
                 options.proxies,
                 options.groups,
             ] {
+                if let Some(uid) = companion_uid.as_deref()
+                    && (matches!(uid, "Merge" | "Script")
+                        || items.iter().any(|item| {
+                            matches!(item.itype.as_deref(), Some("local" | "remote"))
+                                && item.chain_refs().contains(&uid)
+                        }))
+                {
+                    continue;
+                }
                 if let Some(file) = remove_item(items, companion_uid.as_deref()).and_then(|item| item.file) {
                     files.push(file);
                 }
@@ -249,6 +258,7 @@ impl IProfiles {
                 .find(|item| matches!(item.itype.as_deref(), Some("remote" | "local")))
                 .and_then(|item| item.uid.clone());
         }
+        files.retain(|file| !items.iter().any(|item| item.file.as_ref() == Some(file)));
         Ok(ProfileDeletePlan {
             deleting_current,
             files,
@@ -398,6 +408,39 @@ items:
         assert_eq!(profiles.current.as_deref(), Some("local"));
         profiles.patch_current(Some(&String::from("script")));
         assert_eq!(profiles.current.as_deref(), Some("script"));
+    }
+
+    #[test]
+    fn deleting_a_profile_keeps_global_companions() -> Result<(), Box<dyn std::error::Error>> {
+        let mut profiles: IProfiles = serde_yaml_ng::from_str(
+            r"
+items:
+  - {uid: a, type: remote, option: {merge: Merge, script: Script}}
+  - {uid: b, type: local, option: {merge: m, script: s}}
+  - {uid: Merge, type: merge, file: Merge.yaml}
+  - {uid: Script, type: script, file: Script.js}
+",
+        )?;
+        assert!(profiles.remove_item_and_plan_cleanup("a")?.files.is_empty());
+        profiles.get_item("Merge")?;
+        profiles.get_item("Script")?;
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_last_reference_releases_a_companion() -> Result<(), Box<dyn std::error::Error>> {
+        let mut profiles: IProfiles = serde_yaml_ng::from_str(
+            r"
+items:
+  - {uid: a, type: local, option: {script: shared}}
+  - {uid: b, type: remote, option: {script: shared}}
+  - {uid: shared, type: script, file: shared.js}
+",
+        )?;
+        assert!(profiles.remove_item_and_plan_cleanup("a")?.files.is_empty());
+        assert!(profiles.get_item("shared").is_ok());
+        assert_eq!(profiles.remove_item_and_plan_cleanup("b")?.files, ["shared.js"]);
+        Ok(())
     }
 
     #[test]

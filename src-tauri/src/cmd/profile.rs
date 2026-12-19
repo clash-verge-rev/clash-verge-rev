@@ -7,7 +7,7 @@ use crate::{
     config::{
         Config, IProfiles, PrfItem, PrfOption, build_remote_profile,
         profiles::{
-            PROFILE_WRITE_LOCK, append_profile, cleanup_profile_files, patch_profile_item, reorder_profiles,
+            PROFILE_WRITE_LOCK, cleanup_profile_files, patch_profile_item, persist_new_profile, reorder_profiles,
             save_committed_profiles, save_profiles,
         },
         read_profile_item_file,
@@ -71,7 +71,7 @@ pub async fn enhance_profiles() -> CmdResult<ValidationOutcome> {
 #[tracing::instrument(skip_all, level = "info", fields(url = %help::mask_url(&url), uid = tracing::field::Empty))]
 #[specta::specta]
 pub async fn import_profile(url: std::string::String, option: Option<PrfOption>) -> CmdResult {
-    let item = &mut match build_remote_profile(&url, None, None, option.as_ref()).await {
+    let item = match build_remote_profile(&url, None, None, option.as_ref()).await {
         Ok(it) => it,
         Err(e) => {
             logging!(error, Type::Cmd, "[导入订阅] 下载失败: {e:#}");
@@ -79,18 +79,15 @@ pub async fn import_profile(url: std::string::String, option: Option<PrfOption>)
         }
     };
 
-    if let Err(e) = append_profile(item).await {
+    let uid = item.uid.clone();
+    if let Err(e) = persist_new_profile(item).await {
         logging!(error, Type::Cmd, "[导入订阅] 保存配置失败: {e:#}");
         return Err(coded_error("PROFILE_IMPORT_FAILED", e));
     }
 
-    if let Err(e) = save_committed_profiles().await {
-        logging!(error, Type::Cmd, "[导入订阅] 保存配置文件失败: {e:#}");
-        return Err(coded_error("PROFILE_IMPORT_FAILED", e));
-    }
     logging_error!(Type::Timer, Timer::global().refresh().await);
 
-    if let Some(uid) = &item.uid {
+    if let Some(uid) = &uid {
         tracing::Span::current().record("uid", tracing::field::display(uid));
         handle::Handle::notify_profile_changed(uid);
     }
@@ -128,9 +125,6 @@ pub async fn create_profile(item: ProfileCreate, file_data: Option<std::string::
     let file_data = file_data.map(String::from);
     match profiles::create_profile(&item, file_data).await {
         Ok(_) => {
-            save_committed_profiles()
-                .await
-                .with_error_code("PROFILE_CREATE_FAILED")?;
             logging_error!(Type::Timer, Timer::global().refresh().await);
             Ok(())
         }

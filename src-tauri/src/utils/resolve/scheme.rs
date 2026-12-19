@@ -46,20 +46,13 @@ async fn import_subscription(url: &str, name: Option<&String>) {
         profiles.latest_arc().current.is_some()
     };
 
-    let Some(mut item) = fetch_profile_item(url, name).await else {
+    let Some(item) = fetch_profile_item(url, name).await else {
         return;
     };
 
     let uid = item.uid.clone().unwrap_or_default();
-    if let Err(e) = profiles::append_profile(&mut item).await {
+    if let Err(e) = profiles::persist_new_profile(item).await {
         logging!(error, Type::Config, "failed to import subscription url: {:?}", e);
-        Config::profiles().await.discard();
-        handle::Handle::notice(NoticeStatus::ImportSubUrlError, e.to_string());
-        return;
-    }
-
-    if let Err(e) = profiles::save_committed_profiles().await {
-        logging!(error, Type::Config, "failed to save imported subscription: {e:#}");
         handle::Handle::notice(NoticeStatus::ImportSubUrlError, e.to_string());
         return;
     }

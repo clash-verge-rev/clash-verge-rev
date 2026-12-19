@@ -277,6 +277,7 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
     let file = AsyncHandler::spawn_blocking(move || std::fs::File::create(&value)).await??;
     let mut archive = BackupWriter::new(file)?;
 
+    let profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
     if let Ok(mut entries) = fs::read_dir(dirs::app_profiles_dir()?).await {
         while let Some(entry) = entries.next_entry().await? {
             let path = entry.path();
@@ -291,6 +292,9 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
             }
         }
     }
+
+    let profile_index = fs::read(dirs::profiles_path()?).await?;
+    drop(profile_write);
 
     archive
         .start_file(dirs::CLASH_CONFIG)?
@@ -314,9 +318,7 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
             .write_all(&fs::read(&dns_config_path).await?)?;
     }
 
-    archive
-        .start_file(dirs::PROFILE_YAML)?
-        .write_all(&fs::read(dirs::profiles_path()?).await?)?;
+    archive.start_file(dirs::PROFILE_YAML)?.write_all(&profile_index)?;
     archive.finish()?;
     Ok((zip_file_name, zip_path))
 }

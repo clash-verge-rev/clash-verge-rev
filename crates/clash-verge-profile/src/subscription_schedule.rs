@@ -1,15 +1,22 @@
 use super::PrfItem;
 use std::time::Duration;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScheduleOrigin {
+    Startup,
+    Refresh,
+}
+
 /// Scheduling policy for a Profile, independent of the task queue and clock.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SubscriptionSchedule {
     pub interval_minutes: u64,
+    pub updated: Option<usize>,
     pub first_delay: Duration,
 }
 
 impl SubscriptionSchedule {
-    pub fn for_profile(item: &PrfItem, initializing: bool, now: i64) -> Option<Self> {
+    pub fn for_profile(item: &PrfItem, origin: ScheduleOrigin, now: i64) -> Option<Self> {
         let option = item.option.as_ref()?;
         let interval = option.update_interval.filter(|interval| *interval > 0)?;
         if !option.allow_auto_update.unwrap_or(true) {
@@ -18,7 +25,7 @@ impl SubscriptionSchedule {
 
         let mut schedule = Self::new(interval, item.updated, now);
         // Startup historically treats an explicit zero timestamp as overdue.
-        if initializing && item.updated == Some(0) {
+        if origin == ScheduleOrigin::Startup && item.updated == Some(0) {
             schedule.first_delay = Duration::ZERO;
         }
         Some(schedule)
@@ -32,6 +39,7 @@ impl SubscriptionSchedule {
 
         Self {
             interval_minutes,
+            updated,
             first_delay: full.saturating_sub(Duration::from_secs(elapsed)),
         }
     }

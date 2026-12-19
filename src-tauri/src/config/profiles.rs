@@ -1,4 +1,7 @@
-use super::{PrfItem, PrfSelected, prfitem::build_profile};
+use super::{
+    PrfItem, PrfOption, PrfSelected,
+    prfitem::{build_companion, build_profile},
+};
 use crate::core::notify::{Refresh, announce};
 use crate::{
     core::{handle, tray::Tray},
@@ -24,12 +27,14 @@ use std::num::NonZeroUsize;
 use std::{
     collections::{HashMap, HashSet},
     panic::AssertUnwindSafe,
+    path::{Path, PathBuf},
     sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
 use tauri_plugin_mihomo::models::{Proxies, ProxyType};
 use tokio::{
     fs,
+    io::AsyncWriteExt as _,
     sync::{oneshot, watch},
 };
 use tristr::alias::String;
@@ -94,12 +99,11 @@ pub(crate) async fn load_profiles() -> IProfiles {
 }
 
 pub(crate) async fn save_profiles(profiles: &IProfiles) -> Result<()> {
-    help::save_yaml(
-        &dirs::profiles_path()?,
-        profiles,
-        Some("# Profiles Config for Clash Verge"),
-    )
-    .await
+    save_profiles_at(&dirs::profiles_path()?, profiles).await
+}
+
+async fn save_profiles_at(path: &Path, profiles: &IProfiles) -> Result<()> {
+    help::save_yaml(path, profiles, Some("# Profiles Config for Clash Verge")).await
 }
 
 async fn append_item(profiles: &mut IProfiles, item: &mut PrfItem) -> Result<()> {
@@ -147,8 +151,7 @@ pub(crate) async fn current_mapping(profiles: &IProfiles) -> Result<Mapping> {
 use crate::config::Config;
 
 pub(crate) async fn create_profile(item: &PrfItem, file_data: Option<String>) -> Result<()> {
-    let item = &mut build_profile(item, file_data).await?;
-    append_profile(item).await
+    persist_new_profile(build_profile(item, file_data).await?).await
 }
 
 /// Applies `edit` to the committed profiles; commits only when the edit succeeds.
@@ -166,9 +169,68 @@ where
         .await
 }
 
-pub(crate) async fn append_profile(item: &mut PrfItem) -> Result<()> {
+pub(crate) async fn persist_new_profile(item: PrfItem) -> Result<()> {
+    let _write = PROFILE_WRITE_LOCK.lock().await;
     let profiles = Config::profiles().await;
-    append_to_profile_index(&profiles, item).await
+    persist_new_profile_at(&profiles, item, &dirs::app_profiles_dir()?, &dirs::profiles_path()?).await
+}
+
+async fn persist_new_profile_at(
+    profiles: &Draft<IProfiles>,
+    mut item: PrfItem,
+    dir: &Path,
+    index: &Path,
+) -> Result<()> {
+    let mut items = item
+        .option
+        .get_or_insert_default()
+        .prepare_missing_companions(build_companion);
+    items.push(item);
+    profiles
+        .with_data_modify(|mut candidate| async move {
+            let created = stage_new_items(&mut candidate, dir, items).await?;
+            save_profiles_at(index, &candidate).await?;
+            created.commit();
+            Ok((candidate, ()))
+        })
+        .await
+}
+
+struct PendingProfileFiles(Vec<PathBuf>);
+
+impl PendingProfileFiles {
+    fn commit(mut self) {
+        self.0.clear();
+    }
+}
+
+impl Drop for PendingProfileFiles {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            if let Err(error) = std::fs::remove_file(path) {
+                logging!(warn, Type::Config, "Failed to roll back {}: {error}", path.display());
+            }
+        }
+    }
+}
+
+async fn stage_new_items(candidate: &mut IProfiles, dir: &Path, items: Vec<PrfItem>) -> Result<PendingProfileFiles> {
+    let mut created = PendingProfileFiles(Vec::with_capacity(items.len()));
+    for mut item in items {
+        let uid = item.uid.as_deref().context("missing new profile uid")?;
+        if candidate.get_item(uid).is_ok() {
+            bail!("profile uid already exists: {uid}");
+        }
+        let path = dir.join(item.file.as_deref().context("missing new profile file")?);
+        let body = item.file_data.take().context("missing new profile body")?;
+        let file = std::fs::File::create_new(&path).with_context(|| format!("failed to create {}", path.display()))?;
+        created.0.push(path);
+        let mut file = fs::File::from_std(file);
+        file.write_all(body.as_bytes()).await?;
+        file.flush().await?;
+        candidate.append_item(&item);
+    }
+    Ok(created)
 }
 
 pub(super) async fn append_to_profile_index(profiles: &Draft<IProfiles>, item: &mut PrfItem) -> Result<()> {
@@ -206,21 +268,61 @@ pub(crate) async fn save_committed_profiles() -> Result<()> {
     with_profiles_edit(|profiles| async move { save_profiles(&profiles).await.map(|_| profiles) }).await
 }
 
-pub(crate) async fn save_remote_refresh(uid: &str, url: &str, refresh: RemoteProfileRefresh) -> Result<()> {
+pub(crate) async fn save_remote_refresh(
+    uid: &str,
+    url: &str,
+    before_download: Option<&PrfOption>,
+    refresh: RemoteProfileRefresh,
+) -> Result<()> {
     with_profiles_edit(|mut profiles| async move {
         let profile = profiles.get_item_mut(uid)?;
-        profile.apply_remote_refresh(url, refresh.extra, refresh.home, refresh.updated, &refresh.option)?;
+        profile.apply_remote_refresh(url, before_download, &refresh)?;
         let file = profile
             .file
             .get_or_insert_with(|| format!("{}.yaml", help::get_uid("R")).into());
-        let path = dirs::app_profiles_dir()?.join(file.as_str());
-        fs::write(&path, refresh.body.as_bytes())
-            .await
-            .with_context(|| format!("failed to write to file \"{file}\""))?;
-        save_profiles(&profiles).await?;
+        let dir = dirs::app_profiles_dir()?;
+        let path = dir.join(file.as_str());
+        let companions = profile
+            .option
+            .get_or_insert_default()
+            .prepare_missing_companions(build_companion);
+        let created = stage_new_items(&mut profiles, &dir, companions).await?;
+        save_refresh_files(&path, &refresh.body, save_profiles(&profiles)).await?;
+        created.commit();
         Ok(profiles)
     })
     .await
+}
+
+async fn save_refresh_files(path: &Path, body: &str, save_index: impl Future<Output = Result<()>>) -> Result<()> {
+    let target;
+    let path = match fs::symlink_metadata(path).await {
+        Ok(metadata) if metadata.is_symlink() => {
+            target = fs::canonicalize(path).await?;
+            target.as_path()
+        }
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+        _ => path,
+    };
+    let original = match fs::read(path).await {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error).with_context(|| format!("failed to snapshot {}", path.display())),
+    };
+    help::save_yaml_str(path, body, None).await?;
+    if let Err(error) = save_index.await {
+        let rollback = match original {
+            Some(bytes) => help::replace_file(path, &bytes, None).await,
+            None => fs::remove_file(path).await.map_err(Into::into),
+        };
+        if let Err(rollback) = rollback {
+            return Err(error).context(format!(
+                "failed to restore subscription after index save failed: {rollback:#}"
+            ));
+        }
+        return Err(error);
+    }
+    Ok(())
 }
 
 fn selected_group<'a>(snapshot: &'a Proxies, name: &str) -> Option<SelectedGroup<'a>> {
@@ -773,6 +875,102 @@ async fn activate_selected_request(generation: u64, request: ActivationRequest) 
 mod tests {
     use super::*;
     use tauri_plugin_mihomo::models::Proxy;
+
+    #[tokio::test]
+    async fn profile_creation_publishes_only_after_the_index_is_saved() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("profile-create-{}", nanoid::nanoid!()));
+        fs::create_dir(&root).await?;
+        let root = std::mem::DropGuard::new(root, |path| {
+            let _ = std::fs::remove_dir_all(path);
+        });
+        let index = root.join("profiles.yaml");
+        let profiles = Draft::new(IProfiles::default());
+        let item = || {
+            PrfItem::local(
+                "local".into(),
+                &PrfItem::default(),
+                PrfOption::default(),
+                1,
+                "body".into(),
+            )
+        };
+        let body = root.join("local.yaml");
+        fs::write(&body, "existing").await?;
+        assert!(persist_new_profile_at(&profiles, item(), &root, &index).await.is_err());
+        assert_eq!(fs::read_to_string(&body).await?, "existing");
+        assert_eq!(std::fs::read_dir(&*root)?.count(), 1);
+        fs::remove_file(&body).await?;
+
+        fs::create_dir(&index).await?;
+        assert!(persist_new_profile_at(&profiles, item(), &root, &index).await.is_err());
+        assert_eq!(std::fs::read_dir(&*root)?.count(), 1);
+        assert!(profiles.data_arc().items.as_deref().unwrap_or_default().is_empty());
+        assert!(profiles.data_arc().current.is_none());
+
+        fs::remove_dir(&index).await?;
+        persist_new_profile_at(&profiles, item(), &root, &index).await?;
+        let saved: IProfiles = serde_yaml_ng::from_slice(&fs::read(index).await?)?;
+        assert_eq!(saved.current.as_deref(), Some("local"));
+        assert_eq!(profiles.data_arc().current, saved.current);
+        for uid in saved.get_item("local")?.chain_refs() {
+            let file = saved.get_item(uid)?.file.as_deref().context("missing companion file")?;
+            assert!(root.join(file).is_file());
+        }
+        assert_eq!(fs::read_to_string(&body).await?, "body");
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn refresh_preserves_a_linked_subscription() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("profile-link-{}", nanoid::nanoid!()));
+        fs::create_dir(&root).await?;
+        let root = std::mem::DropGuard::new(root, |path| {
+            let _ = std::fs::remove_dir_all(path);
+        });
+        let target = root.join("target");
+        let link = root.join("link");
+        fs::write(&target, "original").await?;
+        std::os::unix::fs::symlink(&target, &link)?;
+        let error = save_refresh_files(&link, "replacement", async {
+            assert_eq!(fs::read(&target).await?, b"replacement");
+            bail!("index failure")
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(error.to_string(), "index failure");
+        assert_eq!(fs::read_link(&link).await?, target);
+        assert_eq!(fs::read(&target).await?, b"original");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn failed_index_save_restores_previous_subscription_or_absence() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("refresh-{}.yaml", nanoid::nanoid!()));
+        for previous in [None, Some(b"original\xff".as_slice())] {
+            if let Some(bytes) = previous {
+                fs::write(&path, bytes).await?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt as _;
+                    fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).await?;
+                }
+            }
+            let result = save_refresh_files(&path, "replacement", async {
+                assert_eq!(fs::read(&path).await?, b"replacement");
+                bail!("index failure")
+            })
+            .await;
+            assert_eq!(result.unwrap_err().to_string(), "index failure");
+            if let Some(bytes) = previous {
+                assert_eq!(fs::read(&path).await?, bytes);
+                fs::remove_file(&path).await?;
+            } else {
+                assert!(!fs::try_exists(&path).await?);
+            }
+        }
+        Ok(())
+    }
 
     fn selected(group: &str, node: &str) -> PrfSelected {
         PrfSelected {
