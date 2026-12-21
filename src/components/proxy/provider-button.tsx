@@ -64,10 +64,10 @@ export const ProviderButton = () => {
       })
 
       await refreshProxy()
-      void mutate(() => syncRuntimeProviders(), {
+      mutate(() => syncRuntimeProviders(), {
         id: 'sync-runtime-providers',
         errorNotice: false,
-      })
+      }).catch(console.error)
 
       showNotice.success(
         'proxies.feedback.notifications.provider.updateSuccess',
@@ -322,7 +322,7 @@ export const ProviderButton = () => {
                       size="small"
                       color="primary"
                       onClick={() => {
-                        updateProvider(key)
+                        void updateProvider(key)
                       }}
                       disabled={isUpdating}
                       sx={{

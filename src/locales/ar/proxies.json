@@ -68,16 +68,20 @@
       }
     },
     "chain": {
+      "overview": "سلاسل الوكلاء",
+      "saved": "المحفوظة",
+      "disconnectAll": "قطع اتصال الكل",
+      "clearUnused": "حذف غير المستخدمة",
+      "confirmClear": "هل تريد حذف السلاسل غير المفعّلة من هذا الملف ({{count}})؟ سيتم الاحتفاظ بالسلاسل المفعّلة.",
       "header": "Chain Proxy Config",
       "warning": "Chain proxy will significantly reduce network speed. If you do not have a clear business need, or do not understand this configuration, keep it disabled.",
       "confirmEnable": "I understand, enable",
-      "keepDisabled": "Keep disabled",
+      "keepDisabled": "إبقاء الميزة معطّلة",
       "empty": "Chain proxy will significantly reduce network speed. If you do not have a clear business need, or do not understand this configuration, keep it disabled.",
       "instruction": "Click nodes in order to add to proxy chain",
       "minimumNodes": "Chain proxy requires at least 2 nodes",
       "minimumNodesHint": "Chain proxy requires at least 2 nodes. Please add one more node.",
-      "connectFailed": "Failed to connect to proxy chain",
-      "disconnectFailed": "Failed to disconnect from proxy chain",
+      "unavailable": "السلسلة غير متاحة. استبدل العُقد المفقودة.",
       "duplicateNode": "Proxy node already exists in chain",
       "entryNode": "مدخل",
       "exitNode": "مخرج"

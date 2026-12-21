@@ -1,0 +1,57 @@
+[tasks.rust-format]
+description = "Run rustfmt on Rust code"
+install_crate = "rustfmt"
+command = "cargo"
+args = ["fmt", "--", "--emit=files"]
+
+[tasks.rust-format-check]
+command = "cargo"
+args = ["fmt", "--all", "--check"]
+
+[tasks.desktop-format-check]
+command = "cargo"
+args = ["fmt", "-p", "clash-verge", "--check"]
+
+[tasks.desktop-format]
+command = "cargo"
+args = ["fmt", "-p", "clash-verge"]
+
+[tasks.rust-cross-check]
+env = { RUSTFLAGS = "-D warnings" }
+command = "cargo"
+args = ["check", "--locked", "--target", "${@}", "--workspace", "--all-features"]
+
+[tasks.rust-scope]
+description = "Plan Rust validation for pending changes or --base REV --head REV"
+command = "node"
+args = ["scripts/checks/run.mjs", "scope", "${@}"]
+
+[tasks.rust-validate]
+description = "Run the Rust plan on this host"
+command = "node"
+args = ["scripts/checks/run.mjs", "validate", "${@}"]
+
+[tasks.desktop-check]
+command = "cargo"
+args = ["check", "--locked", "-p", "clash-verge", "--features", "headless"]
+
+[tasks.desktop-clippy]
+command = "cargo"
+args = ["clippy", "--locked", "-p", "clash-verge", "--no-deps", "--all-targets", "--all-features", "--", "-D", "warnings"]
+
+[tasks.desktop-test]
+command = "cargo"
+args = ["test", "--locked", "-p", "clash-verge", "--all-features"]
+
+[tasks.desktop-validate]
+dependencies = ["desktop-check", "desktop-clippy", "desktop-test"]
+
+[tasks.install-logging-check]
+private = true
+command = "cargo"
+args = ["install", "--git", "https://github.com/clash-verge-rev/clash-verge-logging-check.git"]
+
+[tasks.desktop-logging-check]
+dependencies = ["install-logging-check"]
+cwd = "src-tauri"
+command = "clash-verge-logging-check"

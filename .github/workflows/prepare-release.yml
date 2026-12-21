@@ -61,7 +61,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
 
       - uses: pnpm/action-setup@v6
         if: github.event.action != 'closed'
@@ -76,4 +76,4 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
           RELEASE_CHANNEL: ${{ inputs.channel }}
           RELEASE_COMMAND: ${{ github.event.action == 'closed' && 'publish-pr' || startsWith(github.event.pull_request.head.ref, 'next-dev/') && 'next-dev' || 'prepare' }}
-        run: node scripts-workflow/release.mjs "$RELEASE_COMMAND"
+        run: node scripts/release/release.mjs "$RELEASE_COMMAND"

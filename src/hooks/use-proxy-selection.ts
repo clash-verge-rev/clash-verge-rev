@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 
 import { switchProxyNode } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
+import { isChainNodeName } from '@/types/proxy-view'
 
 interface ProxySelectionOptions {
   onError?: (error: any) => void
@@ -21,7 +22,10 @@ export const useProxySelection = (options: ProxySelectionOptions = {}) => {
       try {
         await mutate(
           () => switchProxyNode(groupName, proxyName, fixed === proxyName),
-          { id: `select-proxy-node:${groupName}`, errorNotice: false },
+          {
+            id: `select-proxy-node:${groupName}`,
+            errorNotice: isChainNodeName(proxyName) ? undefined : false,
+          },
         )
       } catch (error) {
         console.error(

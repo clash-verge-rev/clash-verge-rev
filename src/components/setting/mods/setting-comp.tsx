@@ -10,6 +10,7 @@ import {
 import CircularProgress from '@mui/material/CircularProgress'
 import React, { ReactNode, useState } from 'react'
 
+import { showNotice } from '@/services/notice-service'
 import isAsyncFunction from '@/utils/is-async-function'
 
 interface ItemProps {
@@ -39,14 +40,16 @@ export const SettingItem: React.FC<ItemProps> = ({
   )
 
   const [isLoading, setIsLoading] = useState(false)
-  const handleClick = () => {
-    if (onClick) {
-      if (isAsyncFunction(onClick)) {
-        setIsLoading(true)
-        onClick()!.finally(() => setIsLoading(false))
-      } else {
-        onClick()
-      }
+  const handleClick = async () => {
+    if (!onClick) return
+    const loading = isAsyncFunction(onClick)
+    if (loading) setIsLoading(true)
+    try {
+      await onClick()
+    } catch (error) {
+      showNotice.error(error)
+    } finally {
+      if (loading) setIsLoading(false)
     }
   }
 

@@ -76,7 +76,7 @@ const SettingClash = ({ onError }: Props) => {
   const tunnelRef = useRef<DialogRef>(null)
 
   const onChangeData = (patch: Partial<IConfigData>) => {
-    mutateClash((old) => ({ ...old!, ...patch }), false)
+    mutateClash((old) => ({ ...old!, ...patch }), false).catch(console.error)
   }
   const onUpdateGeo = async () => {
     try {
@@ -114,7 +114,7 @@ const SettingClash = ({ onError }: Props) => {
           setDnsConfirmation(null)
         }
         mutateVerge()
-        mutateClash()
+        mutateClash().catch(console.error)
       } catch (err: any) {
         showNotice.error(err)
       } finally {

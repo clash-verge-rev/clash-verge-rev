@@ -12,7 +12,6 @@ permissions: write-all
 env:
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: short
-  HUSKY: 0
 concurrency:
   group: release-publication
   cancel-in-progress: false
@@ -46,19 +45,19 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
       - name: Validate source and publish the approved snapshot
         id: source
         env:
           RELEASE_COMMAND: ${{ github.event_name == 'push' && 'validate-tag' || 'publish' }}
-        run: node scripts-workflow/release.mjs "$RELEASE_COMMAND"
+        run: node scripts/release/release.mjs "$RELEASE_COMMAND"
 
       - name: Create or reuse draft release
         id: draft
         env:
           RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
           SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
-        run: node scripts-workflow/release.mjs prepare-draft
+        run: node scripts/release/release.mjs prepare-draft
 
   update_tag:
     name: Publish Completed Release
@@ -82,11 +81,11 @@ jobs:
           ref: ${{ needs.prepare_release.outputs.source_sha }}
 
       - name: Group changelog platforms
-        run: bash ./scripts-workflow/group_platforms.sh
+        run: bash ./scripts/release/group-platforms.sh
 
       - name: Fetch UPDATE logs
         id: fetch_update_logs
-        run: bash ./scripts/extract_update_logs.sh
+        run: bash ./scripts/release/extract-update-logs.sh
         shell: bash
 
       - name: Set Env
@@ -142,7 +141,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE_SHA: ${{ needs.prepare_release.outputs.source_sha }}
-        run: node scripts-workflow/release.mjs verify-target
+        run: node scripts/release/release.mjs verify-target
 
       - name: Publish Release
         env:
@@ -231,7 +230,7 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
           cache: 'pnpm'
 
       - name: Pnpm install and check
@@ -240,7 +239,7 @@ jobs:
           pnpm run prebuild ${{ matrix.target }}
 
       - name: Tauri build
-        uses: tauri-apps/tauri-action@v1.0.0
+        uses: tauri-apps/tauri-action@v1.0.1
         env:
           NODE_OPTIONS: '--max_old_space_size=4096'
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -330,7 +329,7 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
           cache: 'pnpm'
 
       - name: Pnpm install and check
@@ -461,7 +460,7 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
           cache: 'pnpm'
 
       - name: Pnpm install and check
@@ -477,7 +476,7 @@ jobs:
           Rename-Item .\src-tauri\webview2.${{ matrix.arch }}.json tauri.windows.conf.json
 
       - name: Tauri build
-        uses: tauri-apps/tauri-action@v1.0.0
+        uses: tauri-apps/tauri-action@v1.0.1
         env:
           NODE_OPTIONS: '--max_old_space_size=4096'
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -542,14 +541,14 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
       - uses: pnpm/action-setup@v6
         with:
           run_install: false
       - name: Prepare version and changelog PR
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
-          node scripts-workflow/release.mjs next-dev
+          node scripts/release/release.mjs next-dev
 
   release-update:
     if: ${{ needs.update_tag.outputs.channel == 'stable' }}
@@ -565,7 +564,7 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
 
       - uses: pnpm/action-setup@v6
         name: Install pnpm
@@ -593,7 +592,7 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
 
       - uses: pnpm/action-setup@v6
         name: Install pnpm
@@ -651,17 +650,17 @@ jobs:
           ref: ${{ needs.update_tag.outputs.source_sha }}
 
       - name: Group changelog platforms
-        run: bash ./scripts-workflow/group_platforms.sh
+        run: bash ./scripts/release/group-platforms.sh
 
       - name: Fetch UPDATE logs
         id: fetch_update_logs
-        run: bash ./scripts/extract_update_logs.sh
+        run: bash ./scripts/release/extract-update-logs.sh
         shell: bash
 
       - name: Install Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
 
       - uses: pnpm/action-setup@v6
         name: Install pnpm
@@ -720,7 +719,7 @@ jobs:
           EOF
 
       - name: Send Telegram Notification
-        run: node scripts/telegram.mjs
+        run: node scripts/release/telegram.mjs
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           BUILD_TYPE: release

@@ -50,7 +50,7 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
 
   // 对话框打开时初始化配置
   useSettingDialog(ref, 'controller-viewer', open, () => ({
-    open: async () => {
+    open: () => {
       setOpen(true)
       setController(clashInfo?.server || '')
       setSecret(clashInfo?.secret || '')

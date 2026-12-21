@@ -1,14 +1,25 @@
-use super::CmdResult;
+use super::{CmdResult, CommandFailure};
 use crate::{cmd::StringifyErr as _, config::Config, core::handle::Handle};
 use clash_verge_proxy_view::ProxyViewV1;
 
-/// Merges one selection pair into fresh backend state to avoid stale-list overwrites.
+fn selection_error(error: anyhow::Error) -> CommandFailure {
+    if error.is::<crate::feat::UnavailableChainNode>() {
+        CommandFailure::coded("PROXY_CHAIN_UNAVAILABLE", error)
+    } else {
+        CommandFailure::plain(error)
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
-pub async fn record_selected_node(group_name: String, node: String) -> CmdResult<()> {
-    crate::config::profiles::record_selected_node(&group_name, &node)
+pub async fn set_proxy_chain(
+    profile_uid: String,
+    group_names: Vec<tristr::alias::String>,
+    action: crate::feat::ChainAction,
+) -> CmdResult<Vec<tristr::alias::String>> {
+    crate::feat::set_proxy_chain(&profile_uid, &group_names, action)
         .await
-        .stringify_err()
+        .map_err(selection_error)
 }
 
 #[tauri::command]
@@ -16,7 +27,7 @@ pub async fn record_selected_node(group_name: String, node: String) -> CmdResult
 pub async fn switch_proxy_node(group_name: String, proxy_name: String, unfix: bool) -> CmdResult<()> {
     crate::feat::switch_proxy_node(&group_name, &proxy_name, unfix)
         .await
-        .stringify_err()
+        .map_err(selection_error)
 }
 
 #[tauri::command]
@@ -26,7 +37,7 @@ pub async fn get_proxy_view() -> CmdResult<ProxyViewV1> {
     let mihomo = Handle::mihomo();
     crate::feat::proxy_view::load_proxy_view(
         runtime.config.as_ref(),
-        mihomo.get_proxies(),
+        crate::feat::selectable_proxies(),
         mihomo.get_proxy_providers(),
     )
     .await

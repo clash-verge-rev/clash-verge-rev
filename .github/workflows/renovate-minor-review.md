@@ -45,7 +45,7 @@ steps:
     with:
       ref: ${{ github.sha }}
       persist-credentials: false
-      sparse-checkout: scripts-workflow
+      sparse-checkout: scripts/ci
   - name: Validate minor update scope and load base rules
     uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
     env:
@@ -54,7 +54,7 @@ steps:
     with:
       script: |
         const fs = require('fs');
-        const { isRenovate, minorUpdates, versionKey } = await import(`${process.env.GITHUB_WORKSPACE}/scripts-workflow/renovate-assist.mjs`);
+        const { isRenovate, minorUpdates, versionKey } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/renovate-assist.mjs`);
         const root = '/tmp/gh-aw/agent';
         const snapshot = JSON.parse(fs.readFileSync(`${root}/pr-context.json`, 'utf8'));
         const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: Number(process.env.PR_NUMBER) });

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PendingFailure } from '@/services/cmds'
 import { showNotice, syncSidecarFailure } from '@/services/notice-service'
 import {
+  useAppReads,
   usePendingFailureList,
   useSidecarFailure,
 } from '@/store/app-store-context'
@@ -31,7 +32,7 @@ const windowIsWatched = async () => {
 
 /** Show each pending failure sequence once when the window can be read. */
 export const usePendingFailures = () => {
-  const failures = usePendingFailureList()
+  const reads = useAppReads()
   const sidecarFailure = useSidecarFailure()
   const shownSequencesRef = useRef(new Map<string, number>())
 
@@ -40,21 +41,31 @@ export const usePendingFailures = () => {
   }, [sidecarFailure])
 
   useEffect(() => {
-    const asToast = failures.filter(
-      (failure) => !CODES_SHOWN_AS_A_DIALOG.has(failure.code),
-    )
-    if (asToast.length === 0) return
-
-    void windowIsWatched().then((watched) => {
-      if (!watched) return
-      for (const failure of asToast) {
-        const shown = shownSequencesRef.current.get(failure.code)
-        if (shown !== undefined && shown >= failure.sequence) continue
-        shownSequencesRef.current.set(failure.code, failure.sequence)
-        showNotice.error({ code: failure.code, detail: failure.detail })
-      }
+    let active = true
+    let snapshotRevision = 0
+    const unsubscribe = reads.subscribePendingFailures((failures) => {
+      const revision = ++snapshotRevision
+      if (!failures) return
+      const asToast = failures.filter(
+        (failure) => !CODES_SHOWN_AS_A_DIALOG.has(failure.code),
+      )
+      if (asToast.length === 0) return
+      void windowIsWatched().then((watched) => {
+        if (!active || revision !== snapshotRevision || !watched) return
+        for (const failure of asToast) {
+          const shown = shownSequencesRef.current.get(failure.code)
+          if (shown !== undefined && shown >= failure.sequence) continue
+          shownSequencesRef.current.set(failure.code, failure.sequence)
+          showNotice.error({ code: failure.code, detail: failure.detail })
+        }
+      })
     })
-  }, [failures])
+
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [reads])
 }
 
 /** Return the oldest undismissed failure owned by the dialog. */

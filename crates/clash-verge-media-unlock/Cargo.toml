@@ -3,6 +3,9 @@ name = "clash-verge-media-unlock"
 version = "0.1.0"
 edition = "2024"
 
+[package.metadata.cvr]
+platform = "portable"
+
 [dependencies]
 specta = { version = "=2.0.0-rc.26", features = ["derive", "function"] }
 clash-verge-logging = { workspace = true }

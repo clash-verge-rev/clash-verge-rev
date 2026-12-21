@@ -31,7 +31,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
 
       - name: Sync Mihomo version
         id: sync
@@ -40,7 +40,7 @@ jobs:
         run: |
           args=()
           if [[ "$DRY_RUN" == 'true' ]]; then args+=(--dry-run); fi
-          node scripts/sync-mihomo-version.mjs "${args[@]}"
+          node scripts/ci/sync-mihomo-version.mjs "${args[@]}"
 
       - name: Create labeled PR and enqueue
         if: steps.sync.outputs.changed == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)

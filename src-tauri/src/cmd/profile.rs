@@ -165,7 +165,7 @@ pub async fn delete_profile(index: std::string::String) -> CmdResult {
             let should_update = plan.deleting_current;
             let guard = if should_update {
                 match CoreManager::global()
-                    .update_config_forced_with_profiles(&candidate, &original)
+                    .update_config_forced_with_profiles(&candidate, &original, &[])
                     .await?
                 {
                     Ok(guard) => Some(guard),
@@ -417,17 +417,7 @@ pub async fn patch_profile(index: std::string::String, profile: ProfilePatch) ->
     let profile: PrfItem = profile.into();
     let index: String = index.into();
     let profiles = Config::profiles().await;
-    let should_refresh_timer = if let Ok(old_profile) = profiles.latest_arc().get_item(&index)
-        && let Some(new_option) = profile.option.as_ref()
-    {
-        let old_interval = old_profile.option.as_ref().and_then(|o| o.update_interval);
-        let new_interval = new_option.update_interval;
-        let old_allow_auto_update = old_profile.option.as_ref().and_then(|o| o.allow_auto_update);
-        let new_allow_auto_update = new_option.allow_auto_update;
-        (old_interval != new_interval) || (old_allow_auto_update != new_allow_auto_update)
-    } else {
-        false
-    };
+    let should_refresh_timer = profiles.latest_arc().patch_changes_timer(&index, &profile);
 
     // Prevent an in-flight restore from overwriting a newer UI or chain selection.
     let records_a_selection = profile.selected.is_some();

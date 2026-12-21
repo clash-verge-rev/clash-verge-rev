@@ -215,6 +215,7 @@ impl CoreManager {
         &self,
         candidate: &IProfiles,
         rollback: &IProfiles,
+        selections: &[(String, Option<String>)],
     ) -> Result<std::result::Result<ConfigUpdateGuard<'_>, ValidationOutcome>> {
         if handle::Handle::global().is_exiting() {
             return Ok(Err(ValidationOutcome::Skipped {
@@ -244,6 +245,21 @@ impl CoreManager {
             crate::config::profiles::restore_selected_nodes().await;
             return Ok(Err(outcome));
         }
+        for (group, node) in selections {
+            let mihomo = handle::Handle::mihomo();
+            let result = match node {
+                Some(node) => mihomo.select_node_for_group(group, node).await,
+                None => match mihomo.get_proxy_by_name(group).await {
+                    Ok(proxy) if proxy.proxy_type == tauri_plugin_mihomo::models::ProxyType::Selector => Ok(()),
+                    Ok(_) => mihomo.unfixed_proxy(group).await,
+                    Err(error) => Err(error),
+                },
+            };
+            if let Err(error) = result {
+                self.restore_profile_config(rollback).await?;
+                return Err(error.into());
+            }
+        }
         match save_profiles(candidate).await {
             Ok(()) => {
                 tracing::Span::current().record("outcome", "committed");
@@ -258,7 +274,9 @@ impl CoreManager {
     }
 
     async fn restore_profile_config(&self, profiles: &IProfiles) -> Result<()> {
-        let outcome = self.perform_config_update(Some(profiles)).await?;
+        let outcome = PROFILE_SELECTIONS_PENDING_COMMIT
+            .scope(true, self.perform_config_update(Some(profiles)))
+            .await?;
         if outcome.is_valid() {
             crate::config::profiles::restore_selected_nodes().await;
             handle::Handle::refresh_clash();
@@ -304,24 +322,6 @@ impl CoreManager {
             return Ok(ValidationOutcome::invalid_from_message(message));
         }
 
-        self.validate_and_apply(transaction).await
-    }
-
-    pub(crate) async fn update_runtime_config<F>(&self, f: F) -> Result<ValidationOutcome>
-    where
-        F: FnOnce(&mut IRuntime),
-    {
-        if !self.try_start_config_update() {
-            logging!(debug, Type::Core, "Configuration update is already running");
-            return Ok(ValidationOutcome::Busy);
-        }
-        let _config_update = DropGuard::new((), |()| {
-            self.finish_config_update();
-        });
-
-        let runtime = Config::runtime().await;
-        let transaction = DraftTransaction::begin(vec![&runtime])?;
-        runtime.edit_draft(f);
         self.validate_and_apply(transaction).await
     }
 
@@ -465,7 +465,18 @@ impl CoreManager {
     }
 
     async fn reload_config(&self, path: &str) -> Result<(), MihomoError> {
-        handle::Handle::mihomo().reload_config(true, path).await
+        handle::Handle::mihomo().reload_config(true, path).await?;
+        // A hot reload can reset the parent selector even if the chain itself is still selected.
+        let profiles = Config::profiles().await;
+        let committed = profiles.data_arc();
+        if Arc::ptr_eq(&committed, &profiles.latest_arc())
+            && let Some(uid) = &committed.current
+            && let Ok(item) = committed.get_item(uid)
+            && item.selected_chains().next().is_some()
+        {
+            self.restore_selected_nodes().await;
+        }
+        Ok(())
     }
 }
 

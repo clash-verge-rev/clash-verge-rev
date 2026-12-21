@@ -1,0 +1,37 @@
+[tasks.format-staged-rust]
+private = true
+command = "node"
+args = ["scripts/checks/run.mjs", "format-staged"]
+
+[tasks.pre-commit]
+description = "Pre-commit checks: format only"
+dependencies = ["format-staged-rust"]
+script_runner = "@duckscript"
+script = '''
+# frontend checks
+cm_run_task frontend-format
+
+# changelog platform grouping
+has_changelog = exec git diff --cached --quiet -- Changelog.md
+if eq ${has_changelog.code} 1
+  grouped = exec bash scripts/release/group-platforms.sh
+  if not eq ${grouped.code} 0
+    echo "Changelog platform grouping failed"
+    exit 1
+  end
+  exec git add Changelog.md
+end
+'''
+
+[tasks.contract-generate]
+command = "node"
+args = ["scripts/contract/generate.mjs"]
+
+[tasks.contract-check]
+command = "node"
+args = ["scripts/contract/generate.mjs", "--check"]
+
+[tasks.pre-push]
+description = "Validate the ref updates supplied by Git on stdin"
+command = "node"
+args = ["scripts/checks/run.mjs", "pre-push"]

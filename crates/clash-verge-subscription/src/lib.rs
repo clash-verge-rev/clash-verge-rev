@@ -1,13 +1,15 @@
 mod deep_link;
 mod error;
+mod masking;
 
 pub use deep_link::{SubscriptionLink, decode_subscription_link};
 pub use error::SubscriptionError;
+pub use masking::{mask_err, mask_url};
 
 use http::HeaderMap;
 use percent_encoding::percent_decode_str;
 use serde_yaml_ng::Mapping;
-use url::Url;
+use url::{Url, form_urlencoded};
 
 pub struct SubscriptionDocument<'a> {
     pub body: &'a str,
@@ -22,6 +24,20 @@ pub struct SubscriptionUsage {
     pub download: u64,
     pub total: u64,
     pub expire: u64,
+}
+
+/// Some providers append parameters to the path with `&` instead of `?`.
+pub fn parse_subscription_url(input: &str) -> Result<Url, url::ParseError> {
+    let mut url = Url::parse(input)?;
+    if url.query().is_none()
+        && let Some(index) = url.path().find('&')
+    {
+        let path = url.path().to_owned();
+        url.set_path(&path[..index]);
+        url.query_pairs_mut()
+            .extend_pairs(form_urlencoded::parse(&path.as_bytes()[index + 1..]));
+    }
+    Ok(url)
 }
 
 pub fn decode_subscription<'a>(
@@ -167,6 +183,17 @@ fn parse_usage_value(field: &str) -> Option<u64> {
 mod tests {
     use super::*;
     use http::HeaderValue;
+
+    #[test]
+    fn repairs_path_parameters_only_without_a_query() -> Result<(), url::ParseError> {
+        let url = parse_subscription_url("https://example.com/a%26b&x=%2B+y&x=a%20b#part")?;
+        assert_eq!(url.as_str(), "https://example.com/a%26b?x=%2B+y&x=a+b#part");
+
+        for input in ["https://example.com/a&b?", "https://example.com/a&b?x=1#part"] {
+            assert_eq!(parse_subscription_url(input)?.as_str(), input);
+        }
+        Ok(())
+    }
 
     #[test]
     fn decodes_metadata_and_preserves_provider_only_yaml() -> Result<(), Box<dyn std::error::Error>> {

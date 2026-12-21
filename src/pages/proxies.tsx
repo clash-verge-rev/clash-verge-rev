@@ -1,34 +1,24 @@
-import { LanOutlined, LanRounded, WarningRounded } from '@mui/icons-material'
-import { Box, Button, ButtonGroup, Typography } from '@mui/material'
-import { useLockFn } from 'ahooks'
-import { useEffect, useState } from 'react'
+import { WarningRounded } from '@mui/icons-material'
+import { Box, Button, ButtonGroup } from '@mui/material'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { BaseDialog, BasePage, TooltipIcon } from '@/components/base'
+import {
+  BaseEmpty,
+  BaseLoading,
+  BasePage,
+  TooltipIcon,
+} from '@/components/base'
 import { ProviderButton } from '@/components/proxy/provider-button'
-import {
-  parseChainConfigItems,
-  type ProxyChainItem,
-} from '@/components/proxy/proxy-chain-model'
+import { ProxyChainButton } from '@/components/proxy/proxy-chain-button'
 import { ProxyGroups } from '@/components/proxy/proxy-groups'
-import {
-  useAppRefreshers,
-  useClashConfigData,
-} from '@/providers/app-data-context'
-import {
-  getRuntimeProxyChainConfig,
-  patchClashMode,
-  updateProxyChainConfigInRuntime,
-} from '@/services/cmds'
-import { mutate } from '@/services/mutate'
-import { showNotice } from '@/services/notice-service'
-import { debugLog } from '@/utils/debug'
+import { CLASH_MODES } from '@/hooks/clash-mode'
+import { useClashModeController } from '@/hooks/use-clash-mode-controller'
+import { useLocalStorage } from '@/hooks/use-local-storage'
+import { useProfiles } from '@/hooks/use-profiles'
 
-const MODES = ['rule', 'global', 'direct'] as const
-type Mode = (typeof MODES)[number]
-const MODE_SET = new Set<string>(MODES)
-const isMode = (value: unknown): value is Mode =>
-  typeof value === 'string' && MODE_SET.has(value)
+const readGroup = (value: string): string =>
+  value.startsWith('"') ? JSON.parse(value) : value
 
 const ProxyPage = () => {
   const { t } = useTranslation()
@@ -42,105 +32,43 @@ const ProxyPage = () => {
       return false
     }
   })
-  const [chainConfirmOpen, setChainConfirmOpen] = useState(false)
 
-  const [chainConfigItems, setChainConfigItems] = useState<
-    ProxyChainItem[] | null
-  >(null)
-
-  const { clashConfig } = useClashConfigData()
-  const { refreshClashConfig } = useAppRefreshers()
-
-  const normalizedMode = clashConfig?.mode?.toLowerCase()
-  const curMode = isMode(normalizedMode) ? normalizedMode : undefined
+  const { currentMode, isPending, onChangeMode } = useClashModeController()
+  const { current } = useProfiles()
+  const [selectedGroup, setSelectedGroup] = useLocalStorage(
+    `proxy-chain-group:${current?.uid}`,
+    '',
+    readGroup,
+  )
+  const [target, setTarget] = useState<{
+    uid: string
+    editorMode: string
+    mode: string
+  }>()
+  const editorMode =
+    target && target.uid === current?.uid && target.mode === currentMode
+      ? target.editorMode
+      : undefined
   const chainWarning = t('proxies.page.chain.warning')
 
-  const onChangeMode = useLockFn(async (mode: Mode) => {
-    try {
-      // patchClashMode 在后端 PATCH 失败时会 reject，需提示用户而非静默失败
-      await mutate(() => patchClashMode(mode), {
-        id: 'patch-clash-mode',
-        errorNotice: false,
-      })
-      await refreshClashConfig()
-    } catch (error) {
-      showNotice.error(error)
-    }
-  })
-
   const applyChainMode = (enabled: boolean) => {
+    if (!enabled) setTarget(undefined)
     setIsChainMode(enabled)
-    if (!enabled) setChainConfigItems(null)
     localStorage.setItem('proxy-chain-mode-enabled', enabled.toString())
   }
 
-  const onExitChainMode = useLockFn(async () => {
-    // 退出链式代理模式时，清除链式代理配置
-    try {
-      debugLog('Exiting chain mode, clearing chain configuration')
-      const result = await mutate(() => updateProxyChainConfigInRuntime(null), {
-        id: 'update-proxy-chain-runtime',
-        errorNotice: false,
-      })
-      if (!result.ok) return
-      debugLog('Chain configuration cleared successfully')
-    } catch (error) {
-      console.error('Failed to clear chain configuration:', error)
-      showNotice.error(error)
-      return
-    }
-    applyChainMode(false)
-  })
-
-  const onToggleChainMode = () => {
-    if (isChainMode) onExitChainMode().catch(() => {})
-    else setChainConfirmOpen(true)
+  const openGroup = (group: string) => {
+    if (!current?.uid || !currentMode) return
+    if (group !== 'GLOBAL') setSelectedGroup(group)
+    setTarget({
+      uid: current.uid,
+      editorMode: group === 'GLOBAL' ? 'global' : 'rule',
+      mode: currentMode,
+    })
+    if (!isChainMode) applyChainMode(true)
   }
 
-  // 当开启链式代理模式时，获取配置数据
-  useEffect(() => {
-    if (!isChainMode) return
-
-    let cancelled = false
-
-    const fetchChainConfig = async () => {
-      try {
-        const exitNode = localStorage.getItem('proxy-chain-exit-node')
-
-        if (!exitNode) {
-          console.error('No proxy chain exit node found in localStorage')
-          if (!cancelled) {
-            setChainConfigItems([])
-          }
-          return
-        }
-
-        const configData = await getRuntimeProxyChainConfig(exitNode)
-        if (!cancelled) {
-          setChainConfigItems(
-            configData ? parseChainConfigItems(configData) : [],
-          )
-        }
-      } catch (error) {
-        console.error('Failed to get runtime proxy chain config:', error)
-        if (!cancelled) {
-          setChainConfigItems([])
-        }
-      }
-    }
-
-    fetchChainConfig().catch(() => {})
-
-    return () => {
-      cancelled = true
-    }
-  }, [isChainMode])
-
-  useEffect(() => {
-    if (normalizedMode && !isMode(normalizedMode)) {
-      onChangeMode('rule').catch(() => {})
-    }
-  }, [normalizedMode, onChangeMode])
+  const onExitChainMode = () => applyChainMode(false)
 
   return (
     <BasePage
@@ -170,11 +98,14 @@ const ProxyPage = () => {
           <ProviderButton />
 
           <ButtonGroup size="small">
-            {MODES.map((mode) => (
+            {CLASH_MODES.map((mode) => (
               <Button
                 key={mode}
-                variant={mode === curMode ? 'contained' : 'outlined'}
-                onClick={() => onChangeMode(mode)}
+                variant={mode === currentMode ? 'contained' : 'outlined'}
+                onClick={() => {
+                  setTarget(undefined)
+                  return onChangeMode(mode)
+                }}
                 sx={{ textTransform: 'capitalize' }}
               >
                 {t(`proxies.page.modes.${mode}`)}
@@ -182,45 +113,29 @@ const ProxyPage = () => {
             ))}
           </ButtonGroup>
 
-          <Button
-            size="small"
-            variant={isChainMode ? 'contained' : 'outlined'}
-            onClick={onToggleChainMode}
-            sx={{ ml: 1 }}
-            startIcon={
-              isChainMode ? (
-                <LanRounded fontSize="small" />
-              ) : (
-                <LanOutlined fontSize="small" />
-              )
-            }
-          >
-            {t('proxies.page.actions.toggleChain')}
-          </Button>
+          <ProxyChainButton
+            key={current?.uid}
+            profile={current}
+            editing={isChainMode}
+            onToggle={applyChainMode}
+            onOpenGroup={openGroup}
+          />
         </Box>
       }
     >
-      <ProxyGroups
-        mode={curMode ?? 'rule'}
-        isChainMode={isChainMode}
-        chainConfigItems={chainConfigItems}
-        onExitChainMode={onExitChainMode}
-      />
-      <BaseDialog
-        open={chainConfirmOpen}
-        title={t('proxies.page.actions.toggleChain')}
-        okBtn={t('proxies.page.chain.confirmEnable')}
-        cancelBtn={t('proxies.page.chain.keepDisabled')}
-        contentSx={{ width: { xs: 320, sm: 420 } }}
-        onCancel={() => setChainConfirmOpen(false)}
-        onClose={() => setChainConfirmOpen(false)}
-        onOk={() => {
-          setChainConfirmOpen(false)
-          applyChainMode(true)
-        }}
-      >
-        <Typography variant="body2">{chainWarning}</Typography>
-      </BaseDialog>
+      {currentMode ? (
+        <ProxyGroups
+          mode={editorMode ?? currentMode}
+          chainGroup={selectedGroup}
+          onGroupSelect={setSelectedGroup}
+          isChainMode={isChainMode}
+          onExitChainMode={onExitChainMode}
+        />
+      ) : isPending ? (
+        <BaseLoading />
+      ) : (
+        <BaseEmpty textKey="home.components.clashMode.errors.communication" />
+      )}
     </BasePage>
   )
 }

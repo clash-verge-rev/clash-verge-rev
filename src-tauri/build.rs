@@ -3,9 +3,9 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
-        && std::env::var_os("CARGO_FEATURE_CLIPPY").is_some()
+        && cfg!(feature = "headless")
     {
-        // Clippy skips Tauri's resource, so test harnesses still need Common Controls v6.
+        // Headless builds skip Tauri's resources but still need Common Controls v6.
         let out_dir = std::env::var_os("OUT_DIR").ok_or_else(|| std::io::Error::other("OUT_DIR is not set"))?;
         let manifest_path = std::path::PathBuf::from(out_dir).join("windows-test-manifest.xml");
         std::fs::write(
@@ -31,13 +31,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("cargo:rustc-link-arg=/MANIFESTINPUT:{manifest_display}");
     }
 
-    #[cfg(feature = "clippy")]
-    {
-        println!("cargo:warning=Skipping tauri_build during Clippy");
+    if !cfg!(feature = "headless") {
+        tauri_build::build();
     }
-
-    #[cfg(not(feature = "clippy"))]
-    tauri_build::build();
 
     Ok(())
 }

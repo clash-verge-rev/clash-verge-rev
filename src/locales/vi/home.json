@@ -1,0 +1,159 @@
+{
+  "page": {
+    "tooltips": {
+      "lightweightMode": "Chế độ nhẹ",
+      "manual": "Hướng dẫn",
+      "settings": "Cài đặt trang chủ"
+    },
+    "cards": {
+      "trafficStats": "Thống kê lưu lượng",
+      "networkSettings": "Cài đặt mạng",
+      "proxyMode": "Chế độ proxy"
+    },
+    "settings": {
+      "cards": {
+        "profile": "Thẻ cấu hình",
+        "currentProxy": "Thẻ proxy hiện tại",
+        "network": "Thẻ cài đặt mạng",
+        "proxyMode": "Thẻ chế độ proxy",
+        "traffic": "Thẻ thống kê lưu lượng",
+        "tests": "Thẻ kiểm tra website",
+        "ip": "Thẻ thông tin IP",
+        "clashInfo": "Thẻ thông tin Clash",
+        "systemInfo": "Thẻ thông tin hệ thống"
+      },
+      "title": "Cài đặt trang chủ"
+    },
+    "title": "Trang chủ"
+  },
+  "components": {
+    "proxyTun": {
+      "status": {
+        "systemProxyEnabled": "Đã bật proxy hệ thống",
+        "systemProxyDisabled": "Đã tắt proxy hệ thống",
+        "tunModeServiceRequired": "Chế độ TUN cần dịch vụ hệ thống",
+        "tunModeEnabled": "Đã bật chế độ TUN",
+        "tunModeDisabled": "Đã tắt chế độ TUN"
+      },
+      "tooltips": {
+        "systemProxy": "Thông tin proxy hệ thống",
+        "tunMode": "Thông tin chặn bắt của chế độ TUN"
+      }
+    },
+    "clashInfo": {
+      "title": "Thông tin Clash",
+      "fields": {
+        "coreVersion": "Phiên bản core",
+        "systemProxyAddress": "Địa chỉ proxy hệ thống",
+        "mixedPort": "Cổng hỗn hợp",
+        "uptime": "Thời gian hoạt động",
+        "rulesCount": "Số lượng quy tắc"
+      }
+    },
+    "systemInfo": {
+      "title": "Thông tin hệ thống",
+      "fields": {
+        "osInfo": "Thông tin hệ điều hành",
+        "autoLaunch": "Tự khởi động",
+        "runningMode": "Chế độ chạy",
+        "lastCheckUpdate": "Lần kiểm tra cập nhật gần nhất",
+        "vergeVersion": "Phiên bản Verge"
+      },
+      "actions": {
+        "settings": "Cài đặt"
+      },
+      "badges": {
+        "notRunning": "Core chưa chạy",
+        "adminMode": "Chế độ quản trị viên",
+        "serviceMode": "Chế độ dịch vụ",
+        "sidecarMode": "Chế độ người dùng",
+        "adminServiceMode": "Chế độ quản trị + dịch vụ"
+      }
+    },
+    "ipInfo": {
+      "title": "Thông tin IP",
+      "labels": {
+        "ip": "IP",
+        "asn": "ASN",
+        "isp": "Nhà mạng",
+        "org": "Tổ chức",
+        "location": "Vị trí",
+        "timezone": "Múi giờ",
+        "autoRefresh": "Tự động làm mới",
+        "unknown": "Không rõ"
+      },
+      "errors": {
+        "load": "Không lấy được thông tin IP",
+        "loadWithDetails": "Không lấy được thông tin IP: {{message}}",
+        "noServices": "Không có dịch vụ nhận diện IP nào khả dụng"
+      }
+    },
+    "currentProxy": {
+      "title": "Node hiện tại",
+      "actions": {
+        "refreshDelay": "Kiểm tra độ trễ"
+      },
+      "labels": {
+        "globalMode": "Chế độ toàn cầu",
+        "directMode": "Chế độ trực tiếp",
+        "group": "Nhóm",
+        "proxy": "Proxy",
+        "ruleTarget": "Đích quy tắc",
+        "defaultRoute": "Mặc định",
+        "ruleCount": "{{count}} quy tắc",
+        "noActiveNode": "Chưa có node proxy nào được chọn"
+      },
+      "status": {
+        "testing": "Đang kiểm tra",
+        "untested": "Chưa kiểm tra",
+        "error": "Lỗi",
+        "timeout": "Quá thời gian",
+        "latencyHigh": "Độ trễ cao",
+        "latencyMedium": "Độ trễ trung bình",
+        "latencyGood": "Độ trễ tốt",
+        "latencyExcellent": "Độ trễ rất tốt",
+        "uninitialized": "Chưa khởi tạo",
+        "noProxyNode": "Không có node proxy"
+      }
+    },
+    "tests": {
+      "title": "Kiểm tra website"
+    },
+    "traffic": {
+      "metrics": {
+        "uploadSpeed": "Tốc độ tải lên",
+        "downloadSpeed": "Tốc độ tải về",
+        "activeConnections": "Kết nối đang hoạt động",
+        "memoryUsage": "Mức dùng core"
+      },
+      "legends": {
+        "upload": "Tải lên",
+        "download": "Tải về"
+      },
+      "patterns": {
+        "minutes": "{{time}} phút"
+      },
+      "unknownTime": "Không rõ thời gian",
+      "chartStyles": {
+        "smooth": "Mượt",
+        "linear": "Tuyến tính"
+      },
+      "diagnostics": "Điểm: {{points}} | Nén: {{compressed}} | FPS: {{fps}}"
+    },
+    "clashMode": {
+      "errors": {
+        "communication": "Lỗi giao tiếp với core, hãy khởi động lại máy tính và thử lại"
+      },
+      "labels": {
+        "rule": "Quy tắc",
+        "global": "Toàn cầu",
+        "direct": "Trực tiếp"
+      },
+      "descriptions": {
+        "rule": "Tự động chọn proxy theo bộ quy tắc.",
+        "global": "Chuyển toàn bộ yêu cầu mạng qua proxy đã chọn.",
+        "direct": "Bỏ qua proxy và kết nối trực tiếp ra internet."
+      }
+    }
+  }
+}

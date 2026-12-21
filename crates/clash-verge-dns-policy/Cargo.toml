@@ -1,0 +1,19 @@
+[package]
+name = "clash-verge-dns-policy"
+version = "0.1.0"
+edition = "2024"
+
+[package.metadata.cvr]
+platform = "portable"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+serde_yaml_ng = { workspace = true }
+sha2 = { workspace = true }
+specta = { workspace = true, features = ["derive"] }
+thiserror = { workspace = true }
+tristr = { workspace = true }
+
+[lints]
+workspace = true

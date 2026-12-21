@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[package.metadata.cvr]
+platform = "portable"
+
 [dependencies]
 futures = { workspace = true }
 parking_lot = { workspace = true }

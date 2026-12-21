@@ -15,38 +15,28 @@ use crate::{
 };
 use anyhow::{Result, bail};
 use clash_verge_logging::{Type, logging};
+use clash_verge_profile::RemoteUpdate;
 use tristr::alias::String;
 
 async fn should_update_profile(uid: &str, ignore_auto_update: bool) -> Result<Option<(String, Option<PrfOption>)>> {
     let profiles = Config::profiles().await;
     let profiles = profiles.latest_arc();
     let item = profiles.get_item(uid)?;
-    let is_remote = item.itype.as_ref().is_some_and(|s| s == "remote");
-
-    if !is_remote {
-        logging!(info, Type::Config, "[订阅更新] 不是远程订阅，跳过更新");
-        Ok(None)
-    } else if item.url.is_none() {
+    match item.remote_update(ignore_auto_update).inspect_err(|_| {
         logging!(warn, Type::Config, "[订阅更新] 缺少URL，无法更新");
-        bail!("failed to get the profile item url");
-    } else if !ignore_auto_update && !item.option.as_ref().and_then(|o| o.allow_auto_update).unwrap_or(true) {
-        logging!(info, Type::Config, "[订阅更新] 禁止自动更新，跳过更新");
-        Ok(None)
-    } else {
-        logging!(
-            info,
-            Type::Config,
-            "[订阅更新] 远程订阅，URL: {}",
-            mask_url(
-                item.url
-                    .as_ref()
-                    .ok_or_else(|| anyhow::anyhow!("Profile URL is None"))?
-            )
-        );
-        Ok(Some((
-            item.url.clone().ok_or_else(|| anyhow::anyhow!("Profile URL is None"))?,
-            item.option.clone(),
-        )))
+    })? {
+        RemoteUpdate::NotRemote => {
+            logging!(info, Type::Config, "[订阅更新] 不是远程订阅，跳过更新");
+            Ok(None)
+        }
+        RemoteUpdate::Disabled => {
+            logging!(info, Type::Config, "[订阅更新] 禁止自动更新，跳过更新");
+            Ok(None)
+        }
+        RemoteUpdate::Fetch(url) => {
+            logging!(info, Type::Config, "[订阅更新] 远程订阅，URL: {}", mask_url(url));
+            Ok(Some((url.clone(), item.option.clone())))
+        }
     }
 }
 
@@ -126,10 +116,7 @@ async fn perform_profile_update(
             let profiles = Config::profiles().await;
             let snapshot = profiles.latest_arc();
             let current = snapshot.get_item(uid)?;
-            anyhow::ensure!(
-                current.itype.as_deref() == Some("remote") && current.url.as_deref() == Some(url),
-                "profile source changed during refresh"
-            );
+            current.check_remote_source(url)?;
             let refresh = prepare_remote_refresh(downloaded, options).await?;
             save_remote_refresh(uid, url, refresh).await?;
             if !matches!(strategy, Strategy::Configured) {
@@ -161,6 +148,7 @@ pub async fn update_profile(uid: &str, option: Option<&PrfOption>, is_manual_tri
         }
         None => false,
     };
+    let _write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
     let profiles = Config::profiles().await;
     let is_current = profiles.latest_arc().current.as_deref() == Some(uid);
     let should_refresh = is_current || (!profile_persisted && is_manual_trigger);

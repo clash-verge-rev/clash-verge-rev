@@ -114,7 +114,7 @@ export const BackupConfigViewer = memo(
             errorNotice: false,
           },
         )
-        await mutateVerge((current) =>
+        mutateVerge((current) =>
           current
             ? {
                 ...current,

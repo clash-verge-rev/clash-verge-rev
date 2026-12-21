@@ -28,13 +28,13 @@ jobs:
 
       - name: Fetch UPDATE logs
         id: fetch_update_logs
-        run: bash ./scripts/extract_update_logs.sh
+        run: bash ./scripts/release/extract-update-logs.sh
         shell: bash
 
       - name: Install Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
 
       - uses: pnpm/action-setup@v6
         name: Install pnpm
@@ -96,7 +96,7 @@ jobs:
           EOF
 
       - name: Send Telegram Notification
-        run: node scripts/telegram.mjs
+        run: node scripts/release/telegram.mjs
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           BUILD_TYPE: ${{ inputs.build_type }}

@@ -9,7 +9,6 @@ permissions:
 
 env:
   CARGO_INCREMENTAL: 0
-  HUSKY: 0
 
 jobs:
   sign-windows:
@@ -28,7 +27,7 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
 
       - name: Install pnpm
         uses: pnpm/action-setup@v6

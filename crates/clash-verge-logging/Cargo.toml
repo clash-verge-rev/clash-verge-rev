@@ -3,6 +3,9 @@ name = "clash-verge-logging"
 version = "0.1.0"
 edition = "2024"
 
+[package.metadata.cvr]
+platform = "portable"
+
 [dependencies]
 log = { workspace = true }
 parking_lot = { workspace = true }

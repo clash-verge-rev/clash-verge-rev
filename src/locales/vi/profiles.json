@@ -1,0 +1,221 @@
+{
+  "page": {
+    "actions": {
+      "updateAll": "Cập nhật tất cả cấu hình",
+      "viewRuntimeConfig": "Xem cấu hình đang chạy",
+      "reactivate": "Kích hoạt lại cấu hình",
+      "import": "Nhập"
+    },
+    "batch": {
+      "actions": {
+        "delete": "Xoá các cấu hình đã chọn",
+        "selectAll": "Chọn tất cả",
+        "deselectAll": "Bỏ chọn tất cả",
+        "done": "Xong"
+      },
+      "summary": {
+        "selected": "Đã chọn",
+        "items": "mục"
+      },
+      "title": "Thao tác hàng loạt"
+    },
+    "importForm": {
+      "placeholder": "URL cấu hình",
+      "actions": {
+        "paste": "Dán"
+      }
+    },
+    "feedback": {
+      "errors": {
+        "invalidUrl": "URL cấu hình không hợp lệ. Vui lòng nhập URL bắt đầu bằng http:// hoặc https://",
+        "onlyYaml": "Chỉ hỗ trợ tệp YAML",
+        "createFailed": "Không tạo được cấu hình",
+        "deleteFailed": "Không xoá được cấu hình",
+        "enhanceFailed": "Không kích hoạt lại được cấu hình",
+        "importFailed": "Không nhập được cấu hình",
+        "openFailed": "Không mở được cấu hình",
+        "readFailed": "Không đọc được cấu hình",
+        "reorderFailed": "Không sắp xếp lại được cấu hình",
+        "switchFailed": "Không chuyển được cấu hình",
+        "updateFailed": "Không cập nhật được cấu hình"
+      },
+      "notifications": {
+        "importRetry": "Nhập thất bại, đang thử lại qua proxy Clash...",
+        "importFail": "Nhập thất bại kể cả khi dùng proxy Clash",
+        "importNeedsRefresh": "Đã nhập cấu hình nhưng có thể cần làm mới thủ công",
+        "importSuccess": "Đã nhập cấu hình thành công, hãy khởi động lại nếu chưa thấy",
+        "profileSwitched": "Đã chuyển cấu hình",
+        "profileReactivated": "Đã kích hoạt lại cấu hình",
+        "switchBusy": "Đang trong quá trình chuyển cấu hình",
+        "batchDeleted": "Đã xoá thành công các cấu hình đã chọn"
+      },
+      "notices": {
+        "forceRefreshCompleted": "Đã làm mới cưỡng bức xong",
+        "discardedKeys": "Tiện ích mở rộng đã ghi {{keys}} — những mục do phần Cài đặt quản lý — nên các giá trị đó đã bị bỏ qua",
+        "emergencyRefreshFailed": "Làm mới khẩn cấp thất bại: {{message}}"
+      },
+      "tooltips": {
+        "forceRefreshStaleData": "Dữ liệu cấu hình không khả dụng; bấm để làm mới cưỡng bức"
+      }
+    },
+    "title": "Cấu hình"
+  },
+  "components": {
+    "card": {
+      "labels": {
+        "clickToImport": "Bấm để nhập đăng ký"
+      }
+    },
+    "fileInput": {
+      "chooseFile": "Chọn tệp"
+    },
+    "menu": {
+      "home": "Trang chủ",
+      "select": "Chọn",
+      "shareQrCode": "Chia sẻ mã QR",
+      "editInfo": "Sửa thông tin",
+      "editFile": "Sửa tệp",
+      "editRules": "Sửa quy tắc",
+      "editProxies": "Sửa proxy",
+      "editGroups": "Sửa nhóm proxy",
+      "extendConfig": "Cấu hình mở rộng",
+      "extendScript": "Script mở rộng",
+      "openFile": "Mở tệp",
+      "update": "Cập nhật",
+      "updateViaProxy": "Cập nhật qua proxy"
+    },
+    "more": {
+      "global": {
+        "merge": "Cấu hình mở rộng toàn cục",
+        "script": "Script mở rộng toàn cục"
+      },
+      "chips": {
+        "merge": "Gộp",
+        "script": "Script"
+      }
+    },
+    "profileItem": {
+      "tooltips": {
+        "showLast": "Bấm để xem thời điểm cập nhật gần nhất",
+        "showNext": "Bấm để xem lần cập nhật tiếp theo"
+      },
+      "status": {
+        "lastUpdateFailed": "Cập nhật gần nhất thất bại",
+        "nextUp": "Lần tới",
+        "noSchedule": "Không có lịch",
+        "unknown": "Không rõ",
+        "autoUpdateDisabled": "Đã tắt tự động cập nhật"
+      }
+    }
+  },
+  "modals": {
+    "profileForm": {
+      "title": {
+        "create": "Tạo cấu hình",
+        "edit": "Sửa cấu hình"
+      },
+      "fields": {
+        "type": "Loại",
+        "description": "Mô tả",
+        "subscriptionUrl": "URL đăng ký",
+        "userAgent": "User Agent",
+        "httpTimeout": "Thời gian chờ yêu cầu HTTP",
+        "updateInterval": "Chu kỳ cập nhật",
+        "useSystemProxy": "Dùng proxy hệ thống",
+        "useClashProxy": "Dùng proxy Clash",
+        "acceptInvalidCerts": "Chấp nhận chứng chỉ không hợp lệ (nguy hiểm)",
+        "allowAutoUpdate": "Cho phép tự động cập nhật"
+      },
+      "types": {
+        "remote": "Từ xa",
+        "local": "Cục bộ"
+      },
+      "errors": {
+        "typeRequired": "Hãy chọn loại cấu hình",
+        "urlRequired": "Hãy nhập URL đăng ký",
+        "uidMissing": "Thiếu mã định danh của cấu hình",
+        "saveFailed": "Không lưu được cấu hình"
+      },
+      "warnings": {
+        "frequentUpdate": "Chu kỳ quá ngắn sẽ khiến core bị nạp lại thường xuyên và làm rớt các kết nối hiện có. Nên đặt {{minutes}} phút (24 giờ)."
+      },
+      "feedback": {
+        "notifications": {
+          "creationRetry": "Tạo cấu hình thất bại, đang thử lại qua proxy Clash...",
+          "creationSuccess": "Đã tạo cấu hình thành công qua proxy Clash"
+        }
+      }
+    },
+    "proxiesEditor": {
+      "title": "Sửa proxy",
+      "placeholders": {
+        "multiUri": "Mỗi URI trên một dòng (hỗ trợ mã hoá Base64)"
+      },
+      "actions": {
+        "prepend": "Chèn proxy lên đầu",
+        "append": "Thêm proxy vào cuối"
+      }
+    },
+    "groupsEditor": {
+      "title": "Sửa nhóm proxy",
+      "errors": {
+        "nameRequired": "Cần nhập tên nhóm",
+        "nameExists": "Tên nhóm đã tồn tại"
+      },
+      "fields": {
+        "type": "Loại nhóm",
+        "name": "Tên nhóm",
+        "icon": "Biểu tượng nhóm proxy",
+        "proxies": "Dùng proxy",
+        "provider": "Dùng nhà cung cấp",
+        "healthCheckUrl": "URL kiểm tra tình trạng",
+        "expectedStatus": "Trạng thái mong đợi",
+        "interval": "Chu kỳ",
+        "maxFailedTimes": "Số lần thất bại tối đa",
+        "interfaceName": "Tên giao diện mạng",
+        "routingMark": "Nhãn định tuyến",
+        "filter": "Bộ lọc",
+        "excludeFilter": "Bộ lọc loại trừ",
+        "excludeType": "Loại bị loại trừ",
+        "includeAll": "Bao gồm mọi proxy và nhà cung cấp",
+        "includeAllProxies": "Bao gồm mọi proxy",
+        "includeAllProviders": "Bao gồm mọi nhà cung cấp"
+      },
+      "toggles": {
+        "lazy": "Lười (lazy)",
+        "disableUdp": "Tắt UDP",
+        "hidden": "Ẩn"
+      },
+      "actions": {
+        "prepend": "Chèn nhóm lên đầu",
+        "append": "Thêm nhóm vào cuối"
+      }
+    },
+    "editor": {
+      "actions": {
+        "format": "Định dạng tài liệu"
+      },
+      "messages": {
+        "readOnly": "Không thể sửa trong chế độ chỉ đọc"
+      },
+      "enhance": {
+        "globalMerge": "Áp dụng cho mọi cấu hình, sau phần cài đặt ứng dụng. Script toàn cục, cấu hình và script của profile vẫn có thể thay đổi kết quả.",
+        "globalScript": "Áp dụng cho mọi cấu hình, dựa trên kết quả gộp cấu hình toàn cục. Cấu hình và script của profile vẫn có thể thay đổi kết quả.",
+        "profileMerge": "Chỉ áp dụng cho profile này, sau cấu hình và script toàn cục. Script của profile vẫn có thể thay đổi kết quả.",
+        "profileScript": "Chỉ áp dụng cho profile này, dựa trên kết quả gộp cấu hình của profile. Đây là bước mở rộng cuối cùng trước khi cài đặt ứng dụng được áp dụng lại.",
+        "order": "Thứ tự: Profile gốc → Cài đặt ứng dụng → <globalMerge>Cấu hình mở rộng toàn cục</globalMerge> → <globalScript>Script mở rộng toàn cục</globalScript> → <profileMerge>Cấu hình mở rộng của profile</profileMerge> → <profileScript>Script mở rộng của profile</profileScript> → Áp dụng lại cài đặt ứng dụng",
+        "settingsPriority": "Lưu ý: các trường do phần Cài đặt ứng dụng quản lý luôn dùng giá trị trong Cài đặt ở cấu hình cuối cùng. Thay đổi các trường này trong phần mở rộng sẽ không có tác dụng."
+      }
+    },
+    "confirmDelete": {
+      "title": "Xác nhận xoá",
+      "message": "Thao tác này không thể hoàn tác"
+    },
+    "logViewer": {
+      "title": "Bảng điều khiển script"
+    },
+    "qrViewer": {
+      "title": "Mã QR đăng ký"
+    }
+  }
+}

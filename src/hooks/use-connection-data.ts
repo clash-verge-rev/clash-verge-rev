@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
-import { MihomoWebSocket } from 'tauri-plugin-mihomo-api'
+import { type ConnectionFrame, MihomoWebSocket } from 'tauri-plugin-mihomo-api'
 
 const MAX_CLOSED_CONNS_NUM = 500
 const CONNECTION_UPDATE_THROTTLE_MS = 500
@@ -35,7 +35,7 @@ const initConnSummaryData: ConnectionSummaryData = {
 let connectionData: ConnectionMonitorData = initConnData
 let connectionSummary: ConnectionSummaryData = initConnSummaryData
 let flushTimer: ReturnType<typeof setTimeout> | null = null
-let pendingMessageData: string | null = null
+let pendingMessageData: ConnectionFrame | null = null
 let lastFlushAt = 0
 
 const connectionListeners = new Set<ConnectionListener>()
@@ -140,7 +140,7 @@ const normalizeConnection = (
 }
 
 const mergeConnectionSnapshot = (
-  payload: IConnections,
+  payload: ConnectionFrame,
   previous: ConnectionMonitorData = initConnData,
 ): ConnectionMonitorData => {
   const nextConnections = payload.connections ?? []
@@ -221,17 +221,9 @@ const mergeConnectionSummary = (
 
 const flushPendingMessage = () => {
   flushTimer = null
-  const messageData = pendingMessageData
+  const payload = pendingMessageData
   pendingMessageData = null
-  if (!messageData || connectionListeners.size === 0) return
-
-  let payload: IConnections
-  try {
-    payload = JSON.parse(messageData) as IConnections
-  } catch (err) {
-    console.error('[Connections] Failed to parse websocket payload', err)
-    return
-  }
+  if (!payload || connectionListeners.size === 0) return
 
   lastFlushAt = Date.now()
 
@@ -241,7 +233,7 @@ const flushPendingMessage = () => {
   notifyConnectionListeners()
 }
 
-const enqueueConnectionMessage = (messageData: string) => {
+const enqueueConnectionMessage = (messageData: ConnectionFrame) => {
   pendingMessageData = messageData
   if (flushTimer) return
 
@@ -270,14 +262,14 @@ interface SocketSupervisor {
   stopIfIdle: () => void
 }
 
-const createSocketSupervisor = (options: {
+const createSocketSupervisor = <Frame extends object>(options: {
   listeners: Set<ConnectionListener>
-  connectSocket: () => Promise<MihomoWebSocket>
-  onText: (data: string) => void
+  connectSocket: () => Promise<MihomoWebSocket<Frame>>
+  onData: (data: Readonly<Frame>) => void
   closeLogLabel: string
   onIdle?: () => void
 }): SocketSupervisor => {
-  const { listeners, connectSocket, onText, closeLogLabel, onIdle } = options
+  const { listeners, connectSocket, onData, closeLogLabel, onIdle } = options
   const hasSubscribers = () => listeners.size > 0
   let socket: MihomoWebSocket | null = null
   let connecting = false
@@ -331,14 +323,12 @@ const createSocketSupervisor = (options: {
       }
       socket = connected
       connected.addListener((message) => {
-        if (socket !== connected) return
-        if (message.type !== 'Text') return
-        if (message.data.startsWith('Websocket error')) {
+        if (socket === connected) onData(message)
+      })
+      connected.addErrorListener((error) => {
+        if (socket === connected && error.startsWith('Websocket error')) {
           void reconnect()
-          return
         }
-
-        onText(message.data)
       })
     } catch {
       scheduleReconnect()
@@ -361,18 +351,7 @@ const createSocketSupervisor = (options: {
   }
 }
 
-const handleSummaryText = (messageData: string) => {
-  let payload: ConnectionSummaryPayload
-  try {
-    payload = JSON.parse(messageData) as ConnectionSummaryPayload
-  } catch (err) {
-    console.error(
-      '[Connections] Failed to parse connections count payload',
-      err,
-    )
-    return
-  }
-
+const handleSummary = (payload: ConnectionSummaryPayload) => {
   if (connectionSummary.activeConnectionCount === (payload.count ?? 0)) return
 
   connectionSummary = mergeConnectionSummary(payload)
@@ -382,7 +361,7 @@ const handleSummaryText = (messageData: string) => {
 const connectionSupervisor = createSocketSupervisor({
   listeners: connectionListeners,
   connectSocket: () => MihomoWebSocket.connect_connections(),
-  onText: enqueueConnectionMessage,
+  onData: enqueueConnectionMessage,
   closeLogLabel: 'connection',
   onIdle: clearPendingMessage,
 })
@@ -390,7 +369,7 @@ const connectionSupervisor = createSocketSupervisor({
 const summarySupervisor = createSocketSupervisor({
   listeners: summaryListeners,
   connectSocket: () => MihomoWebSocket.connect_connections_count(),
-  onText: handleSummaryText,
+  onData: handleSummary,
   closeLogLabel: 'connections count',
 })
 

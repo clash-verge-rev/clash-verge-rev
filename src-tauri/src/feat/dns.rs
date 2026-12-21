@@ -1,5 +1,6 @@
 use crate::core::notify::{Refresh, announce};
 use anyhow::{Result, ensure};
+use clash_verge_dns_policy::{ProfileDnsSettings, dns_override_source};
 use clash_verge_draft::DraftTransaction;
 use serde::Serialize;
 use tristr::alias::String;
@@ -7,7 +8,6 @@ use tristr::alias::String;
 use crate::{
     config::{
         Config,
-        dns::{ProfileDnsSettings, dns_override_source},
         profiles::{PROFILE_WRITE_LOCK, current_mapping},
     },
     constants::files::DNS_CONFIG,
@@ -38,9 +38,14 @@ pub async fn set_dns_override(
         profiles.current.as_deref().unwrap_or_default(),
         &current_mapping(&profiles).await?,
     )?;
-    if enabled && let Some(source) = source.as_ref().filter(|source| Some(*source) != confirmation.as_ref()) {
-        return Ok(DnsOverrideOutcome::ConfirmationRequired { source: source.clone() });
-    }
+    let settings = match ProfileDnsSettings::request(enabled, source, confirmation) {
+        Ok(settings) => settings,
+        Err(required) => {
+            return Ok(DnsOverrideOutcome::ConfirmationRequired {
+                source: required.source,
+            });
+        }
+    };
 
     if enabled {
         let content = tokio::fs::read_to_string(dirs::app_home_dir()?.join(DNS_CONFIG)).await?;
@@ -50,26 +55,20 @@ pub async fn set_dns_override(
     let verge = Config::verge().await;
     let transaction = DraftTransaction::begin(vec![&verge])?;
     verge.edit_draft(|draft| {
-        draft.profile_dns_settings.insert(
-            profile_uid.clone(),
-            ProfileDnsSettings {
-                enabled,
-                confirmation: if enabled { source } else { None },
-            },
-        );
+        draft.profile_dns_settings.insert(profile_uid.clone(), settings);
     });
     CoreManager::global().update_config_checked().await?;
 
     let state = Config::runtime().await.data_arc().dns_override.clone();
     let mut outcome = DnsOverrideOutcome::Applied;
     // A subscription update can replace the file while Mihomo is validating it.
-    if enabled && let Some(state) = state.filter(|state| !state.enabled) {
+    if enabled && let Some(state) = state.filter(|state| !state.enabled()) {
         verge.edit_draft(|draft| {
             draft
                 .profile_dns_settings
                 .insert(profile_uid, ProfileDnsSettings::default());
         });
-        if let Some(source) = state.source {
+        if let Some(source) = state.into_source() {
             outcome = DnsOverrideOutcome::ConfirmationRequired { source };
         }
     }

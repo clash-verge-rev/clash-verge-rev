@@ -3,7 +3,7 @@
     "title": "로그"
   },
   "actions": {
-    "showDescending": "Newest first",
-    "showAscending": "Oldest first"
+    "showDescending": "최신순",
+    "showAscending": "오래된 순"
   }
 }

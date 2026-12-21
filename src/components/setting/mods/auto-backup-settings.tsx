@@ -78,7 +78,7 @@ export function AutoBackupSettings() {
     _: ChangeEvent<HTMLInputElement>,
     checked: boolean,
   ) => {
-    applyPatch(
+    void applyPatch(
       { scheduleEnabled: checked },
       {
         enable_auto_backup_schedule: checked,
@@ -91,7 +91,10 @@ export function AutoBackupSettings() {
     _: ChangeEvent<HTMLInputElement>,
     checked: boolean,
   ) => {
-    applyPatch({ changeEnabled: checked }, { auto_backup_on_change: checked })
+    void applyPatch(
+      { changeEnabled: checked },
+      { auto_backup_on_change: checked },
+    )
   }
 
   const handleIntervalInputChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -122,7 +125,7 @@ export function AutoBackupSettings() {
       return
     }
 
-    applyPatch(
+    void applyPatch(
       { intervalHours: clamped },
       { auto_backup_interval_hours: clamped },
     )

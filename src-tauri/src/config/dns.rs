@@ -1,17 +1,13 @@
 use crate::core::notify::NoticeStatus;
-use crate::utils::help;
 use anyhow::Result;
+pub(crate) use clash_verge_dns_policy::{DnsOverrideState, ProfileDnsSettings};
 use clash_verge_draft::DraftTransaction;
 use clash_verge_logging::{Type, logging, logging_error};
 use clash_verge_task::scheduled_task::{self, CoalescingJob};
-use serde::{Deserialize, Serialize};
-use serde_yaml_ng::{Mapping, Value};
-use sha2::{Digest as _, Sha256};
 use std::sync::{
     LazyLock,
     atomic::{AtomicBool, Ordering},
 };
-use tristr::alias::String;
 
 use super::{Config, IVerge};
 use crate::{core::handle::Handle, process::AsyncHandler};
@@ -22,110 +18,32 @@ pub(crate) fn take_dns_override_notice() -> bool {
     PENDING_DNS_OVERRIDE_NOTICE.swap(false, Ordering::Relaxed)
 }
 
-const PROVIDER_DNS_FIELDS: [&str; 3] = [
-    "proxy-server-nameserver",
-    "proxy-server-nameserver-policy",
-    "nameserver-policy",
-];
-
-pub(crate) fn dns_override_source(profile_uid: &str, config: &Mapping) -> Result<Option<String>> {
-    let Some(dns) = config.get("dns").and_then(Value::as_mapping) else {
-        return Ok(None);
-    };
-    let fields: Mapping = PROVIDER_DNS_FIELDS
-        .iter()
-        .filter_map(|key| {
-            let value = dns.get(*key)?;
-            let nonempty = match value {
-                Value::Sequence(values) => !values.is_empty(),
-                Value::Mapping(values) => !values.is_empty(),
-                Value::String(value) => !value.trim().is_empty(),
-                _ => false,
-            };
-            nonempty.then(|| (Value::from(*key), value.clone()))
-        })
-        .collect();
-    if fields.is_empty() {
-        return Ok(None);
-    }
-
-    let mut canonical = serde_json::to_value(fields)?;
-    canonical.sort_all_objects();
-    let mut digest = Sha256::new();
-    digest.update(profile_uid.as_bytes());
-    digest.update([0]);
-    digest.update(serde_json::to_vec(&canonical)?);
-    Ok(Some(help::hex_encode(&digest.finalize()).into()))
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct DnsOverrideState {
-    profile_uid: String,
-    pub source: Option<String>,
-    pub enabled: bool,
-    requested: bool,
-    confirmation: Option<String>,
-}
-
-impl DnsOverrideState {
-    pub fn new(profile_uid: &str, source: Option<String>, requested: bool, confirmation: Option<String>) -> Self {
-        let enabled = requested && (source.is_none() || source == confirmation);
-        Self {
-            profile_uid: profile_uid.into(),
-            source,
-            enabled,
-            requested,
-            confirmation,
-        }
-    }
-
-    fn apply_to(&self, verge: &mut IVerge) -> bool {
-        if self.profile_uid.is_empty() {
+impl IVerge {
+    fn apply_dns_override(&mut self, state: &DnsOverrideState) -> bool {
+        let uid = state.profile_uid();
+        let update = match self.profile_dns_settings.get(uid) {
+            Some(current) => state.reconcile(current, true),
+            None => state.reconcile(&self.inherited_dns_settings(), false),
+        };
+        let Some(settings) = update else {
             return false;
-        }
-        let settings = verge.dns_settings_for(&self.profile_uid);
-        // A later settings write must not be overwritten by an earlier runtime generation.
-        if (settings.enabled, settings.confirmation.as_ref()) != (self.requested, self.confirmation.as_ref()) {
-            return false;
-        }
-        let clear_confirmation = self.confirmation.is_some() && self.source != self.confirmation;
-        if self.enabled == self.requested
-            && !clear_confirmation
-            && verge.profile_dns_settings.contains_key(&self.profile_uid)
-        {
-            return false;
-        }
-        verge.profile_dns_settings.insert(
-            self.profile_uid.clone(),
-            ProfileDnsSettings {
-                enabled: self.enabled,
-                confirmation: if clear_confirmation {
-                    None
-                } else {
-                    self.confirmation.clone()
-                },
-            },
-        );
+        };
+        self.profile_dns_settings.insert(uid.into(), settings);
         true
     }
-}
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize, specta::Type)]
-pub struct ProfileDnsSettings {
-    pub enabled: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirmation: Option<String>,
-}
-
-impl IVerge {
     pub(crate) fn dns_settings_for(&self, profile_uid: &str) -> ProfileDnsSettings {
         self.profile_dns_settings
             .get(profile_uid)
             .cloned()
-            .unwrap_or(ProfileDnsSettings {
-                enabled: self.enable_dns_settings.unwrap_or(false),
-                confirmation: None,
-            })
+            .unwrap_or_else(|| self.inherited_dns_settings())
+    }
+
+    fn inherited_dns_settings(&self) -> ProfileDnsSettings {
+        ProfileDnsSettings {
+            enabled: self.enable_dns_settings.unwrap_or(false),
+            confirmation: None,
+        }
     }
 }
 
@@ -149,12 +67,12 @@ impl Config {
         };
         let verge = Self::verge().await;
         let transaction = DraftTransaction::begin(vec![&verge])?;
-        if !verge.edit_draft(|draft| state.apply_to(draft)) {
+        if !verge.edit_draft(|draft| draft.apply_dns_override(&state)) {
             return Ok(());
         }
         // The runtime is already committed; a disk failure cannot undo its effective settings.
         transaction.commit();
-        if state.requested && !state.enabled {
+        if state.auto_disabled() {
             PENDING_DNS_OVERRIDE_NOTICE.store(true, Ordering::Relaxed);
             Handle::notice(NoticeStatus::DnsOverrideAutoDisabled, "");
         }
@@ -165,50 +83,10 @@ impl Config {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests assert by panicking")]
 mod tests {
-    use super::{DnsOverrideState, ProfileDnsSettings, dns_override_source};
+    use super::{DnsOverrideState, ProfileDnsSettings};
     use crate::config::IVerge;
     use anyhow::Result;
-    use serde_yaml_ng::Mapping;
-
-    fn mapping(yaml: &str) -> Mapping {
-        serde_yaml_ng::from_str(yaml).expect("valid fixture")
-    }
-
-    #[test]
-    fn dns_override_detects_each_original_field_but_not_empty_placeholders() -> Result<()> {
-        for field in [
-            "proxy-server-nameserver: [https://doh.pub/dns-query]",
-            "proxy-server-nameserver-policy: {'www.yournode.com': '114.114.114.114'}",
-            "nameserver-policy: {'+.quandao.com': ['https://doh.dohcore.com:2096/dns-query/#skip-cert-verify=true']}",
-        ] {
-            assert!(dns_override_source("profile", &mapping(&format!("dns: {{{field}}}")))?.is_some());
-            assert!(dns_override_source("profile", &mapping(field))?.is_none());
-        }
-        for yaml in [
-            "{}",
-            "dns: {nameserver: [1.1.1.1]}",
-            "dns: {proxy-server-nameserver: [], proxy-server-nameserver-policy: null, nameserver-policy: {}}",
-        ] {
-            assert!(dns_override_source("profile", &mapping(yaml))?.is_none());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn dns_override_confirmation_survives_formatting_but_not_a_different_source() -> Result<()> {
-        let original = mapping("dns: {nameserver-policy: {a.example: 1.1.1.1, b.example: [8.8.8.8]}}");
-        let source = dns_override_source("one", &original)?;
-        let reordered =
-            mapping("dns:\n  nameserver-policy:\n    b.example: [8.8.8.8]\n    a.example: 1.1.1.1\nport: 7890");
-        assert_eq!(source, dns_override_source("one", &reordered)?);
-        assert!(DnsOverrideState::new("one", source.clone(), true, source.clone()).enabled);
-        assert!(!DnsOverrideState::new("two", dns_override_source("two", &original)?, true, source.clone()).enabled);
-        let changed = mapping("dns: {nameserver-policy: {a.example: 9.9.9.9, b.example: [8.8.8.8]}}");
-        assert!(!DnsOverrideState::new("one", dns_override_source("one", &changed)?, true, source).enabled);
-        Ok(())
-    }
 
     #[test]
     fn dns_override_confirmation_survives_restart_only_for_the_same_source() -> Result<()> {
@@ -226,10 +104,9 @@ mod tests {
         };
         let saved = serde_yaml_ng::to_string(&confirmed)?;
         let mut restarted: IVerge = serde_yaml_ng::from_str(&saved)?;
-        let settings = restarted.dns_settings_for("one");
-        let state = DnsOverrideState::new("one", source.clone(), settings.enabled, settings.confirmation);
-        assert!(state.enabled);
-        assert!(!state.apply_to(&mut restarted));
+        let state = DnsOverrideState::new("one", source.clone(), restarted.dns_settings_for("one"));
+        assert!(state.enabled());
+        assert!(!restarted.apply_dns_override(&state));
         for (saved, source) in [
             (saved, Some("updated".into())),
             (
@@ -238,10 +115,12 @@ mod tests {
             ),
         ] {
             let mut restarted: IVerge = serde_yaml_ng::from_str(&saved)?;
-            let settings = restarted.dns_settings_for("one");
-            let state = DnsOverrideState::new("one", source, settings.enabled, settings.confirmation);
-            assert!(!state.enabled, "a previous session must not bypass startup protection");
-            assert!(state.apply_to(&mut restarted));
+            let state = DnsOverrideState::new("one", source, restarted.dns_settings_for("one"));
+            assert!(
+                !state.enabled(),
+                "a previous session must not bypass startup protection"
+            );
+            assert!(restarted.apply_dns_override(&state));
             assert!(!restarted.dns_settings_for("one").enabled);
         }
         Ok(())
@@ -253,13 +132,13 @@ mod tests {
             enable_dns_settings: Some(true),
             ..IVerge::default()
         };
-        let state = DnsOverrideState::new("one", Some("provider-dns".into()), true, None);
-        assert!(state.apply_to(&mut verge));
+        let state = DnsOverrideState::new("one", Some("provider-dns".into()), verge.dns_settings_for("one"));
+        assert!(verge.apply_dns_override(&state));
         assert!(!verge.dns_settings_for("one").enabled);
-        assert!(!state.apply_to(&mut verge));
-        let disabled = DnsOverrideState::new("one", None, false, None);
-        assert!(!disabled.apply_to(&mut verge));
-        assert!(!disabled.enabled);
+        assert!(!verge.apply_dns_override(&state));
+        let disabled = DnsOverrideState::new("one", None, verge.dns_settings_for("one"));
+        assert!(!verge.apply_dns_override(&disabled));
+        assert!(!disabled.enabled());
 
         verge.profile_dns_settings.insert(
             "one".into(),
@@ -268,12 +147,12 @@ mod tests {
                 confirmation: Some("provider-dns".into()),
             },
         );
-        assert!(!state.apply_to(&mut verge));
+        assert!(!verge.apply_dns_override(&state));
         let settings = verge.dns_settings_for("one");
         assert!(settings.enabled);
         assert_eq!(settings.confirmation.as_deref(), Some("provider-dns"));
-        let leaving = DnsOverrideState::new("one", None, true, settings.confirmation);
-        assert!(leaving.apply_to(&mut verge));
+        let leaving = DnsOverrideState::new("one", None, settings);
+        assert!(verge.apply_dns_override(&leaving));
         assert!(verge.dns_settings_for("one").confirmation.is_none());
     }
 
@@ -283,10 +162,10 @@ mod tests {
             enable_dns_settings: Some(true),
             ..IVerge::default()
         };
-        let first = DnsOverrideState::new("one", None, true, None);
-        assert!(first.apply_to(&mut verge));
-        let protected = DnsOverrideState::new("two", Some("provider-dns".into()), true, None);
-        assert!(protected.apply_to(&mut verge));
+        let first = DnsOverrideState::new("one", None, verge.dns_settings_for("one"));
+        assert!(verge.apply_dns_override(&first));
+        let protected = DnsOverrideState::new("two", Some("provider-dns".into()), verge.dns_settings_for("two"));
+        assert!(verge.apply_dns_override(&protected));
         assert!(verge.dns_settings_for("one").enabled);
         assert!(!verge.dns_settings_for("two").enabled);
         assert!(verge.dns_settings_for("unvisited").enabled);
@@ -310,14 +189,12 @@ mod tests {
             );
         }
         for uid in ["one", "two", "one"] {
-            let settings = verge.dns_settings_for(uid);
-            let state = DnsOverrideState::new(uid, Some(uid.into()), settings.enabled, settings.confirmation);
-            assert!(state.enabled);
-            assert!(!state.apply_to(&mut verge));
+            let state = DnsOverrideState::new(uid, Some(uid.into()), verge.dns_settings_for(uid));
+            assert!(state.enabled());
+            assert!(!verge.apply_dns_override(&state));
         }
-        let settings = verge.dns_settings_for("two");
-        let updated = DnsOverrideState::new("two", Some("updated".into()), settings.enabled, settings.confirmation);
-        assert!(updated.apply_to(&mut verge));
+        let updated = DnsOverrideState::new("two", Some("updated".into()), verge.dns_settings_for("two"));
+        assert!(verge.apply_dns_override(&updated));
         assert!(!verge.dns_settings_for("two").enabled);
         assert!(verge.dns_settings_for("two").confirmation.is_none());
         assert!(verge.dns_settings_for("one").enabled);

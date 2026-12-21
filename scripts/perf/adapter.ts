@@ -4,12 +4,10 @@ import { subscribe, scenario } from './replay'
 
 // Only this perf entry replaces socket transport; the normal application never imports it.
 export function installAdapter() {
-  const connect = async (kind: string) => {
+  const connect = async <T extends object>(kind: string) => {
     const data = document.documentElement.dataset
     data.perfSubscriptions = String(Number(data.perfSubscriptions || 0) + 1)
-    const callbacks = new Set<
-      (message: { type: 'Text'; data: string }) => void
-    >()
+    const callbacks = new Set<(message: unknown) => void>()
     const unsubscribe = subscribe((frame) => {
       const messages =
         kind === 'logs'
@@ -20,26 +18,24 @@ export function installAdapter() {
                 : frame.payload,
             ]
       for (const payload of messages) {
-        const message = { type: 'Text' as const, data: JSON.stringify(payload) }
         callbacks.forEach((callback) => {
-          callback(message)
+          callback(payload)
           data.perfDelivered = String(Number(data.perfDelivered || 0) + 1)
         })
       }
     })
     return {
-      addListener: (
-        callback: (message: { type: 'Text'; data: string }) => void,
-      ) => {
+      addListener: (callback: (message: unknown) => void) => {
         callbacks.add(callback)
         return () => callbacks.delete(callback)
       },
+      addErrorListener: () => () => {},
       close: async () => {
         unsubscribe()
         callbacks.clear()
         data.perfSubscriptions = String(Number(data.perfSubscriptions) - 1)
       },
-    } as unknown as MihomoWebSocket
+    } as unknown as MihomoWebSocket<T>
   }
   MihomoWebSocket.connect_logs = async () => connect('logs')
   MihomoWebSocket.connect_connections = async () => connect('connections')

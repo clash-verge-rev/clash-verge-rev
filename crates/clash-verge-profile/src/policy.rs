@@ -1,0 +1,260 @@
+use crate::{IProfiles, MissingProfileUrl, PrfExtra, PrfItem, PrfOption, ProfilePatchError, ProfileSourceChanged};
+use std::path::{Component, Path};
+use tristr::alias::String;
+
+impl IProfiles {
+    pub fn patch_item(&mut self, uid: &str, patch: &PrfItem) -> Result<(), ProfilePatchError> {
+        if let Some(file) = patch.file.as_deref() {
+            let mut components = Path::new(file).components();
+            if file.contains(['/', '\\'])
+                || !matches!(
+                    (components.next(), components.next()),
+                    (Some(Component::Normal(_)), None)
+                )
+            {
+                return Err(ProfilePatchError::InvalidFile);
+            }
+        }
+        let item = self
+            .get_item_mut(uid)
+            .map_err(|err| ProfilePatchError::NotFound(err.uid))?;
+        patch_opt_field!(item, patch, itype);
+        patch_opt_field!(item, patch, name);
+        patch_opt_field!(item, patch, desc);
+        patch_opt_field!(item, patch, file);
+        patch_opt_field!(item, patch, url);
+        patch_opt_field!(item, patch, selected);
+        patch_opt_field!(item, patch, extra);
+        patch_opt_field!(item, patch, updated);
+        patch_opt_field!(item, patch, option);
+        Ok(())
+    }
+
+    pub fn patch_changes_timer(&self, uid: &str, patch: &PrfItem) -> bool {
+        let Some(new) = &patch.option else { return false };
+        let Ok(item) = self.get_item(uid) else { return false };
+        let old = item.option.as_ref();
+        old.and_then(|o| o.update_interval) != new.update_interval
+            || old.and_then(|o| o.allow_auto_update) != new.allow_auto_update
+    }
+
+    /// Zero and missing intervals disable scheduling.
+    pub fn raise_short_update_intervals(&mut self, min_minutes: u64) -> usize {
+        let mut raised = 0;
+        for item in self.items.iter_mut().flatten() {
+            if let Some(interval) = item.option.as_mut().and_then(|o| o.update_interval.as_mut())
+                && (1..min_minutes).contains(interval)
+            {
+                *interval = min_minutes;
+                raised += 1;
+            }
+        }
+        raised
+    }
+
+    pub fn affects_runtime(&self, uid: &str) -> bool {
+        self.current.as_ref().is_some_and(|current| {
+            current == uid
+                || self
+                    .get_item(current)
+                    .is_ok_and(|item| item.chain_refs().contains(&uid))
+        })
+    }
+}
+
+impl PrfOption {
+    pub fn for_local(source: Option<&Self>) -> Self {
+        let Some(source) = source else { return Self::default() };
+        Self {
+            update_interval: source.update_interval,
+            merge: source.merge.clone(),
+            script: source.script.clone(),
+            rules: source.rules.clone(),
+            proxies: source.proxies.clone(),
+            groups: source.groups.clone(),
+            ..Self::default()
+        }
+    }
+
+    pub fn for_remote(source: Option<&Self>, server_interval: Option<u64>) -> Self {
+        let mut options = Self::for_local(source);
+        options.update_interval = options.update_interval.or(server_interval);
+        options.allow_auto_update = Some(source.and_then(|o| o.allow_auto_update).unwrap_or(true));
+        options
+    }
+}
+
+pub enum RemoteUpdate<'a> {
+    NotRemote,
+    Disabled,
+    Fetch(&'a String),
+}
+
+impl PrfItem {
+    pub fn chain_refs(&self) -> [&str; 5] {
+        [
+            self.current_merge().map_or("Merge", String::as_str),
+            self.current_script().map_or("Script", String::as_str),
+            self.current_rules().map_or("Rules", String::as_str),
+            self.current_proxies().map_or("Proxies", String::as_str),
+            self.current_groups().map_or("Groups", String::as_str),
+        ]
+    }
+
+    pub fn remote_update(&self, manual: bool) -> Result<RemoteUpdate<'_>, MissingProfileUrl> {
+        if self.itype.as_deref() != Some("remote") {
+            return Ok(RemoteUpdate::NotRemote);
+        }
+        let url = self.url.as_ref().ok_or(MissingProfileUrl)?;
+        if !manual && self.option.as_ref().and_then(|o| o.allow_auto_update) == Some(false) {
+            return Ok(RemoteUpdate::Disabled);
+        }
+        Ok(RemoteUpdate::Fetch(url))
+    }
+
+    pub fn check_remote_source(&self, url: &str) -> Result<(), ProfileSourceChanged> {
+        if self.itype.as_deref() != Some("remote") || self.url.as_deref() != Some(url) {
+            return Err(ProfileSourceChanged);
+        }
+        Ok(())
+    }
+
+    pub fn apply_remote_refresh(
+        &mut self,
+        url: &str,
+        extra: Option<PrfExtra>,
+        home: Option<String>,
+        updated: usize,
+        option: &PrfOption,
+    ) -> Result<(), ProfileSourceChanged> {
+        self.check_remote_source(url)?;
+        self.extra = extra;
+        self.home = home;
+        self.updated = Some(updated);
+        self.option = PrfOption::merge(self.option.as_ref(), Some(option));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::*;
+
+    #[test]
+    fn patch_validates_before_lookup_and_replaces_options() -> Result<(), Box<dyn std::error::Error>> {
+        let mut profiles: IProfiles = serde_yaml_ng::from_str(
+            "items: [{uid: a, name: old, home: keep, option: {update_interval: 5}}, {uid: a}]",
+        )?;
+        let mut patch: PrfItem = serde_yaml_ng::from_str("uid: b\nhome: changed\noption: {merge: ''}")?;
+        for file in ["", ".", "..", "a/b", "a\\b"] {
+            patch.file = Some(file.into());
+            assert!(matches!(
+                profiles.patch_item("absent", &patch),
+                Err(ProfilePatchError::InvalidFile)
+            ));
+        }
+        patch.file = Some("a.yaml".into());
+        assert!(matches!(
+            profiles.patch_item("absent", &patch),
+            Err(ProfilePatchError::NotFound(_))
+        ));
+        assert!(profiles.patch_changes_timer("a", &patch));
+        profiles.patch_item("a", &patch)?;
+        assert!(!profiles.patch_changes_timer("a", &patch));
+        let mut toggle = patch.clone();
+        toggle.option.as_mut().ok_or("missing options")?.allow_auto_update = Some(false);
+        assert!(profiles.patch_changes_timer("a", &toggle));
+        let first = profiles.get_item("a")?;
+        assert_eq!(first.option, patch.option);
+        assert_eq!(first.file, patch.file);
+        assert_eq!(first.name.as_deref(), Some("old"));
+        assert_eq!(first.home.as_deref(), Some("keep"));
+        assert!(profiles.items.ok_or("missing profiles")?[1].file.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn runtime_uses_explicit_even_empty_chain_ids() -> Result<(), Box<dyn std::error::Error>> {
+        let mut profiles: IProfiles =
+            serde_yaml_ng::from_str("current: a\nitems: [{uid: a, option: {merge: '', groups: g}}]")?;
+        assert_eq!(
+            profiles.get_item("a")?.chain_refs(),
+            ["", "Script", "Rules", "Proxies", "g"]
+        );
+        assert!(profiles.affects_runtime(""));
+        assert!(!profiles.affects_runtime("Merge"));
+        assert!(profiles.affects_runtime("g"));
+        profiles.items = None;
+        assert!(profiles.affects_runtime("a"));
+        assert!(!profiles.affects_runtime("Script"));
+        Ok(())
+    }
+
+    #[test]
+    fn local_options_preserve_companions_without_request_settings() -> Result<(), serde_yaml_ng::Error> {
+        let source: PrfOption = serde_yaml_ng::from_str(
+            "merge: ''\nscript: s\nrules: r\nproxies: p\ngroups: g\nupdate_interval: 0\nallow_auto_update: false\ntimeout_seconds: 5",
+        )?;
+        assert_eq!(
+            PrfOption::for_local(Some(&source)),
+            PrfOption {
+                allow_auto_update: None,
+                timeout_seconds: None,
+                ..source
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn refresh_checks_source_before_merging_metadata() -> Result<(), Box<dyn std::error::Error>> {
+        let mut item: PrfItem = serde_yaml_ng::from_str(
+            "type: remote\nhome: old\noption: {allow_auto_update: false, timeout_seconds: 5, update_interval: 0}",
+        )?;
+        assert!(item.remote_update(false).is_err());
+        item.url = Some("new".into());
+        assert!(matches!(item.remote_update(false), Ok(RemoteUpdate::Disabled)));
+        assert!(matches!(item.remote_update(true), Ok(RemoteUpdate::Fetch(url)) if url == "new"));
+        let options = PrfOption::for_remote(item.option.as_ref(), Some(60));
+        assert_eq!(options.update_interval, Some(0));
+        assert_eq!(options.allow_auto_update, Some(false));
+        assert_eq!(options.timeout_seconds, None);
+        assert!(item.apply_remote_refresh("old", None, None, 1, &options).is_err());
+        assert_eq!(item.home.as_deref(), Some("old"));
+        item.apply_remote_refresh("new", None, None, 2, &options)?;
+        assert!(item.home.is_none());
+        assert_eq!(item.updated, Some(2));
+        assert_eq!(item.option.as_ref().and_then(|o| o.timeout_seconds), Some(5));
+        item.itype = Some("local".into());
+        assert!(item.check_remote_source("new").is_err());
+        assert!(matches!(item.remote_update(true), Ok(RemoteUpdate::NotRemote)));
+        Ok(())
+    }
+
+    #[test]
+    fn raising_intervals_only_touches_those_scheduled_too_often() {
+        let items = [Some(60), Some(1439), Some(1440), Some(4320), Some(0), None].map(|update_interval| PrfItem {
+            option: Some(PrfOption {
+                update_interval,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let mut profiles = IProfiles {
+            current: None,
+            items: Some(items.into_iter().chain([PrfItem::default()]).collect()),
+        };
+        assert_eq!(profiles.raise_short_update_intervals(1440), 2);
+        let intervals: Vec<_> = profiles
+            .items
+            .iter()
+            .flatten()
+            .map(|item| item.option.as_ref().and_then(|o| o.update_interval))
+            .collect();
+        assert_eq!(
+            intervals,
+            [Some(1440), Some(1440), Some(1440), Some(4320), Some(0), None, None]
+        );
+        assert_eq!(profiles.raise_short_update_intervals(1440), 0);
+    }
+}

@@ -9,13 +9,14 @@ use crate::{
 };
 use bytes::BytesMut;
 use clash_verge_logging::{Type, logging};
+use clash_verge_network::build_webpki_rooted_tls_config;
 use serde_yaml_ng::{Mapping, Value};
 use std::sync::{Arc, LazyLock};
 use tristr::alias::String;
 
 #[allow(clippy::expect_used)]
 static TLS_CONFIG: LazyLock<Arc<rustls::ClientConfig>> =
-    LazyLock::new(|| Arc::new(utils::network::build_webpki_rooted_tls_config().expect("Failed to set TLS versions")));
+    LazyLock::new(|| Arc::new(build_webpki_rooted_tls_config().expect("Failed to set TLS versions")));
 
 pub async fn restart_clash_core() {
     match CoreManager::global().restart_core().await {

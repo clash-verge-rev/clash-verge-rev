@@ -1,6 +1,7 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getBaseConfig } from 'tauri-plugin-mihomo-api'
 
+import { resolveClashMode } from '@/hooks/clash-mode'
 import { useClashInfo, useRuntimeSummary } from '@/hooks/use-clash'
 import { useVerge } from '@/hooks/use-verge'
 import { getProxyView, getSystemProxy } from '@/services/cmds'
@@ -93,6 +94,20 @@ export const AppDataProvider = ({
   const refreshProxy = useStableFn(_refetchProxyView)
   const refreshClashConfig = useStableFn(_refetchClashConfig)
   const refreshSysproxy = useStableFn(_refetchSysproxy)
+
+  const retriedConfigRef = useRef(false)
+  useEffect(() => {
+    if (runningMode === 'NotRunning') {
+      retriedConfigRef.current = false
+      return
+    }
+    if (!runningMode || isClashConfigPending || retriedConfigRef.current) return
+    if (resolveClashMode(clashConfig?.mode)) return
+
+    // SWR may exhaust its retries before the core starts accepting requests.
+    retriedConfigRef.current = true
+    void refreshClashConfig()
+  }, [runningMode, isClashConfigPending, clashConfig?.mode, refreshClashConfig])
 
   const refreshAll = useCallback(async () => {
     await Promise.all([

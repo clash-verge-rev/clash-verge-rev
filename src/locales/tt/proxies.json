@@ -68,16 +68,20 @@
       }
     },
     "chain": {
+      "overview": "Прокси чылбырлары",
+      "saved": "Сакланган",
+      "disconnectAll": "Барысын да өзү",
+      "clearUnused": "Кулланылмаганнарны бетерү",
+      "confirmClear": "Бу профильдәге актив булмаган чылбырларны ({{count}}) бетерергәме? Актив чылбырлар сакланачак.",
       "header": "Chain Proxy Config",
       "warning": "Chain proxy will significantly reduce network speed. If you do not have a clear business need, or do not understand this configuration, keep it disabled.",
       "confirmEnable": "I understand, enable",
-      "keepDisabled": "Keep disabled",
+      "keepDisabled": "Сүндерелгән килеш калдыру",
       "empty": "Chain proxy will significantly reduce network speed. If you do not have a clear business need, or do not understand this configuration, keep it disabled.",
       "instruction": "Click nodes in order to add to proxy chain",
       "minimumNodes": "Chain proxy requires at least 2 nodes",
       "minimumNodesHint": "Chain proxy requires at least 2 nodes. Please add one more node.",
-      "connectFailed": "Failed to connect to proxy chain",
-      "disconnectFailed": "Failed to disconnect from proxy chain",
+      "unavailable": "Прокси чылбыры эшләми. Җитмәгән төеннәрне алыштырыгыз.",
       "duplicateNode": "Proxy node already exists in chain",
       "entryNode": "Кереш",
       "exitNode": "Чыгыш"

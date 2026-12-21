@@ -1,0 +1,76 @@
+[tasks.frontend-check]
+private = true
+dependencies = ["typecheck", "knip-check"]
+
+[tasks.typecheck]
+private = true
+command = "pnpm"
+args = ["typecheck"]
+
+[tasks.typecheck.windows]
+command = "cmd.exe"
+args = ["/d", "/c", "pnpm", "typecheck"]
+
+[tasks.knip-check]
+private = true
+command = "pnpm"
+args = ["knip:check"]
+
+[tasks.knip-check.windows]
+command = "cmd.exe"
+args = ["/d", "/c", "pnpm", "knip:check"]
+
+[tasks.lint-staged]
+private = true
+command = "pnpm"
+args = ["exec", "lint-staged"]
+
+[tasks.lint-staged.windows]
+command = "cmd.exe"
+args = ["/d", "/c", "pnpm", "exec", "lint-staged"]
+
+[tasks.i18n-format]
+private = true
+command = "pnpm"
+args = ["i18n:format"]
+
+[tasks.i18n-format.windows]
+command = "cmd.exe"
+args = ["/d", "/c", "pnpm", "i18n:format"]
+
+[tasks.i18n-types]
+private = true
+command = "pnpm"
+args = ["i18n:types"]
+
+[tasks.i18n-types.windows]
+command = "cmd.exe"
+args = ["/d", "/c", "pnpm", "i18n:types"]
+
+[tasks.git-add]
+private = true
+command = "git"
+args = [
+  "add",
+  "src/locales",
+  "crates/clash-verge-i18n/locales",
+  "src/types/generated",
+]
+
+[tasks.frontend-format]
+private = true
+script_runner = "@duckscript"
+script = '''
+# i18n related changes
+has_i18n = exec git diff --cached --quiet -- src/locales crates/clash-verge-i18n/locales
+if eq ${has_i18n.code} 1
+  cm_run_task i18n-format
+  cm_run_task i18n-types
+  cm_run_task git-add
+end
+
+has_frontend = exec git diff --cached --quiet -- "*.js" "*.mjs" "*.ts" "*.tsx" "*.css" "*.json"
+if eq ${has_frontend.code} 1
+  cm_run_task lint-staged
+end
+'''

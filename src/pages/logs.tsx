@@ -4,7 +4,7 @@ import {
   SwapVertRounded,
 } from '@mui/icons-material'
 import { Box, Button, IconButton, MenuItem } from '@mui/material'
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -19,9 +19,11 @@ import LogItem from '@/components/log/log-item'
 import { useClashLog } from '@/hooks/use-clash-log'
 import { useLogData } from '@/hooks/use-log-data'
 import { usePageSearch } from '@/hooks/use-page-search'
+import { useVisibility } from '@/hooks/use-visibility'
 
 const LogPage = () => {
   const { t } = useTranslation()
+  const pageVisible = useVisibility()
   const [clashLog, setClashLog] = useClashLog()
   const enableLog = clashLog.enable
   const logState = clashLog.logFilter
@@ -32,7 +34,7 @@ const LogPage = () => {
   const {
     response: { data: logData },
     refreshGetClashLog,
-  } = useLogData()
+  } = useLogData({ enabled: pageVisible })
 
   const filterLogs = useMemo(() => {
     if (!logData || logData.length === 0) {
@@ -54,6 +56,12 @@ const LogPage = () => {
 
   const scrollRef = useRef({ isNearBottom: true })
   const virtuosoRef = useRef<VirtualListHandle>(null)
+
+  const handleScroll = useCallback((event: Event) => {
+    const element = event.currentTarget as HTMLDivElement
+    scrollRef.current.isNearBottom =
+      element.scrollHeight - element.scrollTop - element.clientHeight <= 20
+  }, [])
 
   useEffect(() => {
     if (!isDescending && scrollRef.current.isNearBottom) {
@@ -182,12 +190,7 @@ const LogPage = () => {
               searchState={searchState}
             />
           )}
-          onScroll={(event) => {
-            const element = event.currentTarget as HTMLDivElement
-            scrollRef.current.isNearBottom =
-              element.scrollHeight - element.scrollTop - element.clientHeight <=
-              20
-          }}
+          onScroll={handleScroll}
           style={{ flex: 1 }}
         />
       ) : (

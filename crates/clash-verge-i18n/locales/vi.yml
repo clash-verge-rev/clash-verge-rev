@@ -1,0 +1,87 @@
+_version: 1
+notifications:
+  dashboardToggled:
+    title: Bảng điều khiển
+    body: Trạng thái hiển thị bảng điều khiển đã được cập nhật.
+  clashModeChanged:
+    title: Đổi chế độ
+    body: Đã chuyển sang {mode}.
+  systemProxyToggled:
+    title: Proxy hệ thống
+    'on': Đã bật proxy hệ thống.
+    'off': Đã tắt proxy hệ thống.
+  systemProxyFailed:
+    title: Proxy hệ thống
+    body: Không đặt được proxy hệ thống. Mở Clash Verge để xem nguyên nhân.
+  systemProxyGuardStopped:
+    title: Bảo vệ proxy hệ thống
+    body: Tiến trình bảo vệ đã dừng sau nhiều lần chạy thất bại. Mở Clash Verge để xem nguyên nhân.
+  tunModeToggled:
+    title: Chế độ TUN
+    'on': Đã bật chế độ TUN.
+    'off': Đã tắt chế độ TUN.
+  lightweightModeEntered:
+    title: Chế độ nhẹ
+    body: Đã vào chế độ nhẹ.
+  profilesReactivated:
+    title: Cấu hình
+    body: Đã kích hoạt lại cấu hình.
+  appQuit:
+    title: Sắp thoát
+    body: Clash Verge sắp thoát.
+service:
+  adminInstallPrompt: Cài dịch vụ Clash Verge cần quyền quản trị viên.
+  adminUninstallPrompt: Gỡ dịch vụ Clash Verge cần quyền quản trị viên.
+core:
+  alreadyRunning: 'Không thể khởi động core: đã có một tiến trình core đang chạy. Hãy đóng ứng dụng liên quan hoặc dừng tiến trình còn sót lại rồi thử lại. Nếu lỗi vẫn tiếp diễn, hãy khởi động lại máy tính.'
+launchGuard:
+  currentExeError: 'Không xác định được vị trí của ứng dụng: {error}'
+  homeDirError: 'Không xác định được thư mục người dùng hiện tại. Ứng dụng sẽ thoát: {error}'
+  translocated: macOS đang chạy ứng dụng này từ đường dẫn App Translocation tạm thời. Trong Finder, hãy di chuyển thủ công vào /Applications hoặc ~/Applications rồi mở lại.
+  rejected: |-
+    Ứng dụng này phải được khởi chạy từ một thư mục Applications.
+
+    {reason}
+  notInBundle: Tệp thực thi không nằm trong một gói ứng dụng (app bundle).
+  canonicalizeBundleError: 'Không phân giải được đường dẫn của gói ứng dụng: {error}'
+  bundleNameError: Không xác định được tên gói ứng dụng. Ứng dụng sẽ thoát.
+  replacePrompt: Đã có một ứng dụng tồn tại tại {destination}. Thay thế và chạy lại từ Applications?
+  movePrompt: Để khởi động dịch vụ nền an toàn, ứng dụng phải được di chuyển tới {destination}. Di chuyển và chạy lại ngay?
+  createApplicationsDirError: 'Không tạo được thư mục Applications: {error}'
+  moveFailed: Không di chuyển được ứng dụng. Hãy di chuyển thủ công trong Finder rồi thử lại.
+  replaceFailed: 'Không thể thay thế ứng dụng hiện có một cách an toàn: {error}'
+  relaunchFailed: Ứng dụng đã được sao chép nhưng không thể tự chạy lại. Hãy mở thủ công từ Applications.
+  cancel: Huỷ
+  move: Di chuyển
+  ok: OK
+tray:
+  dashboard: Bảng điều khiển
+  ruleMode: Chế độ quy tắc
+  globalMode: Chế độ toàn cầu
+  directMode: Chế độ trực tiếp
+  outboundModes: Chế độ ra ngoài
+  rule: Quy tắc
+  direct: Trực tiếp
+  global: Toàn cầu
+  profiles: Cấu hình
+  proxies: Proxy
+  systemProxy: Proxy hệ thống
+  tunMode: Chế độ TUN
+  closeAllConnections: Đóng tất cả kết nối
+  lightweightMode: Chế độ nhẹ
+  copyEnv: Sao chép biến môi trường
+  confDir: Thư mục cấu hình
+  coreDir: Thư mục core
+  logsDir: Thư mục nhật ký
+  openDir: Mở thư mục
+  appLog: Nhật ký ứng dụng
+  coreLog: Nhật ký core
+  restartClash: Khởi động lại Clash Core
+  restartApp: Khởi động lại ứng dụng
+  vergeVersion: Phiên bản Verge
+  more: Thêm
+  exit: Thoát
+  tooltip:
+    systemProxy: Proxy hệ thống
+    tun: TUN
+    profile: Cấu hình

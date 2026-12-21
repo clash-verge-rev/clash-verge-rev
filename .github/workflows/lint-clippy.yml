@@ -2,76 +2,146 @@ name: Clippy Lint
 
 on:
   pull_request:
-    paths:
-      - "src-tauri/**"
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".cargo/config.toml"
-      - ".github/workflows/lint-clippy.yml"
+  schedule:
+    - cron: '27 3 * * 1'
   workflow_dispatch:
-env:
-  HUSKY: 0
+    inputs:
+      package:
+        description: Workspace crate name (leave empty for full validation)
+        type: string
+
 permissions:
   contents: read
 
 jobs:
-  clippy:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.scope.outputs.matrix }}
+      desktop: ${{ steps.scope.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26.15.1'
+      - &make
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-make
+      - name: Resolve Rust scope
+        id: scope
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            git merge-base --is-ancestor "$PR_BASE" HEAD
+            args=(--base "$PR_BASE" --head HEAD)
+          elif [[ -n "$PACKAGE" ]]; then
+            args=(--package "$PACKAGE")
+          else
+            args=(--all)
+          fi
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            args+=(--deep)
+          fi
+          cargo make rust-scope "${args[@]}" --output "$RUNNER_TEMP/plan.json"
+          jq -r '"matrix=\(.matrix)", "desktop=\(.desktop)", "boundaries=\(.boundaries)", "format=\(.formatTask)"' \
+            "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
+      - name: Check crate boundaries
+        if: steps.scope.outputs.boundaries == 'true'
+        run: cargo make crate-boundaries
+      - name: Check formatting outside pull requests
+        if: github.event_name != 'pull_request'
+        env:
+          FORMAT: ${{ steps.scope.outputs.format }}
+        run: cargo make "$FORMAT"
+
+  crates:
+    name: Crates (${{ matrix.os }})
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - os: macos-latest
-            target: aarch64-apple-darwin
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
+    env:
+      PACKAGES: ${{ toJSON(matrix.packages) }}
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Checkout Repository
+      - &checkout
         uses: actions/checkout@v7
-
-      - name: Install Rust Stable
-        uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: stable
+          persist-credentials: false
+      - *node
+      - *make
+      - &rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
           components: clippy
-
-      - name: Add Rust Target
-        run: rustup target add ${{ matrix.target }}
-
-      - name: Rust Cache
+      - &cache
         uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/dev' }}
-          prefix-key: 'v1-rust'
-          key: 'rust-shared-stable-${{ matrix.os }}-${{ matrix.target }}'
-          workspaces: |
-            . -> target
-          cache-all-crates: true
-          cache-workspace-crates: true
-
-      - name: Install dependencies (ubuntu only)
-        if: matrix.os == 'ubuntu-22.04'
-        run: |
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux' && matrix.tauri
+        run: &linux-deps |
           sudo apt-get update
           sudo apt-get install -y libxslt1.1 libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
-
+      - name: Check crates
+        run: cargo make crates-check "$PACKAGES"
       - name: Run Clippy
-        working-directory: ./src-tauri
-        run: cargo clippy-all
+        run: cargo make crates-clippy "$PACKAGES"
+      - name: Run crate tests
+        run: cargo make crates-test "$PACKAGES"
 
-      - name: Run Windows security tests
-        if: matrix.os == 'windows-latest'
-        working-directory: ./src-tauri
-        run: cargo test --all-features --target ${{ matrix.target }}
-
+  desktop:
+    needs: plan
+    if: needs.plan.outputs.desktop != 'none'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - *checkout
+      - *make
+      - *rust
+      - *cache
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: *linux-deps
+      - run: cargo make desktop-check
+      - name: Run Clippy
+        if: needs.plan.outputs.desktop == 'validate'
+        run: cargo make desktop-clippy
+      - name: Run desktop tests
+        if: needs.plan.outputs.desktop == 'validate' || runner.os == 'Windows'
+        run: cargo make desktop-test
       - name: Run Logging Check
-        working-directory: ./src-tauri
-        shell: bash
+        if: needs.plan.outputs.desktop == 'validate'
+        run: cargo make desktop-logging-check
+
+  result:
+    name: Rust validation
+    needs: [plan, crates, desktop]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every planned job
+        env:
+          PLAN: ${{ needs.plan.result }}
+          CRATES: ${{ needs.crates.result }}
+          DESKTOP: ${{ needs.desktop.result }}
+          EXPECT_CRATES: ${{ needs.plan.outputs.matrix == '[]' && 'skipped' || 'success' }}
+          EXPECT_DESKTOP: ${{ needs.plan.outputs.desktop == 'none' && 'skipped' || 'success' }}
         run: |
-          cargo install --git https://github.com/clash-verge-rev/clash-verge-logging-check.git
-          clash-verge-logging-check
+          echo "Plan: $PLAN; crates: $CRATES (expected $EXPECT_CRATES); desktop: $DESKTOP (expected $EXPECT_DESKTOP)" >> "$GITHUB_STEP_SUMMARY"
+          [[ "$PLAN" == success && "$CRATES" == "$EXPECT_CRATES" && "$DESKTOP" == "$EXPECT_DESKTOP" ]]

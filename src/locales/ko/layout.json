@@ -13,24 +13,24 @@
       },
       "menu": {
         "reorderMode": "메뉴 재정렬 모드",
-        "restoreDefaultOrder": "Restore default order",
+        "restoreDefaultOrder": "기본 순서로 되돌리기",
         "unlock": "메뉴 순서 잠금 해제",
         "lock": "메뉴 순서 잠금",
-        "collapseNavBar": "Collapse navigation bar",
-        "expandNavBar": "Expand navigation bar"
+        "collapseNavBar": "내비게이션 바 접기",
+        "expandNavBar": "내비게이션 바 펼치기"
       }
     },
     "serviceMigration": {
       "locationRefusedMessage": "서비스 설치 경로나 폴더 권한이 보안 검사를 통과하지 못해 코어를 시작할 수 없습니다. 서비스를 다시 설치하여 파일과 권한을 복원한 후 다시 시도하세요. Windows에서 관리자 승인을 요청할 수 있습니다.",
       "notAutoStartedMessage": "Clash Verge 서비스의 시작 유형이 수동 또는 사용 안 함으로 변경되어(최적화 도구가 변경하는 경우가 많음) Windows 시작 시 실행되지 않습니다. 이번 세션은 Sidecar로 실행 중입니다. 서비스를 다시 설치하면 자동 시작이 복원됩니다. Windows에서 관리자 승인을 요청할 수 있습니다.",
-      "title": "Service update required",
-      "message": "The Clash Verge service version does not match the version required by this app. Choose Reinstall Service to uninstall the existing service and install the required version, or continue with Sidecar for this session.",
-      "checkingMessage": "Checking the system service status and current running mode. Please wait…",
-      "unavailableMessage": "The required Clash Verge service is not available. Install or repair it, or continue with Sidecar for this session.",
-      "reinstall": "Reinstall service",
-      "repair": "Repair service",
-      "continueSidecar": "Continue with Sidecar",
-      "success": "The Clash Verge service was updated successfully",
+      "title": "서비스 업데이트 필요",
+      "message": "Clash Verge 서비스 버전이 이 앱에 필요한 버전과 다릅니다. 서비스 재설치를 선택하면 기존 서비스를 제거하고 필요한 버전을 설치합니다. 이번 실행에서는 Sidecar로 계속할 수도 있습니다.",
+      "checkingMessage": "시스템 서비스 상태와 현재 실행 모드를 확인하는 중입니다. 잠시 기다려 주세요…",
+      "unavailableMessage": "필요한 Clash Verge 서비스를 사용할 수 없습니다. 서비스를 설치하거나 복구하세요. 이번 실행에서는 Sidecar로 계속할 수도 있습니다.",
+      "reinstall": "서비스 재설치",
+      "repair": "서비스 복구",
+      "continueSidecar": "Sidecar로 계속",
+      "success": "Clash Verge 서비스를 업데이트했습니다",
       "errors": {
         "actionFailed": "서비스 작업에 실패했습니다",
         "stateRefreshFailed": "서비스 상태를 새로 고치지 못했습니다",

@@ -75,7 +75,7 @@ const SettingVergeAdvanced = ({ onError: _ }: Props) => {
         'settings.components.verge.advanced.notifications.versionCopied',
         1000,
       )
-    })
+    }, showNotice.error)
   }, [])
 
   return (

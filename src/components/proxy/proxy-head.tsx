@@ -76,7 +76,12 @@ export const ProxyHead = ({
   }, [groupName, testUrl, defaultLatencyUrl, url])
 
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ...sx }}>
+    <Box
+      sx={[
+        { display: 'flex', alignItems: 'center', gap: 0.5 },
+        ...(Array.isArray(sx) ? sx : [sx]),
+      ]}
+    >
       <IconButton
         size="small"
         color="inherit"

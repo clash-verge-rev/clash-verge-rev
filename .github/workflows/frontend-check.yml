@@ -2,46 +2,53 @@ name: Frontend Check
 
 on:
   pull_request:
-    paths:
-      - "src/**"
-      - "scripts/**"
-      - "**/*.js"
-      - "**/*.ts"
-      - "**/*.tsx"
-      - "**/*.css"
-      - "**/*.scss"
-      - "**/*.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "vite.config.*"
-      - ".github/workflows/frontend-check.yml"
   workflow_dispatch:
+
+concurrency:
+  group: frontend-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
-
-env:
-  HUSKY: 0
 
 jobs:
   frontend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Resolve frontend scope
+        id: scope
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          scope=full
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+             git merge-base --is-ancestor "$PR_BASE" HEAD 2>/dev/null; then
+            scope=$(node scripts/checks/run.mjs frontend-scope "$PR_BASE")
+          fi
+          echo "level=$scope" >> "$GITHUB_OUTPUT"
 
       - name: Install pnpm
+        if: &checks steps.scope.outputs.level != 'none'
         uses: pnpm/action-setup@v6
         with:
           run_install: false
 
       - uses: actions/setup-node@v7
+        if: *checks
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
           cache: 'pnpm'
 
       - run: pnpm install --frozen-lockfile
+        if: *checks
 
       - name: Check generated i18n types are up to date
+        if: &full steps.scope.outputs.level == 'full'
         run: |
           pnpm i18n:types
           if ! git diff --exit-code -- src/types/generated; then
@@ -49,20 +56,38 @@ jobs:
             exit 1
           fi
 
-      - name: Run Prettier check
-        run: pnpm format:check
+      - name: Check formatting with Biome
+        if: *checks
+        run: |
+          if [[ "${{ steps.scope.outputs.level }}" == full ]]; then
+            pnpm format:check
+          else
+            pnpm exec biome format scripts .githooks/setup.mjs
+          fi
 
       - name: Run ESLint
-        run: pnpm lint
+        if: *checks
+        run: |
+          if [[ "${{ steps.scope.outputs.level }}" == full ]]; then
+            pnpm lint
+          else
+            pnpm exec eslint -c eslint.config.ts --max-warnings=0 scripts .githooks/setup.mjs
+          fi
 
       - name: Run TypeScript typecheck
+        if: *full
         run: pnpm typecheck
 
       - name: Run tests
+        if: *full
         run: pnpm test
 
       - name: Run Knip
-        run: pnpm knip:check
+        if: *checks
+        run: |
+          pnpm knip:check
+          pnpm knip:production
 
       - name: Architecture gates (listen/emit only in the event bus, invoke only in services)
-        run: node scripts/check-architecture.mjs listen emit invoke
+        if: *full
+        run: pnpm arch:check

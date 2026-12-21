@@ -3,6 +3,9 @@ name = "clash-verge-i18n"
 version = "0.1.0"
 edition = "2024"
 
+[package.metadata.cvr]
+platform = "portable"
+
 [dependencies]
 rust-i18n = "4.2.4"
 sys-locale = "0.3.2"

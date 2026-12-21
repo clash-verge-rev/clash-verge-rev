@@ -2,9 +2,6 @@ name: Updater CI
 
 on: workflow_dispatch
 permissions: write-all
-env:
-  HUSKY: 0
-
 jobs:
   release-update:
     runs-on: ubuntu-latest
@@ -15,7 +12,7 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
 
       - uses: pnpm/action-setup@v6
         name: Install pnpm
@@ -39,7 +36,7 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@v7
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
 
       - uses: pnpm/action-setup@v6
         name: Install pnpm

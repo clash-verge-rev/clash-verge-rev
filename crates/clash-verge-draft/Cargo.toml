@@ -3,6 +3,9 @@ name = "clash-verge-draft"
 version = "0.1.0"
 edition = "2024"
 
+[package.metadata.cvr]
+platform = "portable"
+
 [[bench]]
 name = "draft_bench"
 path = "bench/benche_me.rs"

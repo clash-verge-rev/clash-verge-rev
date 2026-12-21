@@ -1,19 +1,19 @@
 mod chain;
+pub(crate) mod proxy_chain;
 
 use self::chain::load_chain_item;
-use crate::config::dns::{DnsOverrideState, dns_override_source};
 use crate::core::handle::Handle;
 use crate::core::notify::NoticeStatus;
 use crate::utils::dirs;
 use crate::{
     config::{Config, IProfiles, IVerge, PrfItem, profiles::current_mapping},
     constants,
-    utils::tmpl,
 };
 use anyhow::{Context as _, Result};
 use clash_verge_config_render::{
-    ChainItem, ChainType, RenderProfile, RenderSettings, RenderedConfig, ResultLog, SeqMap, render,
+    ChainItem, RenderChain, RenderProfile, RenderSettings, RenderedConfig, ResultLog, render,
 };
+use clash_verge_dns_policy::{DnsOverrideState, ProfileDnsSettings, dns_override_source};
 use parking_lot::Mutex;
 use serde_yaml_ng::Mapping;
 use std::collections::{HashMap, HashSet};
@@ -23,54 +23,11 @@ use tristr::alias::String;
 
 struct ConfigValues {
     render: RenderSettings,
-    enable_dns_settings: bool,
-    dns_override_confirmation: Option<String>,
+    dns_settings: ProfileDnsSettings,
 }
 
-fn default_profile() -> RenderProfile {
-    RenderProfile {
-        config: Default::default(),
-        profile_name: Default::default(),
-        merge_item: Arc::new(ChainItem {
-            uid: "".into(),
-            data: ChainType::Merge(Mapping::new()),
-        }),
-        script_item: Arc::new(ChainItem {
-            uid: "".into(),
-            data: ChainType::Script(tmpl::ITEM_SCRIPT.into()),
-        }),
-        rules_item: Arc::new(ChainItem {
-            uid: "".into(),
-            data: ChainType::Rules(SeqMap::default()),
-        }),
-        proxies_item: Arc::new(ChainItem {
-            uid: "".into(),
-            data: ChainType::Proxies(SeqMap::default()),
-        }),
-        groups_item: Arc::new(ChainItem {
-            uid: "".into(),
-            data: ChainType::Groups(SeqMap::default()),
-        }),
-        global_merge: Arc::new(ChainItem {
-            uid: "Merge".into(),
-            data: ChainType::Merge(Mapping::new()),
-        }),
-        global_script: Arc::new(ChainItem {
-            uid: "Script".into(),
-            data: ChainType::Script(tmpl::ITEM_SCRIPT.into()),
-        }),
-    }
-}
-
-async fn chain_item_or_default(
-    item: Option<&PrfItem>,
-    default_item: impl FnOnce() -> Arc<ChainItem>,
-) -> Arc<ChainItem> {
-    if let Some(item) = item {
-        load_chain_item(item).await.unwrap_or_else(default_item)
-    } else {
-        default_item()
-    }
+async fn load_optional_item(item: Option<&PrfItem>) -> Option<Arc<ChainItem>> {
+    load_chain_item(item?).await
 }
 
 async fn get_config_values(profile_uid: &str) -> ConfigValues {
@@ -93,14 +50,12 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
     } = **verge_arc;
     let enable_external_controller = enable_external_controller.unwrap_or(false);
     let dns_settings = verge_arc.dns_settings_for(profile_uid);
-    let dns_override_confirmation = dns_settings.confirmation;
 
-    let (enable_tun, enable_builtin, socks_enabled, http_enabled, enable_dns_settings) = (
+    let (enable_tun, enable_builtin, socks_enabled, http_enabled) = (
         enable_tun_mode.unwrap_or(false),
         enable_builtin_enhanced.unwrap_or(true),
         verge_socks_enabled.unwrap_or(false),
         verge_http_enabled.unwrap_or(false),
-        dns_settings.enabled,
     );
 
     #[cfg(not(target_os = "windows"))]
@@ -125,16 +80,14 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
             #[cfg(target_os = "linux")]
             tproxy_enabled,
         },
-        enable_dns_settings,
-        dns_override_confirmation,
+        dns_settings,
     }
 }
 
-#[allow(clippy::cognitive_complexity)]
 async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
     let current_profile_uid = match profiles.current.clone() {
         Some(uid) => uid,
-        None => return Ok(default_profile()),
+        None => return Ok(RenderProfile::default()),
     };
 
     let current = current_mapping(profiles)
@@ -148,55 +101,33 @@ async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
         }
     };
 
-    let merge_uid = current_item.current_merge().cloned().unwrap_or_else(|| "Merge".into());
-    let script_uid = current_item
-        .current_script()
-        .cloned()
-        .unwrap_or_else(|| "Script".into());
-    let rules_uid = current_item.current_rules().cloned().unwrap_or_else(|| "Rules".into());
-    let proxies_uid = current_item
-        .current_proxies()
-        .cloned()
-        .unwrap_or_else(|| "Proxies".into());
-    let groups_uid = current_item
-        .current_groups()
-        .cloned()
-        .unwrap_or_else(|| "Groups".into());
+    let [merge_uid, script_uid, rules_uid, proxies_uid, groups_uid] = current_item.chain_refs();
 
     let name = current_item.name.clone().unwrap_or_default();
 
-    let RenderProfile {
-        merge_item: default_merge,
-        script_item: default_script,
-        rules_item: default_rules,
-        proxies_item: default_proxies,
-        groups_item: default_groups,
-        global_merge: default_global_merge,
-        global_script: default_global_script,
-        ..
-    } = default_profile();
-
     let (merge_item, script_item, rules_item, proxies_item, groups_item, global_merge, global_script) = tokio::join!(
-        chain_item_or_default(profiles.get_item(&merge_uid).ok(), || default_merge,),
-        chain_item_or_default(profiles.get_item(&script_uid).ok(), || default_script,),
-        chain_item_or_default(profiles.get_item(&rules_uid).ok(), || default_rules,),
-        chain_item_or_default(profiles.get_item(&proxies_uid).ok(), || default_proxies,),
-        chain_item_or_default(profiles.get_item(&groups_uid).ok(), || default_groups,),
-        chain_item_or_default(profiles.get_item("Merge").ok(), || default_global_merge,),
-        chain_item_or_default(profiles.get_item("Script").ok(), || default_global_script,),
+        load_optional_item(profiles.get_item(merge_uid).ok()),
+        load_optional_item(profiles.get_item(script_uid).ok()),
+        load_optional_item(profiles.get_item(rules_uid).ok()),
+        load_optional_item(profiles.get_item(proxies_uid).ok()),
+        load_optional_item(profiles.get_item(groups_uid).ok()),
+        load_optional_item(profiles.get_item("Merge").ok()),
+        load_optional_item(profiles.get_item("Script").ok()),
     );
 
-    Ok(RenderProfile {
-        config: current,
-        merge_item,
-        script_item,
-        rules_item,
-        proxies_item,
-        groups_item,
-        global_merge,
-        global_script,
-        profile_name: name,
-    })
+    Ok(RenderProfile::new(
+        current,
+        name,
+        RenderChain {
+            merge_item,
+            script_item,
+            rules_item,
+            proxies_item,
+            groups_item,
+            global_merge,
+            global_script,
+        },
+    ))
 }
 
 struct DiscardedKeysNotice {
@@ -254,12 +185,11 @@ pub async fn render_runtime_config(
     let dns_override = DnsOverrideState::new(
         profile_uid,
         dns_override_source(profile_uid, &profile.config)?,
-        settings.enable_dns_settings,
-        settings.dns_override_confirmation,
+        settings.dns_settings,
     );
-    let dns_config = read_dns_settings(dns_override.enabled).await;
+    let dns_config = read_dns_settings(dns_override.enabled()).await;
     let RenderedConfig {
-        config,
+        mut config,
         exists_keys,
         logs,
         discarded_keys,
@@ -270,6 +200,9 @@ pub async fn render_runtime_config(
         clash_verge_profile_script::execute,
     )
     .await;
+    if let Ok(item) = profiles.get_item(profile_uid) {
+        proxy_chain::apply(&mut config, item);
+    }
     notify_discarded_keys(discarded_keys);
 
     Ok((config, exists_keys, logs, dns_override))

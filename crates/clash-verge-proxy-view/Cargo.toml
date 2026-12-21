@@ -3,8 +3,12 @@ name = "clash-verge-proxy-view"
 version = "0.1.0"
 edition = "2024"
 
+[package.metadata.cvr]
+platform = "portable"
+
 [dependencies]
 serde = { workspace = true, features = ["derive"] }
+serde_yaml_ng = { workspace = true }
 specta = { workspace = true, features = ["derive"] }
 tristr = { workspace = true }
 

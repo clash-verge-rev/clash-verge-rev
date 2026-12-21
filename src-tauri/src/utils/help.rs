@@ -1,10 +1,13 @@
 use crate::core::notify::NoticeStatus;
-use crate::{config::with_encryption, process::AsyncHandler};
+use crate::{
+    config::{mihomo_yaml, with_encryption},
+    process::AsyncHandler,
+};
 use anyhow::{Context as _, Result, anyhow, bail};
 use clash_verge_logging::{Type, logging};
 use nanoid::nanoid;
 use serde::{Serialize, de::DeserializeOwned};
-use serde_yaml_ng::{Mapping, Value};
+use serde_yaml_ng::Mapping;
 use std::{
     mem::DropGuard,
     path::{Path, PathBuf},
@@ -44,16 +47,8 @@ pub async fn read_mapping(path: &Path) -> Result<Mapping> {
 }
 
 fn parse_mapping(yaml_str: String, path: PathBuf) -> Result<Mapping> {
-    match parse_short_id_text(&yaml_str, &path) {
-        Ok(mut val) => {
-            val.apply_merge()
-                .with_context(|| format!("failed to apply merge \"{}\"", path.display()))?;
-
-            match val {
-                Value::Mapping(map) => Ok(map),
-                _ => Err(anyhow!("failed to transform to yaml mapping \"{}\"", path.display())),
-            }
-        }
+    let parsed = match mihomo_yaml::parse_profile(&yaml_str) {
+        Ok(parsed) => parsed,
         Err(err) => {
             let error_msg = format!("YAML syntax error in {}: {}", path.display(), err);
             logging!(error, Type::Config, "{}", error_msg);
@@ -62,75 +57,14 @@ fn parse_mapping(yaml_str: String, path: PathBuf) -> Result<Mapping> {
 
             bail!("YAML syntax error: {}", err)
         }
+    };
+    if parsed.short_id_fallback {
+        logging!(warn, Type::Config, "kept numeric short-id in {}", path.display());
     }
-}
-
-/// A float like `1234e123` loses its hex text, so retry with short-ids quoted and keep that only if nothing else changed.
-fn parse_short_id_text(yaml: &str, path: &Path) -> serde_yaml_ng::Result<Value> {
-    let value = serde_yaml_ng::from_str::<Value>(yaml)?;
-    if !has_numeric_short_id(&value) {
-        return Ok(value);
-    }
-    match serde_yaml_ng::from_str::<Value>(&quote_short_ids(yaml)) {
-        Ok(quoted) if same_except_short_id(&value, &quoted) => Ok(quoted),
-        _ => {
-            logging!(warn, Type::Config, "kept numeric short-id in {}", path.display());
-            Ok(value)
-        }
-    }
-}
-
-fn quote_short_ids(yaml: &str) -> String {
-    let mut quoted = String::with_capacity(yaml.len());
-    let mut rest = yaml;
-    while let Some((head, tail)) = rest.split_once("short-id:") {
-        let (gap, value) = tail.split_at(tail.len() - tail.trim_start_matches([' ', '\t']).len());
-        let (id, after) = value.split_at(value.bytes().take_while(u8::is_ascii_hexdigit).count());
-        quoted.push_str(head);
-        quoted.push_str("short-id:");
-        quoted.push_str(gap);
-        if !id.is_empty() && (after.is_empty() || after.starts_with([' ', '\t', '\r', '\n', ',', '}'])) {
-            quoted.push('"');
-            quoted.push_str(id);
-            quoted.push('"');
-        } else {
-            quoted.push_str(id);
-        }
-        rest = after;
-    }
-    quoted.push_str(rest);
-    quoted
-}
-
-fn has_numeric_short_id(value: &Value) -> bool {
-    match value {
-        Value::Mapping(map) => map
-            .iter()
-            .any(|(key, value)| (is_short_id(key) && matches!(value, Value::Number(_))) || has_numeric_short_id(value)),
-        Value::Sequence(seq) => seq.iter().any(has_numeric_short_id),
-        _ => false,
-    }
-}
-
-fn same_except_short_id(old: &Value, new: &Value) -> bool {
-    match (old, new) {
-        (Value::Mapping(old), Value::Mapping(new)) => {
-            old.len() == new.len()
-                && old.iter().zip(new).all(|((key, old), (new_key, new))| {
-                    key == new_key
-                        && (same_except_short_id(old, new)
-                            || (is_short_id(key) && matches!((old, new), (Value::Number(_), Value::String(_)))))
-                })
-        }
-        (Value::Sequence(old), Value::Sequence(new)) => {
-            old.len() == new.len() && old.iter().zip(new).all(|(old, new)| same_except_short_id(old, new))
-        }
-        _ => old == new,
-    }
-}
-
-fn is_short_id(key: &Value) -> bool {
-    key.as_str() == Some("short-id")
+    parsed
+        .into_mapping()
+        .with_context(|| format!("failed to apply merge \"{}\"", path.display()))?
+        .ok_or_else(|| anyhow!("failed to transform to yaml mapping \"{}\"", path.display()))
 }
 
 pub async fn save_yaml<T: Serialize + Sync>(path: &Path, data: &T, prefix: Option<&str>) -> Result<()> {
@@ -211,90 +145,7 @@ pub fn get_uid(prefix: &str) -> String {
     format!("{prefix}{id}")
 }
 
-pub fn hex_encode(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &byte in bytes {
-        out.push(HEX[usize::from(byte >> 4)] as char);
-        out.push(HEX[usize::from(byte & 0x0f)] as char);
-    }
-    out
-}
-
-/// Masks query values and token-like path segments for logging.
-pub fn mask_url(url: &str) -> String {
-    let (path_part, query_part) = match url.find('?') {
-        Some(pos) => (&url[..pos], Some(&url[pos + 1..])),
-        None => (url, None),
-    };
-
-    let host_end = path_part
-        .find("://")
-        .and_then(|scheme_end| {
-            path_part[scheme_end + 3..]
-                .find('/')
-                .map(|slash| scheme_end + 3 + slash)
-        })
-        .unwrap_or(path_part.len());
-
-    let scheme_and_host = &path_part[..host_end];
-    let path = &path_part[host_end..]; // starts with '/' or empty
-
-    let mut result = scheme_and_host.to_owned();
-
-    if !path.is_empty() {
-        let masked: Vec<&str> = path
-            .split('/')
-            .map(|seg| if seg.len() > 16 { "***" } else { seg })
-            .collect();
-        result.push_str(&masked.join("/"));
-    }
-
-    if let Some(query) = query_part {
-        result.push('?');
-        let masked_query: Vec<String> = query
-            .split('&')
-            .map(|param| match param.find('=') {
-                Some(eq) => format!("{}=***", &param[..eq]),
-                None => param.to_owned(),
-            })
-            .collect();
-        result.push_str(&masked_query.join("&"));
-    }
-
-    result
-}
-
-/// Masks every HTTP(S) URL embedded in a log string while preserving surrounding text.
-pub fn mask_err(err: &str) -> String {
-    let mut result = String::with_capacity(err.len());
-    let mut remaining = err;
-
-    loop {
-        let http = remaining.find("http://");
-        let https = remaining.find("https://");
-        let start = match (http, https) {
-            (None, None) => {
-                result.push_str(remaining);
-                break;
-            }
-            (Some(a), None) | (None, Some(a)) => a,
-            (Some(a), Some(b)) => a.min(b),
-        };
-
-        result.push_str(&remaining[..start]);
-        remaining = &remaining[start..];
-
-        let url_end = remaining
-            .find(|c: char| c.is_whitespace() || matches!(c, ')' | ']' | '"' | '\''))
-            .unwrap_or(remaining.len());
-
-        result.push_str(&mask_url(&remaining[..url_end]));
-        remaining = &remaining[url_end..];
-    }
-
-    result
-}
+pub use clash_verge_subscription::{mask_err, mask_url};
 
 pub fn open_file(path: PathBuf) -> Result<()> {
     open::that_detached(path.as_os_str())?;
@@ -375,42 +226,4 @@ pub fn snapshot_path(original_path: &Path) -> Result<PathBuf> {
     })?;
 
     Ok(temp_path)
-}
-
-#[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests assert by panicking")]
-mod tests {
-    use super::{parse_mapping, parse_short_id_text};
-    use serde_yaml_ng::Value;
-    use std::path::{Path, PathBuf};
-
-    #[test]
-    fn plain_short_id_stays_text() {
-        let profile = "\
-proxies:
-  - name: a
-    reality-opts:
-      short-id: 1234e123
-  - {name: b, reality-opts: {public-key: k, short-id: 0e5}}
-";
-        let mapping = parse_mapping(profile.into(), PathBuf::from("profile.yaml")).expect("profile should parse");
-        let output = serde_yaml_ng::to_string(&mapping).expect("mapping should serialize");
-        assert!(output.contains("short-id: '1234e123'"), "{output}");
-        assert!(output.contains("short-id: '0e5'"), "{output}");
-    }
-
-    #[test]
-    fn short_id_quoting_changing_other_values_is_dropped() {
-        let profile = "\
-proxies:
-  - name: a
-    reality-opts:
-      short-id: 1234e123
-note: |
-  short-id: 1234e123
-";
-        let today = serde_yaml_ng::from_str::<Value>(profile).expect("profile should parse");
-        let value = parse_short_id_text(profile, Path::new("profile.yaml")).expect("profile should parse");
-        assert_eq!(value, today);
-    }
 }

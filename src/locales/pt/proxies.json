@@ -68,6 +68,11 @@
       }
     },
     "chain": {
+      "overview": "Cadeias de proxy",
+      "saved": "Salvas",
+      "disconnectAll": "Desconectar todas",
+      "clearUnused": "Excluir inativas",
+      "confirmClear": "Excluir as cadeias inativas deste perfil ({{count}})? As ativas serão mantidas.",
       "header": "Configuração do proxy em cadeia",
       "warning": "O proxy em cadeia reduz significativamente a velocidade da rede. Se você não tem uma necessidade clara ou não entende esta configuração, mantenha-o desativado.",
       "confirmEnable": "Entendi, ativar",
@@ -76,8 +81,7 @@
       "instruction": "Clique nos nós em ordem para adicioná-los à cadeia de proxy",
       "minimumNodes": "O proxy em cadeia requer pelo menos 2 nós",
       "minimumNodesHint": "O proxy em cadeia requer pelo menos 2 nós. Adicione mais um nó.",
-      "connectFailed": "Falha ao conectar à cadeia de proxy",
-      "disconnectFailed": "Falha ao desconectar da cadeia de proxy",
+      "unavailable": "Cadeia indisponível. Substitua os nós em falta.",
       "duplicateNode": "O nó de proxy já existe na cadeia",
       "entryNode": "Entrada",
       "exitNode": "Saída"

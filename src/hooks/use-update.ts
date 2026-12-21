@@ -15,7 +15,7 @@ export const readLastCheckTime = (): number | null => {
 export const updateLastCheckTime = (timestamp?: number): number => {
   const now = timestamp ?? Date.now()
   localStorage.setItem(LAST_CHECK_KEY, now.toString())
-  setCacheData([LAST_CHECK_KEY], now)
+  setCacheData([LAST_CHECK_KEY], now).catch(console.error)
   return now
 }
 

@@ -9,14 +9,8 @@ on:
 permissions:
   contents: read
 
-env:
-  HUSKY: 0
-
 jobs:
   cargo-check:
-    # Treat all Rust compiler warnings as errors
-    env:
-      RUSTFLAGS: '-D warnings'
     strategy:
       fail-fast: false
       matrix:
@@ -31,29 +25,23 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
 
-      - name: Add Rust Target
-        run: rustup target add ${{ matrix.target }}
-
-      - name: Install Node
-        uses: actions/setup-node@v7
+      - uses: taiki-e/install-action@v2
         with:
-          node-version: '26.15.0'
+          tool: cargo-make
 
-      - uses: pnpm/action-setup@v6
-        name: Install pnpm
-        with:
-          run_install: false
-
-      - name: Pnpm install and check
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
         run: |
-          pnpm i
-          pnpm run prebuild ${{ matrix.target }}
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
@@ -62,6 +50,7 @@ jobs:
           save-if: false
 
       - name: Cargo Check (deny warnings)
-        working-directory: src-tauri
-        run: |
-          cargo check --target ${{ matrix.target }} --workspace --all-features
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo make rust-cross-check "$TARGET"
+        shell: bash

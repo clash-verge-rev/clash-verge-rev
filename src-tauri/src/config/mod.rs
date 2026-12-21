@@ -3,7 +3,6 @@ mod clash;
 mod config;
 pub(crate) mod dns;
 mod encrypt;
-pub(crate) mod mihomo_yaml;
 mod mixed_port;
 mod port;
 mod prfitem;
@@ -17,6 +16,7 @@ pub(crate) use self::prfitem::{
     build_remote_profile, download_subscription, prepare_remote_refresh, read_profile_item_file, subscription_proxy,
 };
 pub use self::{clash::*, encrypt::*, mixed_port::*, profiles::*, verge::*};
+pub(crate) use clash_verge_config_render::mihomo_yaml;
 pub use clash_verge_profile::{PrfExtra, PrfItem, PrfOption, PrfSelected};
 
 macro_rules! patch_opt_field {

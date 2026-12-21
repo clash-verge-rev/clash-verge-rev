@@ -662,6 +662,34 @@ struct ServiceGuard {
     interval: Duration,
 }
 
+async fn refresh_guard_proxy(
+    requested: &MacosProxyConfig,
+    snapshot: Option<&sysproxy::ProxySnapshot>,
+    request: impl Future<Output = Result<ProxyApplyOutcome>>,
+) -> Result<ProxyApplyOutcome> {
+    // The service receipt compares the exact bypass list, not the set used by matches_global.
+    let matches = match (requested, snapshot) {
+        (MacosProxyConfig::Global { host, port, bypass }, Some(os)) if os.bypass == *bypass => {
+            os.matches_global(&sysproxy::Sysproxy {
+                host: host.clone(),
+                port: *port,
+                bypass: bypass.clone(),
+                enable: true,
+            })
+        }
+        (MacosProxyConfig::Pac { url }, Some(os)) if os.bypass.is_empty() => os.matches_pac(&sysproxy::Autoproxy {
+            url: url.clone(),
+            enable: true,
+        }),
+        _ => false,
+    };
+    if matches {
+        Ok(ProxyApplyOutcome::NotRequested)
+    } else {
+        request.await
+    }
+}
+
 async fn monitor_guard(guard: Arc<ServiceGuard>, mut updates: watch::Receiver<Option<Arc<ServiceGuard>>>) {
     let ServiceGuard {
         generation,
@@ -677,6 +705,14 @@ async fn monitor_guard(guard: Arc<ServiceGuard>, mut updates: watch::Receiver<Op
             () = tokio::time::sleep(*interval) => {}
         }
 
+        #[cfg(target_os = "macos")]
+        let snapshot = tokio::task::spawn_blocking(sysproxy::Sysproxy::snapshot)
+            .await
+            .ok()
+            .and_then(Result::ok);
+        #[cfg(not(target_os = "macos"))]
+        let snapshot = None;
+
         match SERVICE_PROXY_OPERATIONS
             .run_guard_request(
                 *generation,
@@ -684,7 +720,13 @@ async fn monitor_guard(guard: Arc<ServiceGuard>, mut updates: watch::Receiver<Op
                 proxy,
                 || matches!(*CoreManager::global().get_running_mode(), RunningMode::Service),
                 service::active_service_session,
-                || service::set_system_proxy_by_service_with_session(proxy, proof),
+                || {
+                    refresh_guard_proxy(
+                        proxy,
+                        snapshot.as_ref(),
+                        service::set_system_proxy_by_service_with_session(proxy, proof),
+                    )
+                },
             )
             .await
         {
@@ -929,6 +971,82 @@ mod tests {
         assert!(blocker.await.is_ok());
         assert!(matches!(guard_request.await, Ok(false)));
         assert!(!rpc_called.load(Ordering::Acquire));
+    }
+
+    // #8729: Even an unchanged proxy write can trigger a macOS Preboot sync.
+    // Check the RPC itself because the final proxy settings would look identical.
+    #[tokio::test]
+    async fn guard_skips_the_rpc_only_when_the_snapshot_matches() {
+        async fn rpc_called(target: &MacosProxyConfig, snapshot: Option<&sysproxy::ProxySnapshot>) -> bool {
+            let operations = ServiceProxyOperations::new();
+            let generation = operations.invalidate_guard();
+            let captured = proof(1, "captured");
+            let mut called = false;
+            let result = operations
+                .run_guard_request(
+                    generation,
+                    &captured,
+                    target,
+                    || true,
+                    || Ok(&captured),
+                    || {
+                        super::refresh_guard_proxy(target, snapshot, async {
+                            called = true;
+                            Ok(ProxyApplyOutcome::Applied)
+                        })
+                    },
+                )
+                .await;
+            assert!(matches!(result, Ok(true)));
+            called
+        }
+
+        let endpoint = || sysproxy::ProxyEndpoint {
+            host: "127.0.0.1".to_owned(),
+            port: 7897,
+            enable: true,
+            switched_on: true,
+        };
+        let target = MacosProxyConfig::Global {
+            host: "127.0.0.1".to_owned(),
+            port: 7897,
+            bypass: "localhost,example.org".to_owned(),
+        };
+        let mut global = sysproxy::ProxySnapshot {
+            http: endpoint(),
+            https: endpoint(),
+            socks: endpoint(),
+            bypass: "localhost,example.org".to_owned(),
+            ..Default::default()
+        };
+        assert!(!rpc_called(&target, Some(&global)).await);
+        global.https.port = 7898;
+        assert!(rpc_called(&target, Some(&global)).await);
+        global.https.port = 7897;
+        for bypass in [
+            "example.org,localhost",
+            "localhost,example.org,localhost",
+            "localhost, example.org",
+        ] {
+            global.bypass = bypass.to_owned();
+            assert!(rpc_called(&target, Some(&global)).await, "{bypass}");
+        }
+
+        let url = "http://127.0.0.1:3333/commands/pac";
+        let pac = MacosProxyConfig::Pac { url: url.to_owned() };
+        let mut auto = sysproxy::ProxySnapshot {
+            auto: sysproxy::Autoproxy {
+                url: url.to_owned(),
+                enable: true,
+            },
+            auto_switched_on: true,
+            ..Default::default()
+        };
+        assert!(!rpc_called(&pac, Some(&auto)).await);
+        auto.bypass = " ".to_owned();
+        assert!(rpc_called(&pac, Some(&auto)).await);
+        assert!(rpc_called(&pac, None).await);
+        assert!(rpc_called(&MacosProxyConfig::Disabled, Some(&Default::default())).await);
     }
 
     #[tokio::test]

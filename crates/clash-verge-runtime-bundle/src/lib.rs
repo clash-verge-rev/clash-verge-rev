@@ -1,4 +1,5 @@
 mod error;
+pub mod readback;
 
 pub use error::RuntimeBundleError;
 

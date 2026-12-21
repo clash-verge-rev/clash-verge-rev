@@ -1,0 +1,44 @@
+[tasks.crate-boundaries]
+command = "node"
+args = ["scripts/checks/run.mjs", "boundaries"]
+
+[tasks.crate-input]
+private = true
+command = "node"
+args = ["scripts/checks/run.mjs", "input", "${@}"]
+
+[tasks.crate-check]
+dependencies = ["crate-input"]
+command = "cargo"
+args = ["check", "--locked", "-p", "${@}"]
+
+[tasks.crate-clippy]
+dependencies = ["crate-input"]
+command = "cargo"
+args = ["clippy", "--locked", "-p", "${@}", "--no-deps", "--all-targets", "--all-features", "--", "-D", "warnings"]
+
+[tasks.crate-test]
+dependencies = ["crate-input"]
+command = "cargo"
+args = ["test", "--locked", "-p", "${@}"]
+
+[tasks.crate-validate]
+description = "Check, lint and test one workspace crate by package name"
+dependencies = ["crate-check", "crate-clippy", "crate-test"]
+
+[tasks.crates-check]
+command = "node"
+args = ["scripts/checks/run.mjs", "check", "${@}"]
+
+[tasks.crates-clippy]
+command = "node"
+args = ["scripts/checks/run.mjs", "clippy", "${@}"]
+
+[tasks.crates-test]
+command = "node"
+args = ["scripts/checks/run.mjs", "test", "${@}"]
+
+[tasks.crates-validate]
+description = "Validate each supported crate independently"
+command = "node"
+args = ["scripts/checks/run.mjs", "crates", "--all", "${@}"]
