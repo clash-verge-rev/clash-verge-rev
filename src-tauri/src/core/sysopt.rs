@@ -275,7 +275,7 @@ pub(super) fn format_bypass(use_default: bool, custom_bypass: &str) -> String {
 }
 
 async fn get_bypass() -> String {
-    let verge = Config::verge().await.latest_arc();
+    let verge = Config::verge().await.latest_snapshot();
     let use_default = verge.use_default_bypass.unwrap_or(true);
     let custom_bypass = verge.system_proxy_bypass.as_deref().unwrap_or("");
 
@@ -312,7 +312,7 @@ impl Sysopt {
     /// Reconcile guard state with configuration and report success.
     pub(super) async fn refresh_guard(&self) -> bool {
         logging!(info, Type::Core, "Refreshing system proxy guard...");
-        let verge = Config::verge().await.latest_arc();
+        let verge = Config::verge().await.latest_snapshot();
         let mut guard = self.guard.lock().await;
         if !verge.enable_system_proxy.unwrap_or_default() {
             logging!(info, Type::Core, "System proxy is disabled.");
@@ -381,7 +381,7 @@ impl Sysopt {
     )]
     pub(super) async fn update_sysproxy(&self) -> Result<()> {
         let mut proxy_state = self.proxy_state_lock.lock().await;
-        let verge = Config::verge().await.latest_arc();
+        let verge = Config::verge().await.latest_snapshot();
         // Configured, not live: this runs while the Core is being started or restarted, and
         // asking a Core that is not up yet would only fall back here anyway.
         let port = MixedPort::desired().await;

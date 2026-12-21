@@ -496,7 +496,7 @@ fn uninstall_service() -> Result<()> {
 
     let uninstall_shell: String = uninstall_path.to_string_lossy().into_owned();
 
-    // clash_verge_i18n::sync_locale(Config::verge().await.latest_arc().language.as_deref());
+    // clash_verge_i18n::sync_locale(Config::verge().await.latest_snapshot().language.as_deref());
 
     let prompt = clash_verge_i18n::t!("service.adminUninstallPrompt");
     let uninstall_quoted = shell_single_quote(&uninstall_shell);
@@ -622,7 +622,7 @@ pub(crate) fn run_privileged_service_action(action: PendingAction) -> Result<()>
 /// Builds the same runtime bundle description for both service start and staging.
 async fn collect_service_runtime_bundle(config_file: &Path) -> Result<RuntimeBundle> {
     let verge_config = Config::verge().await;
-    let clash_core = verge_config.latest_arc().get_valid_clash_core();
+    let clash_core = verge_config.latest_snapshot().get_valid_clash_core();
     drop(verge_config);
 
     let bin_path = dirs::clash_core_path(&clash_core)?;
@@ -1121,7 +1121,7 @@ async fn sync_runtime_geo(
 
 // The on-disk YAML may describe a rejected apply; use the committed runtime.
 fn applied_remote_providers(runtime: &Draft<IRuntime>, app_dir: &Path) -> Result<Vec<RemoteProviderRef>> {
-    let applied = runtime.data_arc();
+    let applied = runtime.committed_snapshot();
     match applied.config.as_ref() {
         Some(config) => remote_providers_of(config, app_dir).map_err(Into::into),
         None => Ok(Vec::new()),

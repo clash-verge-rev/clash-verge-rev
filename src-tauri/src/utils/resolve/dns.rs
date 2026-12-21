@@ -58,7 +58,7 @@ pub async fn sync_public_dns() {
         return;
     }
     let core_running = !matches!(*CoreManager::global().get_running_mode(), RunningMode::NotRunning);
-    let runtime = Config::runtime().await.latest_arc();
+    let runtime = Config::runtime().await.latest_snapshot();
     if core_running && runtime.config.as_ref().is_some_and(needs_public_dns) {
         set_public_dns(guard).await;
     } else {

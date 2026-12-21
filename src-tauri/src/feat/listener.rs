@@ -144,7 +144,7 @@ fn restore_borrowed_port(previous: Option<u16>) {
 async fn current_runtime_mapping() -> Result<serde_yaml_ng::Mapping> {
     Config::runtime()
         .await
-        .data_arc()
+        .committed_snapshot()
         .config
         .clone()
         .ok_or_else(|| anyhow!("current Runtime Configuration is unavailable"))
@@ -153,7 +153,7 @@ async fn current_runtime_mapping() -> Result<serde_yaml_ng::Mapping> {
 async fn latest_runtime_mapping() -> Result<serde_yaml_ng::Mapping> {
     Config::runtime()
         .await
-        .latest_arc()
+        .latest_snapshot()
         .config
         .clone()
         .ok_or_else(|| anyhow!("candidate Runtime Configuration is unavailable"))
@@ -212,13 +212,13 @@ async fn stage_proxy_ports(settings: &ProxyPortSettings) {
 async fn persist_proxy_port_sources() -> Result<()> {
     Config::clash()
         .await
-        .latest_arc()
+        .latest_snapshot()
         .save_config()
         .await
         .context("failed to persist Application Merge Configuration")?;
     Config::verge()
         .await
-        .latest_arc()
+        .latest_snapshot()
         .save_file()
         .await
         .context("failed to persist selected proxy ports")?;

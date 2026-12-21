@@ -48,7 +48,7 @@ fn rules_reach(groups: &[Proxy], rules: &[Rule], group_name: &str) -> bool {
 async fn selector_to_follow(group_name: &str) -> Option<std::string::String> {
     if !Config::verge()
         .await
-        .data_arc()
+        .committed_snapshot()
         .auto_switch_selector_group
         .unwrap_or(true)
     {
@@ -56,14 +56,14 @@ async fn selector_to_follow(group_name: &str) -> Option<std::string::String> {
     }
     if Config::clash()
         .await
-        .data_arc()
+        .committed_snapshot()
         .get_mode()
         .is_some_and(|mode| mode != "rule")
     {
         return None;
     }
     let selector = {
-        let runtime = Config::runtime().await.latest_arc();
+        let runtime = Config::runtime().await.latest_snapshot();
         parent_selector(runtime.config.as_ref()?, group_name)?.to_owned()
     };
 
@@ -100,7 +100,12 @@ async fn apply_proxy_selection(
     }
     let mihomo = handle::Handle::mihomo();
     let mut change = ProxySwitch::default();
-    if Config::verge().await.data_arc().auto_close_connection.unwrap_or(false) {
+    if Config::verge()
+        .await
+        .committed_snapshot()
+        .auto_close_connection
+        .unwrap_or(false)
+    {
         match mihomo.get_proxy_by_name(group_name).await {
             Ok(group) => {
                 if let Some(now) = group.now.filter(|name| !name.is_empty()) {
@@ -178,7 +183,13 @@ async fn finish_proxy_switch(stale_proxies: Vec<(std::string::String, std::strin
     if !reloaded {
         announce(Refresh::Proxies);
     }
-    if !stale_proxies.is_empty() && Config::verge().await.data_arc().auto_close_connection.unwrap_or(false) {
+    if !stale_proxies.is_empty()
+        && Config::verge()
+            .await
+            .committed_snapshot()
+            .auto_close_connection
+            .unwrap_or(false)
+    {
         let mihomo = handle::Handle::mihomo();
         AsyncHandler::spawn(move || async move {
             let connections = match mihomo.get_connections().await {

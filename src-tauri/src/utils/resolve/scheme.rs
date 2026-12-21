@@ -43,7 +43,7 @@ pub(super) async fn resolve_scheme(param: &str) -> Result<()> {
 async fn import_subscription(url: &str, name: Option<&String>) {
     let had_current_profile = {
         let profiles = Config::profiles().await;
-        profiles.latest_arc().current.is_some()
+        profiles.latest_snapshot().current.is_some()
     };
 
     let Some(item) = fetch_profile_item(url, name).await else {
@@ -84,7 +84,7 @@ async fn post_import_updates(uid: &str, had_current_profile: bool) {
         false
     } else {
         let profiles = Config::profiles().await;
-        profiles.latest_arc().current.as_deref() == Some(uid)
+        profiles.latest_snapshot().current.as_deref() == Some(uid)
     };
 
     if should_update_core {
