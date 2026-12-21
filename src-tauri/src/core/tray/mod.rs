@@ -26,6 +26,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 use tauri::{
     AppHandle, Wry,
+    image::Image,
     menu::{CheckMenuItem, IsMenuItem, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
 };
 use tristr::alias::String;
@@ -36,6 +37,27 @@ mod speed_task;
 use menu_def::{MenuIds, MenuTexts};
 
 // TODO: 是否需要将可变菜单抽离存储起来，后续直接更新对应菜单实例，无需重新创建菜单(待考虑)
+
+/// macOS scales tray images down to 22pt; pad the height so the artwork itself is drawn at 20pt.
+#[cfg(target_os = "macos")]
+fn tray_image(bytes: &[u8]) -> tauri::Result<Image<'static>> {
+    const IMAGE_POINTS: u32 = 22;
+    const ARTWORK_POINTS: u32 = 20;
+
+    let image = Image::from_bytes(bytes)?;
+    let height = (image.height() * IMAGE_POINTS).div_ceil(ARTWORK_POINTS);
+    let row = image.width() as usize * 4;
+    let top = (height - image.height()) as usize / 2;
+    let mut rgba = vec![0; row * top];
+    rgba.extend_from_slice(image.rgba());
+    rgba.resize(row * height as usize, 0);
+    Ok(Image::new_owned(rgba, image.width(), height))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn tray_image(bytes: &[u8]) -> tauri::Result<Image<'static>> {
+    Image::from_bytes(bytes)
+}
 
 type ProxyMenuItem = (Option<Submenu<Wry>>, Vec<Box<dyn IsMenuItem<Wry>>>);
 
@@ -283,7 +305,7 @@ impl Tray {
 
         let (_is_custom_icon, icon_bytes) = TrayState::get_tray_icon(verge).await;
 
-        let icon = Some(tauri::image::Image::from_bytes(&icon_bytes)?);
+        let icon = Some(tray_image(&icon_bytes)?);
         #[cfg(target_os = "macos")]
         let result = if verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome") {
             tray.set_icon_templated(icon)
@@ -386,7 +408,7 @@ impl Tray {
         let verge = Config::verge().await.data_arc();
 
         let icon_bytes = TrayState::get_tray_icon(&verge).await.1;
-        let icon = tauri::image::Image::from_bytes(&icon_bytes)?;
+        let icon = tray_image(&icon_bytes)?;
 
         let builder = TrayIconBuilder::with_id(TRAY_ID);
         #[cfg(target_os = "macos")]

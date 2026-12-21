@@ -21,8 +21,8 @@ const TRAY_LINE_SPACING: f64 = 0.0;
 const TRAY_LINE_HEIGHT_MULTIPLE: f64 = 1.00;
 const TRAY_PARAGRAPH_SPACING_BEFORE: f64 = 0.0;
 const TRAY_BASELINE_OFFSET_GLYPH_HEIGHT_RATIO: f64 = 3.0;
-/// Tauri uses an 18pt icon; reserve room for the icon and system padding.
-const TRAY_STATUS_ITEM_EXTRA_WIDTH: f64 = 30.0;
+/// The tray icon is 20pt wide; reserve room for the icon and system padding.
+const TRAY_STATUS_ITEM_EXTRA_WIDTH: f64 = 32.0;
 /// Avoid status-item width jitter for short values such as `0B/s`.
 const TRAY_STATUS_ITEM_MIN_LENGTH: f64 = 58.0;
 const NS_VARIABLE_STATUS_ITEM_LENGTH: f64 = -1.0;

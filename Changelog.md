@@ -33,6 +33,7 @@
 **🍎 macOS**
 
 - 修复 macOS 关闭主窗口时系统菜单栏上下跳动
+- 修复 macOS 托盘图标过大
 
 </details>
 
