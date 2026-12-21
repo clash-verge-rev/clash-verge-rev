@@ -1,63 +1,16 @@
 use crate::config::MixedPort;
-use anyhow::{Context as _, Result};
-use base64::{Engine as _, engine::general_purpose};
-use reqwest::{
-    Client, Proxy, StatusCode,
-    header::{HeaderMap, HeaderValue, USER_AGENT},
-};
-use std::{sync::Arc, time::Duration};
+use anyhow::Result;
+use clash_verge_network::NetworkClient;
+use std::string::String;
 use sysproxy::Sysproxy;
-use tauri::Url;
-use tristr::alias::String;
 
-#[derive(Debug)]
-pub struct HttpResponse {
-    status: StatusCode,
-    headers: HeaderMap,
-    body: String,
-}
-
-impl HttpResponse {
-    const fn new(status: StatusCode, headers: HeaderMap, body: String) -> Self {
-        Self { status, headers, body }
-    }
-
-    pub const fn status(&self) -> StatusCode {
-        self.status
-    }
-
-    pub const fn headers(&self) -> &HeaderMap {
-        &self.headers
-    }
-
-    pub fn text(&self) -> &str {
-        &self.body
-    }
-}
+pub use clash_verge_network::HttpResponse;
 
 #[derive(Debug, Clone, Copy)]
 pub enum ProxyType {
     None,
     Localhost,
     System,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum TlsRootMode {
-    PlatformVerifier,
-    StaticWebpkiRoots,
-}
-
-/// ALPN stays unset: raw TLS connectors offer none, while reqwest needs the h2 offer.
-/// The provider is passed explicitly: both rustls providers are compiled in, so the process default may vary.
-pub(crate) fn build_webpki_rooted_tls_config() -> Result<rustls::ClientConfig> {
-    let root_store = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
-        .with_safe_default_protocol_versions()?
-        .with_root_certificates(root_store)
-        .with_no_client_auth();
-
-    Ok(config)
 }
 
 pub struct NetworkManager;
@@ -67,194 +20,8 @@ impl NetworkManager {
         Self
     }
 
-    fn build_client(
-        &self,
-        proxy_url: Option<std::string::String>,
-        default_headers: HeaderMap,
-        accept_invalid_certs: bool,
-        timeout_secs: Option<u64>,
-        tls_root_mode: TlsRootMode,
-    ) -> Result<Client> {
-        let mut builder = Client::builder()
-            .tls_backend_rustls()
-            .redirect(reqwest::redirect::Policy::limited(10))
-            .tcp_keepalive(Duration::from_secs(60))
-            .pool_max_idle_per_host(0)
-            .pool_idle_timeout(None);
-
-        if matches!(tls_root_mode, TlsRootMode::StaticWebpkiRoots) {
-            builder = builder.tls_backend_preconfigured(Self::build_static_webpki_tls_config()?);
-        }
-
-        // 设置代理
-        if let Some(proxy_str) = proxy_url {
-            let proxy = Proxy::all(proxy_str)?;
-            builder = builder.proxy(proxy);
-        } else {
-            builder = builder.no_proxy();
-        }
-
-        builder = builder.default_headers(default_headers);
-
-        // SSL/TLS
-        if accept_invalid_certs {
-            builder = builder
-                .danger_accept_invalid_certs(true)
-                .danger_accept_invalid_hostnames(true);
-        }
-
-        // 超时设置
-        if let Some(secs) = timeout_secs {
-            builder = builder
-                .timeout(Duration::from_secs(secs))
-                .connect_timeout(Duration::from_secs(secs.min(30)));
-        }
-
-        Ok(builder.build()?)
-    }
-
-    fn build_static_webpki_tls_config() -> Result<rustls::ClientConfig> {
-        let mut config = build_webpki_rooted_tls_config()?;
-        config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
-
-        Ok(config)
-    }
-
-    fn should_retry_with_static_webpki_roots(err: &anyhow::Error) -> bool {
-        if err.chain().any(Self::is_legacy_tls_protocol_error) {
-            return false;
-        }
-
-        err.chain().any(|e| {
-            let msg = e.to_string().to_ascii_lowercase();
-            [
-                "certificate",
-                "cert",
-                "tls",
-                "ssl",
-                "rustls",
-                "webpki",
-                "revocation",
-                "ocsp",
-                "crl",
-                "issuer",
-                "unknownissuer",
-            ]
-            .iter()
-            .any(|kw| msg.contains(kw))
-        })
-    }
-
-    fn context_reqwest_error(err: reqwest::Error, context: &'static str) -> anyhow::Error {
-        let legacy_tls = Self::is_legacy_tls_protocol_error(&err);
-        let err = anyhow::Error::new(err).context(context);
-
-        if legacy_tls {
-            err.context("Subscription server uses legacy TLS; only TLS 1.2/1.3 is supported. TLS 1.0/1.1 is insecure")
-        } else {
-            err
-        }
-    }
-
-    fn is_legacy_tls_protocol_error(err: &(dyn std::error::Error + 'static)) -> bool {
-        let detail = format!("{err:#?}").to_ascii_lowercase();
-        detail.contains("protocolversion") || detail.contains("protocol version")
-    }
-
-    /// `allow_fallback` stays false when the caller already disabled certificate verification.
-    async fn request_with_static_webpki_fallback<T, F, Fut>(allow_fallback: bool, mut request: F) -> Result<T>
-    where
-        F: FnMut(TlsRootMode) -> Fut,
-        Fut: std::future::Future<Output = Result<T>>,
-    {
-        match request(TlsRootMode::PlatformVerifier).await {
-            Ok(value) => Ok(value),
-            Err(err) if allow_fallback && Self::should_retry_with_static_webpki_roots(&err) => {
-                request(TlsRootMode::StaticWebpkiRoots).await.map_err(|fallback_err| {
-                    fallback_err.context("static webpki roots fallback failed after platform TLS verifier failed")
-                })
-            }
-            Err(err) => Err(err),
-        }
-    }
-
-    async fn get_with_tls_mode(
-        &self,
-        url: &str,
-        proxy_type: ProxyType,
-        timeout_secs: Option<u64>,
-        user_agent: Option<String>,
-        accept_invalid_certs: bool,
-        tls_root_mode: TlsRootMode,
-    ) -> Result<HttpResponse> {
-        let mut parsed = Url::parse(url)?;
-        let mut extra_headers = HeaderMap::new();
-
-        if !parsed.username().is_empty() {
-            let username = percent_encoding::percent_decode_str(parsed.username())
-                .decode_utf8_lossy()
-                .into_owned();
-            let password = percent_encoding::percent_decode_str(parsed.password().unwrap_or_default())
-                .decode_utf8_lossy()
-                .into_owned();
-            let auth_str = format!("{}:{}", username, password);
-            let encoded = general_purpose::STANDARD.encode(auth_str);
-            extra_headers.insert("Authorization", HeaderValue::from_str(&format!("Basic {}", encoded))?);
-        }
-
-        parsed.set_username("").ok();
-        parsed.set_password(None).ok();
-
-        // 创建请求
-        let client = self
-            .create_request_with_tls_mode(
-                proxy_type,
-                timeout_secs,
-                user_agent,
-                accept_invalid_certs,
-                tls_root_mode,
-            )
-            .await?;
-
-        let mut request_builder = client.get(parsed);
-
-        for (key, value) in extra_headers.iter() {
-            request_builder = request_builder.header(key, value);
-        }
-
-        let response = match request_builder.send().await {
-            Ok(resp) => resp,
-            Err(e) => {
-                return Err(Self::context_reqwest_error(e, "Request failed"));
-            }
-        };
-
-        let response: tauri::http::Response<reqwest::Body> = response.into();
-        let response = reqwest::Response::from(
-            response.map(|body| reqwest::Body::wrap(http_body_util::Limited::new(body, 8 * 1024 * 1024))),
-        );
-
-        let status = response.status();
-        let headers = response.headers().to_owned();
-        let body = match response.text().await {
-            Ok(text) => text.into(),
-            Err(e) => {
-                return Err(Self::context_reqwest_error(e, "Failed to read response body"));
-            }
-        };
-
-        Ok(HttpResponse::new(status, headers, body))
-    }
-
-    async fn create_request_with_tls_mode(
-        &self,
-        proxy_type: ProxyType,
-        timeout_secs: Option<u64>,
-        user_agent: Option<String>,
-        accept_invalid_certs: bool,
-        tls_root_mode: TlsRootMode,
-    ) -> Result<Client> {
-        let proxy_url: Option<std::string::String> = match proxy_type {
+    async fn proxy_url(proxy_type: ProxyType) -> Option<String> {
+        match proxy_type {
             ProxyType::None => None,
             ProxyType::Localhost => {
                 let port = MixedPort::desired().await;
@@ -267,21 +34,23 @@ impl NetworkManager {
                     None
                 }
             }
-        };
-
-        let mut headers = HeaderMap::new();
-
-        // 设置 User-Agent
-        if let Some(ua) = user_agent {
-            headers.insert(USER_AGENT, HeaderValue::from_str(ua.as_str())?);
-        } else {
-            headers.insert(
-                USER_AGENT,
-                HeaderValue::from_str(&format!("clash-verge/v{}", env!("CARGO_PKG_VERSION")))?,
-            );
         }
+    }
 
-        self.build_client(proxy_url, headers, accept_invalid_certs, timeout_secs, tls_root_mode)
+    async fn create_client(
+        &self,
+        proxy_type: ProxyType,
+        timeout_secs: Option<u64>,
+        user_agent: Option<String>,
+        accept_invalid_certs: bool,
+    ) -> Result<NetworkClient> {
+        let user_agent = user_agent.or_else(|| Some(format!("clash-verge/v{}", env!("CARGO_PKG_VERSION"))));
+        NetworkClient::builder()
+            .proxy(Self::proxy_url(proxy_type).await)
+            .user_agent(user_agent)
+            .timeout_secs(timeout_secs)
+            .accept_invalid_certs(accept_invalid_certs)
+            .build()
     }
 
     pub async fn get(
@@ -292,68 +61,12 @@ impl NetworkManager {
         user_agent: Option<String>,
         accept_invalid_certs: bool,
     ) -> Result<HttpResponse> {
-        Self::request_with_static_webpki_fallback(!accept_invalid_certs, |tls_root_mode| {
-            let user_agent = user_agent.clone();
-            async move {
-                self.get_with_tls_mode(
-                    url,
-                    proxy_type,
-                    timeout_secs,
-                    user_agent,
-                    accept_invalid_certs,
-                    tls_root_mode,
-                )
-                .await
-            }
-        })
-        .await
+        self.create_client(proxy_type, timeout_secs, user_agent, accept_invalid_certs)
+            .await?
+            .get(url)
+            .await
     }
 
-    async fn get_bytes_with_tls_mode(
-        &self,
-        url: &str,
-        proxy_type: ProxyType,
-        stall_secs: u64,
-        max_bytes: usize,
-        on_chunk: &(dyn Fn(usize, Option<u64>) + Sync),
-        tls_root_mode: TlsRootMode,
-    ) -> Result<Vec<u8>> {
-        let client = self
-            .create_request_with_tls_mode(proxy_type, None, None, false, tls_root_mode)
-            .await?;
-        let stall = Duration::from_secs(stall_secs);
-        let stalled = || format!("no data received for {stall_secs} s");
-
-        let mut response = tokio::time::timeout(stall, client.get(url).send())
-            .await
-            .with_context(stalled)?
-            .map_err(|e| Self::context_reqwest_error(e, "Request failed"))?;
-
-        let status = response.status();
-        if !status.is_success() {
-            anyhow::bail!("request failed with status {status}");
-        }
-
-        let content_length = response.content_length();
-        let mut body = Vec::new();
-        while let Some(chunk) = tokio::time::timeout(stall, response.chunk())
-            .await
-            .with_context(stalled)?
-            .map_err(|e| Self::context_reqwest_error(e, "Failed to read response body"))?
-        {
-            if body.len() + chunk.len() > max_bytes {
-                anyhow::bail!("response exceeded the {max_bytes} byte limit");
-            }
-            body.extend_from_slice(&chunk);
-            on_chunk(chunk.len(), content_length);
-        }
-
-        Ok(body)
-    }
-
-    /// Downloads a binary body, mirroring the TLS fallback of [`Self::get`].
-    /// `on_chunk` receives each chunk's length and the announced total.
-    /// Fails only after `stall_secs` without data, so slow but steady downloads finish.
     pub async fn get_bytes(
         &self,
         url: &str,
@@ -362,10 +75,10 @@ impl NetworkManager {
         max_bytes: usize,
         on_chunk: &(dyn Fn(usize, Option<u64>) + Sync),
     ) -> Result<Vec<u8>> {
-        Self::request_with_static_webpki_fallback(true, |tls_root_mode| async move {
-            self.get_bytes_with_tls_mode(url, proxy_type, stall_secs, max_bytes, on_chunk, tls_root_mode)
-                .await
-        })
-        .await
+        let user_agent = format!("clash-verge/v{}", env!("CARGO_PKG_VERSION"));
+        self.create_client(proxy_type, None, Some(user_agent), false)
+            .await?
+            .get_bytes(url, stall_secs, max_bytes, on_chunk)
+            .await
     }
 }

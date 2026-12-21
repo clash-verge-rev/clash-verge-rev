@@ -123,7 +123,13 @@ pub(crate) async fn download_subscription(
     })?;
 
     let resp = match NetworkManager::new()
-        .get(url.as_str(), proxy, Some(timeout), user_agent, accept_invalid_certs)
+        .get(
+            url.as_str(),
+            proxy,
+            Some(timeout),
+            user_agent.map(std::string::String::from),
+            accept_invalid_certs,
+        )
         .await
     {
         Ok(r) => r,

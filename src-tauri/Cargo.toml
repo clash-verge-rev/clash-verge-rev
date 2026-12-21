@@ -44,6 +44,7 @@ clash-verge-profile-script = { workspace = true }
 clash-verge-proxy-view = { workspace = true }
 clash-verge-profile = { workspace = true }
 clash-verge-backup-archive = { workspace = true }
+clash-verge-network = { workspace = true }
 tauri-plugin-clash-verge-sysinfo = { workspace = true }
 tauri-plugin-clipboard-manager = { workspace = true }
 tauri = { workspace = true, features = [
@@ -69,8 +70,6 @@ dirs = "7.0.0"
 dunce = "1.0.5"
 nanoid = "0.5"
 chrono = { workspace = true }
-http-body-util = "0.1.5"
-percent-encoding = "2.3.2"
 reqwest = { workspace = true }
 sysproxy = { git = "https://github.com/clash-verge-rev/sysproxy-rs.git", rev = "995ad8130bc6b9c5afb6ee46196dc60111baae76", version = "0.7.3", features = [
   "guard",
@@ -101,7 +100,6 @@ clash_verge_service_ipc = { git = "https://github.com/clash-verge-rev/clash-verg
 arc-swap = "1.9.5"
 tokio-rustls = "0.26.6"
 rustls = { version = "0.23.49", features = ["aws_lc_rs"] }
-webpki-roots = "1.0.12"
 dark-light = "3.0.0"
 bytes = "1.12.2"
 tokio-util = { version = "0.7.20", features = ["time"] }
