@@ -68,6 +68,9 @@ pub struct IVerge {
 
     pub enable_tun_mode: Option<bool>,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tailscale: Option<super::tailscale::TailscaleSettings>,
+
     pub enable_auto_launch: Option<bool>,
 
     pub enable_silent_start: Option<bool>,
@@ -449,6 +452,11 @@ impl IVerge {
         patch_opt_field!(self, patch, tun_tray_icon);
 
         patch_opt_field!(self, patch, enable_tun_mode);
+        if let Some(network) = &patch.tailscale {
+            let mut settings = network.clone();
+            settings.auth_key = None;
+            self.tailscale = Some(settings);
+        }
         patch_opt_field!(self, patch, enable_auto_launch);
         patch_opt_field!(self, patch, enable_silent_start);
         patch_opt_field!(self, patch, enable_hover_jump_navigator);

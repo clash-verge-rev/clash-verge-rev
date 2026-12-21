@@ -16,6 +16,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::open_logs_dir,
             cmd::open_core_dir,
             cmd::get_network_interfaces,
+            cmd::tailscale_route_conflicts,
             cmd::get_system_hostname,
             cmd::restart_app,
             cmd::install_update,

@@ -68,6 +68,12 @@ pub fn get_network_interfaces() -> Vec<String> {
 
 #[tauri::command]
 #[specta::specta]
+pub fn tailscale_route_conflicts(settings: crate::config::tailscale::TailscaleSettings) -> CmdResult<Vec<String>> {
+    crate::feat::tailscale_route_conflicts(&settings).stringify_err()
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn get_network_interfaces_info() -> CmdResult<Vec<crate::ipc::NetworkInterfaceView>> {
     use network_interface::{NetworkInterface, NetworkInterfaceConfig as _};
 

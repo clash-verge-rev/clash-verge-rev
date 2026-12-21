@@ -395,6 +395,17 @@ const settingsCatalog: readonly SettingEntry[] = [
     'settings.sections.clash.form.fields.tunnels.title': 'title ',
   }),
   ...group(tunnels, {
+    'settings.sections.clash.form.fields.tunnels.forwarding':
+      'port forwarding TCP UDP 端口转发',
+    'settings.modals.tailscale.title': {
+      dialog: 'tailscale-viewer',
+      aliases: 'Tailscale Headscale MagicDNS 私有网络',
+    },
+    'settings.modals.tailscale.exitMode': {
+      dialog: 'tailscale-viewer',
+      aliases: 'Tailscale exit node 出口节点',
+      fallback: 'settings.modals.tailscale.title',
+    },
     'settings.sections.clash.form.fields.tunnels.existing': 'existing ',
     'settings.sections.clash.form.fields.tunnels.default': 'default ',
     'settings.sections.clash.form.fields.tunnels.protocols': 'protocols ',

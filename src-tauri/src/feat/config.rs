@@ -54,3 +54,25 @@ pub async fn fetch_verge_config() -> Result<SharedDraft<IVerge>> {
     let data = draft.data_arc();
     Ok(data)
 }
+
+pub(crate) fn tailscale_route_conflicts(settings: &crate::config::tailscale::TailscaleSettings) -> Result<Vec<String>> {
+    use network_interface::{NetworkInterface, NetworkInterfaceConfig as _};
+
+    let routes = settings.networks()?;
+    let mut conflicts = std::collections::BTreeSet::new();
+    for interface in NetworkInterface::show()? {
+        for addr in interface.addr {
+            let local = addr
+                .netmask()
+                .and_then(|mask| ipnet::IpNet::with_netmask(addr.ip(), mask).ok())
+                .unwrap_or_else(|| addr.ip().into())
+                .trunc();
+            for route in &routes {
+                if route.contains(&local) || local.contains(route) {
+                    conflicts.insert(format!("{route} · {} ({local})", interface.name));
+                }
+            }
+        }
+    }
+    Ok(conflicts.into_iter().collect())
+}

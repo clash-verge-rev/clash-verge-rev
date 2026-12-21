@@ -126,6 +126,7 @@ pub struct RenderedConfig {
     pub exists_keys: HashSet<String>,
     pub logs: HashMap<String, ResultLog>,
     pub discarded_keys: Vec<String>,
+    pub prepend_end: usize,
 }
 
 async fn apply_merge_and_script<Fut: Future<Output = ScriptOutcome> + Send>(
@@ -171,7 +172,7 @@ async fn apply_merge_and_script<Fut: Future<Output = ScriptOutcome> + Send>(
 
 fn apply_sequence_overrides(
     mut config: Mapping,
-    rules_item: Arc<ChainItem>,
+    rules_item: &ChainItem,
     proxies_item: Arc<ChainItem>,
     groups_item: Arc<ChainItem>,
 ) -> Mapping {
@@ -758,7 +759,7 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
     } = settings;
     let config = apply_sequence_overrides(
         profile.config,
-        profile.rules_item,
+        &profile.rules_item,
         profile.proxies_item,
         profile.groups_item,
     );
@@ -810,8 +811,13 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
 
     let config = cleanup_proxy_groups(config);
     let config = use_sort(config);
+    let prepend_end = match &profile.rules_item.data {
+        ChainType::Rules(rules) => seq::prepend_end(&config, &rules.prepend),
+        _ => 0,
+    };
 
     RenderedConfig {
+        prepend_end,
         config,
         exists_keys: profile_keys,
         logs: chain_logs,

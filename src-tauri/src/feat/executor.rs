@@ -49,7 +49,7 @@ async fn ensure_effect(
             ensure_restart(manager).await?;
         }
         Effect::ClashConfig => {
-            manager.update_config_in_patch(update).await?;
+            manager.update_config_in_patch(update, patch.tailscale.as_ref()).await?;
         }
         Effect::Autostart => autostart::update_launch().await?,
         Effect::Language => {
@@ -149,16 +149,23 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
     .await;
     if let Err(error) = result {
         transaction.rollback();
-        if !Arc::ptr_eq(&original_runtime, &runtime.data_arc()) {
+        let runtime_changed = !Arc::ptr_eq(&original_runtime, &runtime.data_arc());
+        if runtime_changed {
             announce(Refresh::Clash);
             // The Core already loaded this runtime; restoring its file would only hide that state.
             let runtime_path = crate::utils::dirs::app_home_dir()?.join(crate::constants::files::RUNTIME_CONFIG);
             snapshots.retain(|snapshot| snapshot.path != runtime_path);
         }
-        return match restore_files(&snapshots).await {
-            Ok(()) => Err(error),
-            Err(rollback_error) => Err(proxy_control::rollback_failure(error, rollback_error)),
+        let error = match restore_files(&snapshots).await {
+            Ok(()) => error,
+            Err(rollback_error) => proxy_control::rollback_failure(error, rollback_error),
         };
+        if runtime_changed && verge_patch.tailscale.is_some() {
+            return Err(error.context(
+                "Mihomo loaded the new Tailscale routing settings, but saving did not complete. Check the active routes and retry",
+            ));
+        }
+        return Err(error);
     }
     transaction.commit();
     match patch {

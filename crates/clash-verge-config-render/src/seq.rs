@@ -10,6 +10,18 @@ pub struct SeqMap {
     pub delete: Vec<String>,
 }
 
+/// Index just past the last surviving prepended rule, since scripts may move or remove them.
+pub(super) fn prepend_end(config: &Mapping, prepend: &[Value]) -> usize {
+    let Some(rules) = config.get("rules").and_then(Value::as_sequence) else {
+        return 0;
+    };
+    prepend
+        .iter()
+        .filter_map(|rule| rules.iter().position(|item| item == rule))
+        .max()
+        .map_or(0, |index| index + 1)
+}
+
 fn proxy_name(proxy: &Value) -> Option<&str> {
     match proxy {
         Value::Mapping(proxy) => proxy.get("name").and_then(Value::as_str),
@@ -132,6 +144,22 @@ mod tests {
     use super::*;
     #[allow(unused_imports)]
     use serde_yaml_ng::Value;
+
+    #[test]
+    fn prepend_end_follows_surviving_rules_past_script_insertions() {
+        let deny = Value::from("IP-CIDR,100.90.8.20/32,REJECT,no-resolve");
+        let removed = Value::from("DOMAIN,removed.example,REJECT");
+        let script = Value::from("DOMAIN,example.org,DIRECT");
+        let fallback = Value::from("MATCH,DIRECT");
+        let mut config = Mapping::new();
+        // The subscription repeats the prepended rule.
+        config.insert(
+            "rules".into(),
+            vec![script, deny.clone(), deny.clone(), fallback].into(),
+        );
+        assert_eq!(prepend_end(&config, &[deny, removed.clone()]), 2);
+        assert_eq!(prepend_end(&config, &[removed]), 0);
+    }
 
     #[test]
     #[allow(clippy::expect_used)]

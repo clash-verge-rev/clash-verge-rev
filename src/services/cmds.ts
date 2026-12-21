@@ -384,6 +384,10 @@ export async function downloadIconCache(url: string, name: string) {
   return commands.downloadIconCache(url, name)
 }
 
+export const tailscaleRouteConflicts = (
+  settings: NonNullable<IVergeConfig['tailscale']>,
+) => commands.tailscaleRouteConflicts(settings)
+
 export async function getNetworkInterfaces() {
   return commands.getNetworkInterfaces()
 }

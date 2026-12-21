@@ -293,7 +293,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
   return (
     <BaseDialog
       open={open}
-      title={t('settings.sections.clash.form.fields.tunnels.title')}
+      title={t('settings.sections.clash.form.fields.tunnels.forwarding')}
       contentSx={{ width: 450 }}
       okBtn={t('shared.actions.save')}
       cancelBtn={t('shared.actions.cancel')}
@@ -306,7 +306,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
       onOk={handleSave}
     >
       <span data-settings-dialog="tunnels-viewer" />
-      <List>
+      <List data-setting-target="settings.sections.clash.form.fields.tunnels.forwarding">
         {draftTunnels.length > 0 && (
           <>
             <ListItem

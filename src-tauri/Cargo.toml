@@ -75,6 +75,8 @@ sysproxy = { git = "https://github.com/clash-verge-rev/sysproxy-rs.git", rev = "
   "guard",
 ] }
 network-interface = { version = "2.0.5", features = ["serde"] }
+ipnet = { workspace = true }
+sha2 = { workspace = true }
 tauri-plugin-shell = "2.6.0"
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-dialog = { version = "2.9.0", default-features = false, features = ["gtk3"] }

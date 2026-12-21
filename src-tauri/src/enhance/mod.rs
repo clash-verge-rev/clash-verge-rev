@@ -1,5 +1,6 @@
 mod chain;
 pub(crate) mod proxy_chain;
+mod tailscale;
 
 use self::chain::load_chain_item;
 use crate::core::handle::Handle;
@@ -24,6 +25,7 @@ use tristr::alias::String;
 struct ConfigValues {
     render: RenderSettings,
     dns_settings: ProfileDnsSettings,
+    tailscale: Option<crate::config::tailscale::TailscaleSettings>,
 }
 
 async fn load_optional_item(item: Option<&PrfItem>) -> Option<Arc<ChainItem>> {
@@ -50,6 +52,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
     } = **verge_arc;
     let enable_external_controller = enable_external_controller.unwrap_or(false);
     let dns_settings = verge_arc.dns_settings_for(profile_uid);
+    let tailscale = verge_arc.tailscale.clone().filter(|settings| settings.enabled);
 
     let (enable_tun, enable_builtin, socks_enabled, http_enabled) = (
         enable_tun_mode.unwrap_or(false),
@@ -81,6 +84,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
             tproxy_enabled,
         },
         dns_settings,
+        tailscale,
     }
 }
 
@@ -190,6 +194,7 @@ pub async fn render_runtime_config(
     let dns_config = read_dns_settings(dns_override.enabled()).await;
     let RenderedConfig {
         mut config,
+        prepend_end,
         exists_keys,
         logs,
         discarded_keys,
@@ -202,6 +207,9 @@ pub async fn render_runtime_config(
     .await;
     if let Ok(item) = profiles.get_item(profile_uid) {
         proxy_chain::apply(&mut config, item);
+    }
+    if let Some(network) = settings.tailscale {
+        tailscale::apply(&mut config, &network, prepend_end)?;
     }
     notify_discarded_keys(discarded_keys);
 

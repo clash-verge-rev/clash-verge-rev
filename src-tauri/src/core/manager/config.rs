@@ -2,12 +2,15 @@ use super::{CoreManager, PROFILE_SELECTIONS_PENDING_COMMIT, RunningMode};
 use crate::core::notify::NoticeStatus;
 use crate::core::service::StageRequest;
 use crate::{
-    config::{Config, IProfiles, mihomo_yaml, profiles::save_profiles, runtime::IRuntime},
+    config::{
+        Config, IProfiles, mihomo_yaml, profiles::save_profiles, runtime::IRuntime, tailscale::TailscaleSettings,
+    },
     constants::timing,
     core::{
         handle,
         validate::{CoreConfigValidator, ValidationOutcome, ValidationSkipReason},
     },
+    process::AsyncHandler,
     utils::{dirs, help},
 };
 use anyhow::{Result, anyhow};
@@ -21,7 +24,6 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tauri_plugin_mihomo::Error as MihomoError;
 use tristr::alias::String;
 
 /// A staging result separated from the policy that acts on it.
@@ -141,13 +143,17 @@ impl CoreManager {
         Ok(ConfigUpdateGuard(self))
     }
 
-    pub(crate) async fn update_config_in_patch(&self, _update: &ConfigUpdateGuard<'_>) -> Result<()> {
+    pub(crate) async fn update_config_in_patch(
+        &self,
+        _update: &ConfigUpdateGuard<'_>,
+        network: Option<&TailscaleSettings>,
+    ) -> Result<()> {
         if handle::Handle::global().is_exiting() {
             anyhow::bail!("application is exiting");
         }
         self.set_last_update(Instant::now());
         Config::generate().await?;
-        let outcome = self.validate_and_apply_draft().await?;
+        let outcome = self.validate_and_apply_draft(network).await?;
         if outcome.is_valid() {
             Ok(())
         } else {
@@ -329,7 +335,7 @@ impl CoreManager {
     async fn validate_and_apply(&self, transaction: DraftTransaction<'_>) -> Result<ValidationOutcome> {
         let runtime = Config::runtime().await;
         let original_runtime = runtime.data_arc();
-        let outcome = match self.validate_and_apply_draft().await {
+        let outcome = match self.validate_and_apply_draft(None).await {
             Ok(outcome) => outcome,
             Err(error) => {
                 transaction.rollback();
@@ -345,8 +351,8 @@ impl CoreManager {
         Ok(outcome)
     }
 
-    async fn validate_and_apply_draft(&self) -> Result<ValidationOutcome> {
-        // One serialization feeds check and run files; the core never applies unvalidated bytes.
+    async fn validate_and_apply_draft(&self, network: Option<&TailscaleSettings>) -> Result<ValidationOutcome> {
+        // The validation and persistent runtime files share the same credential-free bytes.
         let yaml = Config::runtime_config_yaml().await?;
         let outcome = CoreConfigValidator::global()
             .validate_config_outcome_with(&yaml)
@@ -357,7 +363,7 @@ impl CoreManager {
 
         let run_path = Config::write_runtime_file(&yaml).await?;
         let previous = self.current_core_readiness_generation();
-        let result = self.apply_config(run_path).await;
+        let result = self.apply_config(run_path, network).await;
         self.retain_applied_runtime(&Config::runtime().await, previous, &result);
         result?;
         // Under the lifecycle lock, so a stop for exit waits for this write instead of outrunning it.
@@ -385,23 +391,28 @@ impl CoreManager {
     }
 
     /// Applies a generated configuration through the active core owner.
-    async fn apply_config(&self, path: PathBuf) -> Result<()> {
+    async fn apply_config(&self, path: PathBuf, network: Option<&TailscaleSettings>) -> Result<()> {
+        let enrollment = network.filter(|settings| settings.enrollment_key().is_some());
         if matches!(*self.get_running_mode(), RunningMode::Service) {
             let _lifecycle = self.lifecycle_lock.lock().await;
             if !matches!(*self.get_running_mode(), RunningMode::Service) {
                 return Err(anyhow!("core mode changed while applying service configuration"));
             }
-            return self.apply_config_by_service(&path).await;
+            return self.apply_config_by_service(&path, enrollment).await;
         }
 
         let path = dirs::path_to_str(&path)?;
-        self.reload_or_restart(path).await
+        self.reload_or_restart(path, enrollment).await
     }
 
     /// Applies through the service, replacing the core when in-place staging is unavailable.
     /// Caller must hold `lifecycle_lock`.
     #[tracing::instrument(skip_all, level = "info", fields(path = %path.display(), outcome = tracing::field::Empty))]
-    async fn apply_config_by_service(&self, path: &std::path::Path) -> Result<()> {
+    async fn apply_config_by_service(
+        &self,
+        path: &std::path::Path,
+        enrollment: Option<&TailscaleSettings>,
+    ) -> Result<()> {
         match plan_config_application(&self.attempt_staging(path).await) {
             ConfigApplication::Fail(message) => {
                 // Replacement would hand the service the same rejected bundle.
@@ -412,7 +423,7 @@ impl CoreManager {
                 );
                 return Err(anyhow!("{message}"));
             }
-            ConfigApplication::ReloadFrom(staged) => match self.reload_config(&staged).await {
+            ConfigApplication::ReloadFrom(staged) => match self.reload_config(&staged, enrollment).await {
                 Ok(()) => {
                     tracing::Span::current().record("outcome", "staged");
                     crate::core::service::request_runtime_provider_sync(timing::RUNTIME_PROVIDER_SYNC_DELAY);
@@ -428,6 +439,9 @@ impl CoreManager {
         }
 
         self.replace_service_core_with_config(path).await?;
+        if let Some(network) = enrollment {
+            self.send_enrollment(network).await?;
+        }
         tracing::Span::current().record("outcome", "replaced");
         Ok(())
     }
@@ -441,8 +455,8 @@ impl CoreManager {
 
     /// Reload the Core from `path`, and replace the Core if it will not take it.
     #[tracing::instrument(skip_all, level = "info", fields(outcome = tracing::field::Empty))]
-    async fn reload_or_restart(&self, path: &str) -> Result<()> {
-        let Err(err) = self.reload_config(path).await else {
+    async fn reload_or_restart(&self, path: &str, enrollment: Option<&TailscaleSettings>) -> Result<()> {
+        let Err(err) = self.reload_config(path, enrollment).await else {
             tracing::Span::current().record("outcome", "reloaded");
             return Ok(());
         };
@@ -454,6 +468,9 @@ impl CoreManager {
         );
         match self.restart_core_during_config_update().await {
             Ok(_) => {
+                if let Some(network) = enrollment {
+                    self.send_enrollment(network).await?;
+                }
                 tracing::Span::current().record("outcome", "restarted");
                 Ok(())
             }
@@ -464,8 +481,52 @@ impl CoreManager {
         }
     }
 
-    async fn reload_config(&self, path: &str) -> Result<(), MihomoError> {
+    // Only deliver the key over the local socket, including after a core replacement.
+    async fn send_enrollment(&self, network: &TailscaleSettings) -> Result<()> {
+        let runtime = Config::runtime().await.latest_arc();
+        let mode = *self.get_running_mode();
+        let network = network.clone();
+        let payload = AsyncHandler::spawn_blocking(move || {
+            let config = runtime
+                .config
+                .clone()
+                .ok_or_else(|| anyhow!("Missing runtime configuration"))?;
+            let config = if mode == RunningMode::Service {
+                // The service stages provider and SSH files under rewritten relative paths.
+                clash_verge_runtime_bundle::collect_runtime_parts(config.into(), &dirs::app_home_dir()?)?.config
+            } else {
+                config.into()
+            };
+            network.enrollment_yaml(config)
+        })
+        .await??;
+        if *self.get_running_mode() != mode {
+            anyhow::bail!("Core mode changed during Tailscale enrollment");
+        }
+        let request = handle::Handle::mihomo()
+            .load_ctx()
+            .build_request(reqwest::Method::PUT, "/configs?force=true")?;
+        request
+            .timeout(Duration::from_secs(60))
+            .json(&serde_json::json!({ "payload": payload }))
+            .send()
+            .await?
+            .error_for_status()?;
+        // Enrollment replaces the full configuration even on a freshly restarted core.
+        self.restore_chains_after_reload().await;
+        Ok(())
+    }
+
+    async fn reload_config(&self, path: &str, enrollment: Option<&TailscaleSettings>) -> Result<()> {
+        if let Some(network) = enrollment {
+            return self.send_enrollment(network).await;
+        }
         handle::Handle::mihomo().reload_config(true, path).await?;
+        self.restore_chains_after_reload().await;
+        Ok(())
+    }
+
+    async fn restore_chains_after_reload(&self) {
         // A hot reload can reset the parent selector even if the chain itself is still selected.
         let profiles = Config::profiles().await;
         let committed = profiles.data_arc();
@@ -476,7 +537,6 @@ impl CoreManager {
         {
             self.restore_selected_nodes().await;
         }
-        Ok(())
     }
 }
 
