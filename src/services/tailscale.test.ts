@@ -1,7 +1,7 @@
 import { delayProxyByName, MihomoWebSocket } from 'tauri-plugin-mihomo-api'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { tailscaleEvent, watchTailscale } from './tailscale'
+import { watchTailscale, type TailscaleStatus } from './tailscale'
 
 vi.mock('tauri-plugin-mihomo-api', () => ({
   delayProxyByName: vi.fn(),
@@ -10,8 +10,6 @@ vi.mock('tauri-plugin-mihomo-api', () => ({
 
 const prefix = '[Tailscale](verge-tailscale-17) '
 const oldPrefix = '[Tailscale](verge-tailscale-16) '
-const parse = (payload: string, server: string) =>
-  tailscaleEvent(payload, server, 17)
 const prompt =
   'To start this tsnet server, restart with TS_AUTHKEY set, or go to: '
 
@@ -40,58 +38,70 @@ function queueSocket() {
   }
 }
 
-async function startMonitor() {
+async function startMonitor(server = '') {
   const socket = queueSocket()
   const controller = new AbortController()
-  const update = vi.fn()
-  const probe = await watchTailscale('', 17, controller.signal, update)
+  const update = vi.fn<(status: TailscaleStatus) => void>()
+  const probe = await watchTailscale(server, 17, controller.signal, update)
   return { controller, ...socket, update, probe }
+}
+
+async function parse(payload: string, server = '') {
+  const { controller, send, update } = await startMonitor(server)
+  send(payload)
+  controller.abort()
+  return update.mock.lastCall?.[0]
 }
 
 describe('Tailscale enrollment', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
-  it('accepts prompts only from the managed outbound and matching server', () => {
+  it('accepts prompts only from the managed outbound and matching server', async () => {
     const url = 'https://login.tailscale.com/a/example'
-    expect(parse(prefix + prompt + url, '')).toEqual({
+    expect(await parse(prefix + prompt + url)).toEqual({
       state: 'login',
       url,
+      exitFailed: false,
     })
-    expect(parse(prompt + url, '')).toBeUndefined()
+    expect(await parse(prompt + url)).toBeUndefined()
     expect(
-      parse(
+      await parse(
         prefix + prompt + 'https://login.tailscale.com.attacker.invalid/a/key',
-        '',
       ),
     ).toBeUndefined()
     const headscale = 'https://headscale.example.org'
     expect(
-      parse(prefix + prompt + headscale + '/register/key', headscale)?.state,
+      (await parse(prefix + prompt + headscale + '/register/key', headscale))
+        ?.state,
     ).toBe('login')
   })
 
-  it('distinguishes starting, approval and a running node', () => {
-    expect(parse(prefix + 'AuthLoop: state is Starting; done', '')?.state).toBe(
-      'authorized',
-    )
+  it('distinguishes starting, approval and a running node', async () => {
     expect(
-      parse(prefix + 'Switching ipn state Starting -> NeedsMachineAuth', '')
+      (await parse(prefix + 'AuthLoop: state is Starting; done'))?.state,
+    ).toBe('authorized')
+    expect(
+      (await parse(prefix + 'Switching ipn state Starting -> NeedsMachineAuth'))
         ?.state,
     ).toBe('approval')
     expect(
-      parse(
-        prefix +
-          'Switching ipn state Starting -> Running (WantRunning=true, nm=true)',
-        '',
+      (
+        await parse(
+          prefix +
+            'Switching ipn state Starting -> Running (WantRunning=true, nm=true)',
+        )
       )?.state,
     ).toBe('connected')
   })
 
-  it('reports an invalid exit separately from the tailnet connection', () => {
+  it('reports an invalid exit separately from the tailnet connection', async () => {
     const line = 'set exit node failed: no node found in netmap'
-    expect(parse(prefix + line, '')?.state).toBe('exitFailed')
-    expect(parse(line, '')).toBeUndefined()
+    expect(await parse(prefix + line)).toEqual({
+      state: 'starting',
+      exitFailed: true,
+    })
+    expect(await parse(line)).toBeUndefined()
   })
 
   it('isolates reload events by outbound and closes the listener on cancel', async () => {

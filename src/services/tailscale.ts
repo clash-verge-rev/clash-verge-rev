@@ -12,7 +12,7 @@ type TailscaleEvent = Connection | { state: 'exitFailed' }
 export type TailscaleStatus = Connection & { exitFailed: boolean }
 
 // Only accept prompts from the managed outbound and the user's chosen control server.
-export function tailscaleEvent(
+function tailscaleEvent(
   payload: string,
   server: string,
   sessionId: number,
