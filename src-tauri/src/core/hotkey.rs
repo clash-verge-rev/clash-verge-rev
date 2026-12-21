@@ -5,7 +5,7 @@ use crate::utils::notification::{NotificationEvent, notify_event};
 use crate::utils::window_manager::WindowManager;
 use crate::{
     config::Config,
-    core::{CoreManager, handle, lightweight::entry_lightweight_mode},
+    core::{CoreManager, handle, lightweight::entry_lightweight_mode, manager::ConfigUpdate},
     feat,
 };
 use anyhow::{Result, bail};
@@ -169,29 +169,31 @@ impl Hotkey {
                 });
             }
             HotkeyFunction::ReactivateProfiles => {
-                AsyncHandler::spawn(async move || match CoreManager::global().update_config_forced().await {
-                    Ok(outcome) if outcome.is_valid() => {
-                        handle::Handle::refresh_clash();
-                        notify_event(NotificationEvent::ProfilesReactivated).await;
-                    }
-                    Ok(outcome) => {
-                        let message = outcome.to_string();
-                        logging!(
-                            warn,
-                            Type::Hotkey,
-                            "Hotkey profile reactivation failed validation: {}",
-                            message.as_str()
-                        );
-                        handle::Handle::notice(NoticeStatus::ReactivateProfilesError, message);
-                    }
-                    Err(err) => {
-                        logging!(
-                            error,
-                            Type::Hotkey,
-                            "Failed to reactivate subscriptions via hotkey: {}",
-                            err
-                        );
-                        handle::Handle::notice(NoticeStatus::ReactivateProfilesError, err.to_string());
+                AsyncHandler::spawn(async move || {
+                    match CoreManager::global().update_config(ConfigUpdate::FORCED).await {
+                        Ok(outcome) if outcome.is_valid() => {
+                            handle::Handle::refresh_clash();
+                            notify_event(NotificationEvent::ProfilesReactivated).await;
+                        }
+                        Ok(outcome) => {
+                            let message = outcome.to_string();
+                            logging!(
+                                warn,
+                                Type::Hotkey,
+                                "Hotkey profile reactivation failed validation: {}",
+                                message.as_str()
+                            );
+                            handle::Handle::notice(NoticeStatus::ReactivateProfilesError, message);
+                        }
+                        Err(err) => {
+                            logging!(
+                                error,
+                                Type::Hotkey,
+                                "Failed to reactivate subscriptions via hotkey: {}",
+                                err
+                            );
+                            handle::Handle::notice(NoticeStatus::ReactivateProfilesError, err.to_string());
+                        }
                     }
                 });
             }

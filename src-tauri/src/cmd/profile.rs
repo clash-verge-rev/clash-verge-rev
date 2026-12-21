@@ -7,12 +7,12 @@ use crate::{
     config::{
         Config, IProfiles, PrfItem, PrfOption, build_remote_profile,
         profiles::{
-            PROFILE_WRITE_LOCK, append_profile, cleanup_profile_files, patch_profile_item, reorder_profiles,
+            PROFILE_WRITE_LOCK, cleanup_profile_files, patch_profile_item, persist_new_profile, reorder_profiles,
             save_committed_profiles, save_profiles,
         },
         read_profile_item_file,
     },
-    core::{CoreManager, handle, timer::Timer, tray::Tray, validate::ValidationOutcome},
+    core::{CoreManager, handle, manager::ConfigUpdate, timer::Timer, tray::Tray, validate::ValidationOutcome},
     feat,
     utils::{dirs, help},
 };
@@ -45,7 +45,7 @@ pub async fn get_profiles() -> CmdResult<SharedDraft<IProfiles>> {
 #[tauri::command]
 #[specta::specta]
 pub async fn enhance_profiles() -> CmdResult<ValidationOutcome> {
-    match CoreManager::global().update_config_forced().await {
+    match CoreManager::global().update_config(ConfigUpdate::FORCED).await {
         Ok(outcome) if outcome.is_valid() => {
             handle::Handle::refresh_clash();
             Ok(outcome)
@@ -71,7 +71,7 @@ pub async fn enhance_profiles() -> CmdResult<ValidationOutcome> {
 #[tracing::instrument(skip_all, level = "info", fields(url = %help::mask_url(&url), uid = tracing::field::Empty))]
 #[specta::specta]
 pub async fn import_profile(url: std::string::String, option: Option<PrfOption>) -> CmdResult {
-    let item = &mut match build_remote_profile(&url, None, None, option.as_ref()).await {
+    let item = match build_remote_profile(&url, None, None, option.as_ref()).await {
         Ok(it) => it,
         Err(e) => {
             logging!(error, Type::Cmd, "[导入订阅] 下载失败: {e:#}");
@@ -79,18 +79,15 @@ pub async fn import_profile(url: std::string::String, option: Option<PrfOption>)
         }
     };
 
-    if let Err(e) = append_profile(item).await {
+    let uid = item.uid.clone();
+    if let Err(e) = persist_new_profile(item).await {
         logging!(error, Type::Cmd, "[导入订阅] 保存配置失败: {e:#}");
         return Err(coded_error("PROFILE_IMPORT_FAILED", e));
     }
 
-    if let Err(e) = save_committed_profiles().await {
-        logging!(error, Type::Cmd, "[导入订阅] 保存配置文件失败: {e:#}");
-        return Err(coded_error("PROFILE_IMPORT_FAILED", e));
-    }
     logging_error!(Type::Timer, Timer::global().refresh().await);
 
-    if let Some(uid) = &item.uid {
+    if let Some(uid) = &uid {
         tracing::Span::current().record("uid", tracing::field::display(uid));
         handle::Handle::notify_profile_changed(uid);
     }
@@ -128,9 +125,6 @@ pub async fn create_profile(item: ProfileCreate, file_data: Option<std::string::
     let file_data = file_data.map(String::from);
     match profiles::create_profile(&item, file_data).await {
         Ok(_) => {
-            save_committed_profiles()
-                .await
-                .with_error_code("PROFILE_CREATE_FAILED")?;
             logging_error!(Type::Timer, Timer::global().refresh().await);
             Ok(())
         }
@@ -161,7 +155,7 @@ pub async fn delete_profile(index: std::string::String) -> CmdResult {
     let result = profiles
         .with_data_modify::<_, _, _, anyhow::Error>(|mut candidate| async move {
             let original = candidate.clone();
-            let plan = candidate.plan_delete_item(&index)?;
+            let plan = candidate.remove_item_and_plan_cleanup(&index)?;
             let should_update = plan.deleting_current;
             let guard = if should_update {
                 match CoreManager::global()
@@ -304,7 +298,8 @@ async fn perform_config_update(
     current_value: Option<&String>,
     current_profile: Option<&String>,
 ) -> CmdResult<ValidationOutcome> {
-    let update_result = run_profile_config_update_transition(|| CoreManager::global().update_config_forced()).await;
+    let update_result =
+        run_profile_config_update_transition(|| CoreManager::global().update_config(ConfigUpdate::FORCED)).await;
 
     match update_result {
         Ok(outcome) if outcome.is_valid() => handle_success(current_value).await,
@@ -416,13 +411,11 @@ pub async fn patch_profiles_config_by_profile_index(profile_index: String) -> Cm
 pub async fn patch_profile(index: std::string::String, profile: ProfilePatch) -> CmdResult {
     let profile: PrfItem = profile.into();
     let index: String = index.into();
-    let profiles = Config::profiles().await;
-    let should_refresh_timer = profiles.latest_arc().patch_changes_timer(&index, &profile);
 
     // Prevent an in-flight restore from overwriting a newer UI or chain selection.
     let records_a_selection = profile.selected.is_some();
 
-    patch_profile_item(&index, &profile)
+    let changes = patch_profile_item(&index, &profile)
         .await
         .with_error_code("PROFILE_UPDATE_FAILED")?;
 
@@ -430,7 +423,7 @@ pub async fn patch_profile(index: std::string::String, profile: ProfilePatch) ->
         profiles::supersede_selected_activation();
     }
 
-    if should_refresh_timer {
+    if changes.timer_changed {
         crate::process::AsyncHandler::spawn(move || async move {
             logging!(info, Type::Timer, "Timer update settings changed, refreshing timer...");
             if let Err(e) = crate::core::Timer::global().refresh().await {

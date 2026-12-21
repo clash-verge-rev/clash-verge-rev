@@ -1,5 +1,5 @@
 mod config;
-pub(crate) use config::ConfigUpdateGuard;
+pub(crate) use config::{ConfigUpdate, ConfigUpdateGuard};
 mod lifecycle;
 mod state;
 

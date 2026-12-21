@@ -8,7 +8,7 @@ use crate::{
 use anyhow::{Context as _, Result};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging, logging_error};
-use clash_verge_profile::SubscriptionSchedule as TaskSchedule;
+use clash_verge_profile::{ScheduleOrigin, SubscriptionSchedule as TaskSchedule};
 use futures::{FutureExt as _, StreamExt as _};
 use std::{collections::HashMap, panic::AssertUnwindSafe, time::Duration};
 use tokio::{
@@ -20,7 +20,10 @@ use tristr::alias::String;
 
 enum TimerCommand {
     Initialize(oneshot::Sender<()>),
-    Refresh(oneshot::Sender<()>),
+    Refresh {
+        manually_saved_uid: Option<String>,
+        reply: oneshot::Sender<()>,
+    },
     NextUpdateTime(String, oneshot::Sender<Option<i64>>),
     TaskFinished(String),
 }
@@ -28,6 +31,7 @@ enum TimerCommand {
 struct TaskState {
     key: Option<Key>,
     interval_minutes: u64,
+    manual_saved_at: Option<usize>,
     running: bool,
     /// Disabled mid-update. Entry outlives removal so re-enabling reuses the `running` guard
     /// instead of building a fresh state that would fire a second update at zero delay.
@@ -53,10 +57,11 @@ async fn run_timer_profile_update_transition<Started, Update, UpdateFuture, Fini
 }
 
 impl TaskState {
-    const fn new(key: Option<Key>, interval_minutes: u64) -> Self {
+    const fn new(key: Option<Key>, schedule: &TaskSchedule) -> Self {
         Self {
             key,
-            interval_minutes,
+            interval_minutes: schedule.interval_minutes,
+            manual_saved_at: None,
             running: false,
             retired: false,
         }
@@ -85,10 +90,22 @@ impl Timer {
     }
 
     pub async fn refresh(&self) -> Result<()> {
-        self.update_schedule(TimerCommand::Refresh).await
+        self.update_schedule(|reply| TimerCommand::Refresh {
+            manually_saved_uid: None,
+            reply,
+        })
+        .await
     }
 
-    async fn update_schedule(&self, command: fn(oneshot::Sender<()>) -> TimerCommand) -> Result<()> {
+    pub async fn refresh_after_manual_save(&self, uid: &str) -> Result<()> {
+        self.update_schedule(|reply| TimerCommand::Refresh {
+            manually_saved_uid: Some(uid.into()),
+            reply,
+        })
+        .await
+    }
+
+    async fn update_schedule(&self, command: impl FnOnce(oneshot::Sender<()>) -> TimerCommand) -> Result<()> {
         let (reply, done) = oneshot::channel();
         self.command_tx
             .send(command(reply))
@@ -96,13 +113,13 @@ impl Timer {
         done.await.context("profile timer scheduler stopped")
     }
 
-    fn gen_map_from_items(items: &[PrfItem], initializing: bool) -> HashMap<String, TaskSchedule> {
+    fn gen_map_from_items(items: &[PrfItem], origin: ScheduleOrigin) -> HashMap<String, TaskSchedule> {
         let now = chrono::Local::now().timestamp();
         let mut new_map = HashMap::new();
 
         for item in items {
             if let Some(uid) = &item.uid
-                && let Some(schedule) = TaskSchedule::for_profile(item, initializing, now)
+                && let Some(schedule) = TaskSchedule::for_profile(item, origin, now)
             {
                 new_map.insert(uid.clone(), schedule);
             }
@@ -134,23 +151,32 @@ impl Timer {
                                 // Pre-init refreshes are queryable. Start from the current
                                 // timestamps when the queue first becomes eligible to fire.
                                 let profiles = profiles.data_arc();
-                                let schedule = Self::gen_map_from_items(profiles.items.as_deref().unwrap_or_default(), true);
+                                let schedule = Self::gen_map_from_items(
+                                    profiles.items.as_deref().unwrap_or_default(),
+                                    ScheduleOrigin::Startup,
+                                );
                                 tasks.clear();
-                                Self::apply_timer_map(&mut queue, &mut tasks, schedule);
+                                Self::apply_timer_map(&mut queue, &mut tasks, schedule, None);
                                 initialized = true;
                                 logging!(info, Type::Timer, "Timer initialization completed");
                             }
                             let _ = reply.send(());
                         }
-                        Some(TimerCommand::Refresh(reply)) => {
+                        Some(TimerCommand::Refresh { manually_saved_uid, reply }) => {
                             let profiles = profiles.data_arc();
-                            let schedule = Self::gen_map_from_items(profiles.items.as_deref().unwrap_or_default(), false);
+                            let schedule = Self::gen_map_from_items(
+                                profiles.items.as_deref().unwrap_or_default(),
+                                ScheduleOrigin::Refresh,
+                            );
                             if initialized {
-                                Self::apply_timer_map(&mut queue, &mut tasks, schedule);
+                                let manual_save = manually_saved_uid.as_deref().and_then(|uid| {
+                                    Some((uid, profiles.get_item(uid).ok()?.updated?))
+                                });
+                                Self::apply_timer_map(&mut queue, &mut tasks, schedule, manual_save);
                             } else {
                                 tasks = schedule
                                     .into_iter()
-                                    .map(|(uid, schedule)| (uid, TaskState::new(None, schedule.interval_minutes)))
+                                    .map(|(uid, schedule)| (uid, TaskState::new(None, &schedule)))
                                     .collect();
                             }
                             let _ = reply.send(());
@@ -160,7 +186,8 @@ impl Timer {
                             let _ = reply.send(next);
                         }
                         Some(TimerCommand::TaskFinished(uid)) => {
-                            Self::finish_task(&mut queue, &mut tasks, uid);
+                            let updated = profiles.data_arc().get_item(&uid).ok().and_then(|item| item.updated);
+                            Self::finish_task(&mut queue, &mut tasks, uid, updated, chrono::Local::now().timestamp());
                         }
                         None => break,
                     }
@@ -173,7 +200,16 @@ impl Timer {
         queue: &mut DelayQueue<String>,
         tasks: &mut HashMap<String, TaskState>,
         new_map: HashMap<String, TaskSchedule>,
+        manual_save: Option<(&str, usize)>,
     ) {
+        // A disabled profile is absent from new_map but can still have an in-flight update.
+        if let Some((uid, saved_at)) = manual_save
+            && let Some(state) = tasks.get_mut(uid)
+            && state.running
+        {
+            state.manual_saved_at = Some(saved_at);
+        }
+
         tasks.retain(|uid, state| {
             if new_map.contains_key(uid) {
                 return true;
@@ -207,11 +243,13 @@ impl Timer {
             // Re-enabled before retirement took effect; finish_task re-arms it.
             state.retired = false;
 
-            if state.interval_minutes == schedule.interval_minutes {
+            if state.interval_minutes == schedule.interval_minutes
+                && !manual_save.is_some_and(|(saved_uid, _)| saved_uid == uid.as_str())
+            {
                 continue;
             }
 
-            Self::update_task_interval(queue, &uid, state, &schedule);
+            Self::update_task_schedule(queue, &uid, state, &schedule);
         }
     }
 
@@ -230,10 +268,10 @@ impl Timer {
             schedule.interval_minutes,
             schedule.first_delay.as_secs()
         );
-        tasks.insert(uid, TaskState::new(Some(key), schedule.interval_minutes));
+        tasks.insert(uid, TaskState::new(Some(key), schedule));
     }
 
-    fn update_task_interval(queue: &mut DelayQueue<String>, uid: &str, state: &mut TaskState, schedule: &TaskSchedule) {
+    fn update_task_schedule(queue: &mut DelayQueue<String>, uid: &str, state: &mut TaskState, schedule: &TaskSchedule) {
         state.interval_minutes = schedule.interval_minutes;
 
         if let Some(key) = state.key.as_ref() {
@@ -245,7 +283,7 @@ impl Timer {
         logging!(
             debug,
             Type::Timer,
-            "Updated timer task interval: uid={}, interval={}min, next fire in {}s",
+            "Updated timer task schedule: uid={}, interval={}min, next fire in {}s",
             uid,
             schedule.interval_minutes,
             schedule.first_delay.as_secs()
@@ -269,7 +307,13 @@ impl Timer {
         Self::spawn_update_task(uid, command_tx);
     }
 
-    fn finish_task(queue: &mut DelayQueue<String>, tasks: &mut HashMap<String, TaskState>, uid: String) {
+    fn finish_task(
+        queue: &mut DelayQueue<String>,
+        tasks: &mut HashMap<String, TaskState>,
+        uid: String,
+        updated: Option<usize>,
+        now: i64,
+    ) {
         let Some(state) = tasks.get_mut(&uid) else {
             return;
         };
@@ -287,9 +331,14 @@ impl Timer {
             return;
         }
 
-        // Full interval, not from `updated`: a failed run leaves `updated` in the past, so
-        // counting from it would retry at zero delay and spin.
-        let key = Self::schedule_task(queue, &uid, TaskSchedule::interval_duration(state.interval_minutes));
+        // A failed automatic run must not retry immediately from its old timestamp.
+        let delay = match state.manual_saved_at.take() {
+            Some(saved) if Some(saved) == updated => {
+                TaskSchedule::new(state.interval_minutes, updated, now).first_delay
+            }
+            _ => TaskSchedule::interval_duration(state.interval_minutes),
+        };
+        let key = Self::schedule_task(queue, &uid, delay);
         state.key = Some(key);
     }
 
@@ -362,8 +411,8 @@ impl Timer {
 
 #[cfg(test)]
 mod tests {
-    use super::{TaskSchedule, Timer, run_timer_profile_update_transition};
-    use crate::config::{PrfItem, PrfOption};
+    use super::{ScheduleOrigin, TaskSchedule, Timer, run_timer_profile_update_transition};
+    use crate::config::{IProfiles, PrfItem, PrfOption};
     use futures::StreamExt as _;
     use parking_lot::Mutex;
     use std::collections::HashMap;
@@ -415,7 +464,7 @@ mod tests {
             remote_profile("missing-interval", Some(true), None),
         ];
 
-        let map = Timer::gen_map_from_items(&items, false);
+        let map = Timer::gen_map_from_items(&items, ScheduleOrigin::Refresh);
 
         assert_eq!(map.len(), 2);
         assert_eq!(map.get("enabled").map(|s| s.interval_minutes), Some(30));
@@ -496,6 +545,62 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn manual_refresh_moves_the_queued_update_to_the_reported_deadline() -> Result<(), &'static str> {
+        const NOW: i64 = 1_700_000_000;
+        let mut queue = DelayQueue::new();
+        let mut tasks = HashMap::new();
+        let mut item = remote_profile("uid", Some(true), Some(60));
+        item.updated = Some((NOW - 59 * 60) as usize);
+        let schedule = |item: &PrfItem| {
+            TaskSchedule::for_profile(item, ScheduleOrigin::Refresh, NOW)
+                .map(|schedule| HashMap::from([(String::from("uid"), schedule)]))
+                .ok_or("missing schedule for enabled profile")
+        };
+        Timer::apply_timer_map(&mut queue, &mut tasks, schedule(&item)?, None);
+
+        item.updated = Some(NOW as usize);
+        Timer::apply_timer_map(&mut queue, &mut tasks, schedule(&item)?, Some(("uid", NOW as usize)));
+        let profiles = IProfiles {
+            items: Some(vec![item]),
+            ..IProfiles::default()
+        };
+        assert_eq!(Timer::next_update_time(&tasks, &profiles, "uid"), Some(NOW + 3600));
+
+        tokio::time::advance(Duration::from_secs(61)).await;
+        assert!(nothing_due(&mut queue).await, "the previous deadline must be cancelled");
+        tokio::time::advance(Duration::from_secs(3540)).await;
+        assert_eq!(take_expired(&mut queue).await.as_deref(), Some("uid"));
+        assert!(queue.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn manual_save_while_disabled_survives_reenable_during_an_automatic_run() {
+        const NOW: i64 = 1_700_000_000;
+        let mut queue = DelayQueue::new();
+        let mut tasks = HashMap::new();
+        let schedule = |updated| HashMap::from([(String::from("uid"), TaskSchedule::new(60, Some(updated), NOW))]);
+        Timer::apply_timer_map(&mut queue, &mut tasks, schedule((NOW - 3600) as usize), None);
+        assert_eq!(take_expired(&mut queue).await.as_deref(), Some("uid"));
+        mark_running(&mut tasks, "uid");
+        Timer::apply_timer_map(&mut queue, &mut tasks, HashMap::new(), None);
+        Timer::apply_timer_map(&mut queue, &mut tasks, HashMap::new(), Some(("uid", NOW as usize)));
+        Timer::apply_timer_map(&mut queue, &mut tasks, schedule(NOW as usize), None);
+        tokio::time::advance(Duration::from_secs(600)).await;
+        assert!(queue.is_empty());
+        Timer::finish_task(
+            &mut queue,
+            &mut tasks,
+            String::from("uid"),
+            Some(NOW as usize),
+            NOW + 600,
+        );
+        tokio::time::advance(Duration::from_secs(3001)).await;
+        assert_eq!(take_expired(&mut queue).await.as_deref(), Some("uid"));
+        assert!(queue.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn queue_fires_at_the_remaining_time_then_waits_a_whole_interval() {
         const NOW: i64 = 1_700_000_000;
 
@@ -503,12 +608,9 @@ mod tests {
         let mut tasks = HashMap::new();
 
         // 1439min into a 1440min interval: due in a minute, not a day.
-        let mut map = HashMap::new();
-        map.insert(
-            String::from("uid"),
-            TaskSchedule::new(1440, Some((NOW - 1439 * 60) as usize), NOW),
-        );
-        Timer::apply_timer_map(&mut queue, &mut tasks, map);
+        let updated = Some((NOW - 1439 * 60) as usize);
+        let schedule = |now| HashMap::from([(String::from("uid"), TaskSchedule::new(1440, updated, now))]);
+        Timer::apply_timer_map(&mut queue, &mut tasks, schedule(NOW), None);
 
         tokio::time::advance(Duration::from_secs(61)).await;
         assert_eq!(
@@ -517,9 +619,11 @@ mod tests {
             "the raised interval must fire one minute in, not a full day in"
         );
 
-        // After it reports back, the next one is a whole interval away.
+        // A failed run leaves the timestamp unchanged. Refreshing another profile
+        // must not re-arm this overdue one before its full retry interval.
         mark_running(&mut tasks, "uid");
-        Timer::finish_task(&mut queue, &mut tasks, String::from("uid"));
+        Timer::finish_task(&mut queue, &mut tasks, String::from("uid"), updated, NOW + 61);
+        Timer::apply_timer_map(&mut queue, &mut tasks, schedule(NOW + 61), None);
 
         tokio::time::advance(Duration::from_secs(1439 * 60)).await;
         assert!(
@@ -542,15 +646,15 @@ mod tests {
 
         let mut map = HashMap::new();
         map.insert(String::from("uid"), schedule());
-        Timer::apply_timer_map(&mut queue, &mut tasks, map);
+        Timer::apply_timer_map(&mut queue, &mut tasks, map, None);
         assert_eq!(take_expired(&mut queue).await.as_deref(), Some("uid"));
         mark_running(&mut tasks, "uid");
 
         // Toggled off then on while the run is still in flight.
-        Timer::apply_timer_map(&mut queue, &mut tasks, HashMap::new());
+        Timer::apply_timer_map(&mut queue, &mut tasks, HashMap::new(), None);
         let mut back_on = HashMap::new();
         back_on.insert(String::from("uid"), schedule());
-        Timer::apply_timer_map(&mut queue, &mut tasks, back_on);
+        Timer::apply_timer_map(&mut queue, &mut tasks, back_on, None);
 
         assert!(
             tasks.get("uid").is_some_and(|state| state.running),
@@ -562,7 +666,7 @@ mod tests {
         );
 
         // Original run reports back, re-arms exactly once.
-        Timer::finish_task(&mut queue, &mut tasks, String::from("uid"));
+        Timer::finish_task(&mut queue, &mut tasks, String::from("uid"), Some(NOW as usize), NOW);
         tokio::time::advance(Duration::from_secs(3601)).await;
         assert_eq!(take_expired(&mut queue).await.as_deref(), Some("uid"));
         assert!(nothing_due(&mut queue).await, "exactly one key, no orphan");
@@ -580,12 +684,12 @@ mod tests {
             String::from("uid"),
             TaskSchedule::new(60, Some((NOW - 7200) as usize), NOW),
         );
-        Timer::apply_timer_map(&mut queue, &mut tasks, map);
+        Timer::apply_timer_map(&mut queue, &mut tasks, map, None);
         assert_eq!(take_expired(&mut queue).await.as_deref(), Some("uid"));
         mark_running(&mut tasks, "uid");
 
-        Timer::apply_timer_map(&mut queue, &mut tasks, HashMap::new());
-        Timer::finish_task(&mut queue, &mut tasks, String::from("uid"));
+        Timer::apply_timer_map(&mut queue, &mut tasks, HashMap::new(), None);
+        Timer::finish_task(&mut queue, &mut tasks, String::from("uid"), None, NOW);
 
         assert!(
             tasks.is_empty(),
