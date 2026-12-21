@@ -1,0 +1,26 @@
+[package]
+name = "clash-verge-network"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[package.metadata.cvr]
+platform = "portable"
+
+[dependencies]
+anyhow = { workspace = true }
+base64 = "0.23.1"
+http = "1.3.1"
+http-body-util = "0.1.5"
+percent-encoding = "2.3.2"
+reqwest = { workspace = true }
+rustls = { version = "0.23.49", features = ["aws_lc_rs"] }
+tokio = { workspace = true }
+webpki-roots = "1.0.12"
+
+[dev-dependencies]
+rcgen = "0.14.5"
+tokio-rustls = "0.26.6"
+
+[lints]
+workspace = true

@@ -17,6 +17,7 @@ members = [
   "crates/clash-verge-proxy-view",
   "crates/clash-verge-profile",
   "crates/clash-verge-backup-archive",
+  "crates/clash-verge-network",
 ]
 resolver = "2"
 
@@ -74,6 +75,7 @@ clash-verge-runtime-bundle = { path = "crates/clash-verge-runtime-bundle" }
 clash-verge-proxy-view = { path = "crates/clash-verge-proxy-view" }
 clash-verge-profile = { path = "crates/clash-verge-profile" }
 clash-verge-backup-archive = { path = "crates/clash-verge-backup-archive" }
+clash-verge-network = { path = "crates/clash-verge-network" }
 tracing-estuary = { git = "https://github.com/Tunglies/tracing-estuary.git", branch = "main" }
 tauri-plugin-clash-verge-sysinfo = { path = "crates/tauri-plugin-clash-verge-sysinfo" }
 tracing = "0.1.45"
