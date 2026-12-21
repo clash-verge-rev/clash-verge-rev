@@ -34,6 +34,7 @@
 
 - 修复 macOS 关闭主窗口时系统菜单栏上下跳动
 - 修复 macOS 托盘图标过大
+- 修复 macOS TUN 模式下 Chrome、Edge 及 Electron 应用绕过域名分流，导致国内网站变慢或无法访问
 
 </details>
 

@@ -84,14 +84,17 @@ if [ ! -f "$backup" ] && [ -n "$2" ] && [ -f "$2/$backup" ]; then
     mv ".original_dns/.$service_id" "$backup" || exit 1
 fi
 backup_header='# clash-verge-dns-managed'
+v260_placeholder=$'114.114.114.114\n223.5.5.5\n1.1.1.1'
 function save_backup() {
     printf '%s\n%s\n' "$backup_header" "$1" >".original_dns/.$service_id" &&
         mv ".original_dns/.$service_id" "$backup"
 }
 
 saved_dns=
+has_backup=false
 legacy_backup=false
 if [ -f "$backup" ]; then
+    has_backup=true
     saved_dns=$(cat "$backup") || exit 1
     case "$saved_dns" in
         "$backup_header"$'\n'*) saved_dns=${saved_dns#*$'\n'} ;;
@@ -99,8 +102,9 @@ if [ -f "$backup" ]; then
     esac
 fi
 if [ "$original_dns" != "$1" ]; then
-    # Only an unmarked historical backup owns the old single-address placeholder.
-    if [ "$original_dns" != "114.114.114.114" ] || [ "$legacy_backup" != true ]; then
+    # Preserve an existing backup when upgrading from a placeholder it can own.
+    if ! { [ "$legacy_backup" = true ] && [ "$original_dns" = "114.114.114.114" ]; } &&
+        ! { [ "$has_backup" = true ] && [ "$original_dns" = "$v260_placeholder" ]; }; then
         save_backup "$original_dns" || exit 1
         legacy_backup=false
     fi
