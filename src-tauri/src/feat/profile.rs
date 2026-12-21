@@ -18,7 +18,10 @@ use tristr::alias::String;
 
 /// Toggle proxy profile
 pub async fn toggle_proxy_profile(profile_index: String) {
-    if let Err(err) = cmd::patch_profiles_config_by_profile_index(profile_index.clone()).await {
+    let selection = cmd::ProfileSelection {
+        current: Some(profile_index.clone()),
+    };
+    if let Err(err) = cmd::patch_profiles_config(selection).await {
         logging!(
             error,
             Type::Config,

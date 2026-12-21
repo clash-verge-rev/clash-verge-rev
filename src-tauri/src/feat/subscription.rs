@@ -17,14 +17,14 @@ use crate::{
 };
 use anyhow::{Result, bail};
 use clash_verge_logging::{Type, logging};
-use clash_verge_profile::RemoteUpdate;
+use clash_verge_profile::{RemoteUpdate, UpdateTrigger};
 use tristr::alias::String;
 
-async fn should_update_profile(uid: &str, ignore_auto_update: bool) -> Result<Option<(String, Option<PrfOption>)>> {
+async fn remote_update_source(uid: &str, trigger: UpdateTrigger<'_>) -> Result<Option<(String, Option<PrfOption>)>> {
     let profiles = Config::profiles().await;
     let profiles = profiles.latest_snapshot();
     let item = profiles.get_item(uid)?;
-    match item.remote_update(ignore_auto_update).inspect_err(|_| {
+    match item.remote_update(trigger).inspect_err(|_| {
         logging!(warn, Type::Config, "[订阅更新] 缺少URL，无法更新");
     })? {
         RemoteUpdate::NotRemote => {
@@ -47,9 +47,12 @@ async fn perform_profile_update(
     uid: &str,
     url: &str,
     original_profile_options: Option<&PrfOption>,
-    overrides: Option<&PrfOption>,
-    is_manual_trigger: bool,
+    trigger: UpdateTrigger<'_>,
 ) -> Result<tokio::sync::MutexGuard<'static, ()>> {
+    let overrides = match trigger {
+        UpdateTrigger::Manual { overrides } => overrides,
+        UpdateTrigger::Scheduled => None,
+    };
     let effective_options = PrfOption::merge(original_profile_options, overrides);
     let effective_options = effective_options.as_ref();
     let configured_proxy = subscription_proxy(effective_options);
@@ -119,7 +122,7 @@ async fn perform_profile_update(
             // Serialize the saved source with its reload and selection cleanup, not the download.
             let write = PROFILE_WRITE_LOCK.lock().await;
             save_remote_refresh(uid, url, original_profile_options, refresh).await?;
-            if is_manual_trigger {
+            if trigger.is_manual() {
                 if let Err(error) = Timer::global().refresh_after_manual_save(uid).await {
                     logging!(error, Type::Timer, "Failed to refresh timer: {error:#}");
                 } else {
@@ -135,7 +138,7 @@ async fn perform_profile_update(
     };
 
     let last_err = mask_err(&last_err.to_string());
-    if is_manual_trigger {
+    if trigger.is_manual() {
         handle::Handle::notice(
             NoticeStatus::UpdateFailedEvenWithClash,
             format!("{profile_name} - {last_err}"),
@@ -144,31 +147,29 @@ async fn perform_profile_update(
     bail!(last_err)
 }
 
-#[tracing::instrument(skip_all, level = "info", fields(uid = %uid, manual = is_manual_trigger))]
-pub async fn update_profile(uid: &str, option: Option<&PrfOption>, is_manual_trigger: bool) -> Result<()> {
-    let subscription = should_update_profile(uid, is_manual_trigger).await?;
+#[tracing::instrument(skip_all, level = "info", fields(uid = %uid, manual = trigger.is_manual()))]
+pub async fn update_profile(uid: &str, trigger: UpdateTrigger<'_>) -> Result<()> {
+    let subscription = remote_update_source(uid, trigger).await?;
 
     let profile_persisted = subscription.is_some();
     let _write = match subscription {
-        Some((url, profile_options)) => {
-            perform_profile_update(uid, &url, profile_options.as_ref(), option, is_manual_trigger).await?
-        }
+        Some((url, profile_options)) => perform_profile_update(uid, &url, profile_options.as_ref(), trigger).await?,
         None => PROFILE_WRITE_LOCK.lock().await,
     };
     let profiles = Config::profiles().await;
     let snapshot = profiles.latest_snapshot();
     let is_current = snapshot.current.as_deref() == Some(uid);
-    let should_refresh = is_current || (!profile_persisted && is_manual_trigger);
+    let should_refresh = is_current || (!profile_persisted && trigger.is_manual());
 
     if should_refresh {
         logging!(debug, Type::Config, "[订阅更新] 更新内核配置");
         let update = ConfigUpdate {
-            force: is_manual_trigger,
+            force: trigger.is_manual(),
             refreshed: (profile_persisted && is_current).then_some((uid, &snapshot)),
         };
         match CoreManager::global().update_config(update).await {
             Ok(outcome) if outcome.is_valid() => announce(Refresh::Clash),
-            Ok(outcome @ (ValidationOutcome::Skipped { .. } | ValidationOutcome::Busy)) if !is_manual_trigger => {
+            Ok(outcome @ (ValidationOutcome::Skipped { .. } | ValidationOutcome::Busy)) if !trigger.is_manual() => {
                 logging!(info, Type::Config, "[订阅更新] 本次配置刷新已跳过: {}", outcome);
             }
             result => {

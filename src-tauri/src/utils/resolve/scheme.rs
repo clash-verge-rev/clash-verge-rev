@@ -66,7 +66,8 @@ async fn import_subscription(url: &str, name: Option<&String>) {
 }
 
 async fn fetch_profile_item(url: &str, name: Option<&String>) -> Option<PrfItem> {
-    match build_remote_profile(url, name, None, None).await {
+    let metadata = clash_verge_profile::RemoteProfileMetadata { name, desc: None };
+    match build_remote_profile(url, metadata, None).await {
         Ok(item) => Some(item),
         Err(e) => {
             logging!(error, Type::Config, "failed to parse profile from url: {:?}", e);

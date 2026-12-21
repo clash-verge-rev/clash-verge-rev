@@ -70,10 +70,24 @@ pub struct SelectedGroup<'a> {
     pub selectable: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NodeActivation {
+    pub group: String,
+    pub node: String,
+}
+
+pub enum SelectionEvidence<'a, Snapshot> {
+    Single(&'a Snapshot),
+    Recheck {
+        previous: &'a Snapshot,
+        current: &'a Snapshot,
+    },
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct SelectedNodesPlan {
     pub selected: Vec<PrfSelected>,
-    pub activations: Vec<(String, String)>,
+    pub activations: Vec<NodeActivation>,
     pub repaired_count: usize,
 }
 
@@ -102,10 +116,13 @@ pub fn selected_nodes_need_confirmation<'a, Snapshot>(
 
 pub fn reconcile_selected_nodes<'a, Snapshot>(
     selected: &[PrfSelected],
-    previous: Option<&'a Snapshot>,
-    current: &'a Snapshot,
+    evidence: SelectionEvidence<'a, Snapshot>,
     lookup: impl Fn(&'a Snapshot, &str) -> Option<SelectedGroup<'a>>,
 ) -> SelectedNodesPlan {
+    let (previous, current) = match evidence {
+        SelectionEvidence::Single(snapshot) => (None, snapshot),
+        SelectionEvidence::Recheck { previous, current } => (Some(previous), current),
+    };
     let mut plan = SelectedNodesPlan {
         selected: Vec::with_capacity(selected.len()),
         activations: Vec::new(),
@@ -158,7 +175,10 @@ pub fn reconcile_selected_nodes<'a, Snapshot>(
         if node_is_available(available_nodes, node) {
             plan.selected.push(selected_item.clone());
             if group.current != Some(node.as_str()) {
-                plan.activations.push((group_name.clone(), node.clone()));
+                plan.activations.push(NodeActivation {
+                    group: group_name.clone(),
+                    node: node.clone(),
+                });
             }
             continue;
         }
@@ -222,14 +242,20 @@ mod tests {
             assert_eq!(item.record_selected_node("G", node), SelectionEdit::Unchanged);
             let saved = item.selected.as_deref().unwrap_or_default();
             assert_eq!(saved.len(), 2);
-            let plan = reconcile_selected_nodes(saved, None, &members, |nodes, group| {
+            let plan = reconcile_selected_nodes(saved, SelectionEvidence::Single(&members), |nodes, group| {
                 (group == "G").then_some(SelectedGroup {
                     members: Some(nodes),
                     current: None,
                     selectable: true,
                 })
             });
-            assert_eq!(plan.activations, vec![("G".into(), node.into())]);
+            assert_eq!(
+                plan.activations,
+                vec![NodeActivation {
+                    group: "G".into(),
+                    node: node.into()
+                }]
+            );
         }
         assert_eq!(item.forget_selected_node("G"), SelectionEdit::Changed);
         assert_eq!(item.forget_selected_node("G"), SelectionEdit::Unchanged);

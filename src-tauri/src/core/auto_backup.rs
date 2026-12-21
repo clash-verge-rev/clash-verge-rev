@@ -6,7 +6,7 @@ use crate::{
 };
 use anyhow::Result;
 use clash_verge_logging::{Type, logging};
-use clash_verge_task::scheduled_task::{self, Mailbox, Next, ScheduledTask};
+use clash_verge_task::scheduled_task::{self, Mailbox, Next, ScheduledTask, Wake};
 use std::{
     path::PathBuf,
     sync::{Arc, LazyLock},
@@ -85,9 +85,9 @@ struct BackupInput {
 }
 
 impl BackupInput {
-    fn update_settings(&mut self, settings: AutoBackupSettings) -> bool {
+    fn update_settings(&mut self, settings: AutoBackupSettings) -> Wake {
         if self.settings == Some(settings) {
-            return false;
+            return Wake::Skip;
         }
         // A pending off/on or interval round trip still restarts the countdown.
         self.restart_schedule |= self
@@ -99,20 +99,20 @@ impl BackupInput {
             self.edit = None;
             self.edit_before_settings = None;
         }
-        true
+        Wake::Notify
     }
 
-    const fn request_edit(&mut self, trigger: AutoBackupTrigger) -> bool {
+    const fn request_edit(&mut self, trigger: AutoBackupTrigger) -> Wake {
         let pending = match self.settings {
             Some(settings) if settings.change_enabled => &mut self.edit,
-            Some(_) => return false,
+            Some(_) => return Wake::Skip,
             None => &mut self.edit_before_settings,
         };
         if pending.is_some() {
-            return false;
+            return Wake::Skip;
         }
         *pending = Some(trigger);
-        true
+        Wake::Notify
     }
 }
 

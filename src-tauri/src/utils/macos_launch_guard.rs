@@ -183,7 +183,7 @@ pub const fn move_decision(
 }
 
 pub fn enforce_before_initialization() -> LaunchDisposition {
-    clash_verge_i18n::sync_locale(None);
+    clash_verge_i18n::apply_configured_locale(None);
 
     let executable = match std::env::current_exe() {
         Ok(executable) => executable,

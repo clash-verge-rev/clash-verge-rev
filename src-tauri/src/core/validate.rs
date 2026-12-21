@@ -253,9 +253,10 @@ impl CoreConfigValidator {
         };
 
         logging!(debug, Type::Validate, "验证脚本文件: {}", path);
-        let syntax =
-            crate::process::AsyncHandler::spawn_blocking(move || clash_verge_profile_script::validate(&content));
-        let result = match tokio::time::timeout(SYNTAX_CHECK_TIMEOUT, syntax).await {
+        let evaluation = crate::process::AsyncHandler::spawn_blocking(move || {
+            clash_verge_profile_script::evaluate_main_declaration(&content)
+        });
+        let result = match tokio::time::timeout(SYNTAX_CHECK_TIMEOUT, evaluation).await {
             Ok(Ok(evaluated)) => evaluated,
             Ok(Err(join_err)) => Err(format!("syntax check task failed: {join_err}")),
             Err(_) => Err("syntax check timed out".to_owned()),

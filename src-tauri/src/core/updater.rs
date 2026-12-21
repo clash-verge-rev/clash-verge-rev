@@ -270,7 +270,7 @@ impl SilentUpdater {
         #[cfg(target_os = "windows")]
         let updater_builder = {
             let verge_lang = Config::verge().await.latest_snapshot().language.clone();
-            let lang_id = nsis_language_id(&clash_verge_i18n::current_language(verge_lang.as_deref()));
+            let lang_id = nsis_language_id(&clash_verge_i18n::resolve_configured_language(verge_lang.as_deref()));
             updater_builder.installer_arg(format!("/LANG={lang_id}"))
         };
         Ok(updater_builder.build()?.check().await?)

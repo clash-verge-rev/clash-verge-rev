@@ -63,7 +63,7 @@ impl<C: Clock> Limiter<C> {
         }
     }
 
-    pub fn check(&self) -> bool {
+    pub fn try_admit(&self) -> bool {
         // Load before sampling so a stale sample cannot move a newer admission backward.
         let last = self.last_run_ms.load(Ordering::Relaxed);
         let now = self.clock.now_ms();
@@ -113,24 +113,24 @@ mod tests {
         let clock = MockClock(AtomicU64::new(1_000));
         let limiter = Limiter::new(Duration::from_millis(100), &clock);
 
-        assert!(limiter.check());
+        assert!(limiter.try_admit());
         clock.0.store(1_099, Ordering::SeqCst);
-        assert!(!limiter.check());
+        assert!(!limiter.try_admit());
         clock.0.store(1_100, Ordering::SeqCst);
-        assert!(limiter.check());
+        assert!(limiter.try_admit());
     }
 
     #[test]
     fn concurrent_checks_admit_one_caller() {
         let clock = Arc::new(MockClock(AtomicU64::new(1_000)));
         let limiter = Arc::new(Limiter::new(Duration::from_millis(100), Arc::clone(&clock)));
-        assert!(limiter.check());
+        assert!(limiter.try_admit());
         clock.0.store(1_100, Ordering::SeqCst);
 
         let mut handles = Vec::with_capacity(8);
         for _ in 0..8 {
             let limiter = Arc::clone(&limiter);
-            handles.push(std::thread::spawn(move || limiter.check()));
+            handles.push(std::thread::spawn(move || limiter.try_admit()));
         }
         let admitted = handles
             .into_iter()

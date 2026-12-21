@@ -30,7 +30,7 @@ use clash_verge_service_ipc::{
     RemoteProvider, RuntimeAsset, RuntimeBundle, RuntimeFileOutcome, RuntimeFileRequest, ServiceErrorCode,
     ServiceStatusSnapshot, StageRuntimeOutcome, StartClashRequest, WriterConfig,
 };
-use clash_verge_task::scheduled_task::{self, Mailbox, Next, ScheduledTask};
+use clash_verge_task::scheduled_task::{self, Mailbox, Next, ScheduledTask, Wake};
 use clash_verge_task::watch_task;
 use parking_lot::Mutex;
 use std::{
@@ -496,7 +496,7 @@ fn uninstall_service() -> Result<()> {
 
     let uninstall_shell: String = uninstall_path.to_string_lossy().into_owned();
 
-    // clash_verge_i18n::sync_locale(Config::verge().await.latest_snapshot().language.as_deref());
+    // clash_verge_i18n::apply_configured_locale(Config::verge().await.latest_snapshot().language.as_deref());
 
     let prompt = clash_verge_i18n::t!("service.adminUninstallPrompt");
     let uninstall_quoted = shell_single_quote(&uninstall_shell);
@@ -887,10 +887,10 @@ pub(crate) fn request_runtime_provider_sync(delay: Duration) {
     let due = Instant::now() + delay;
     PROVIDER_SYNC_REQUESTS.update(|pending| {
         if pending.is_some_and(|current| current <= due) {
-            return false;
+            return Wake::Skip;
         }
         *pending = Some(due);
-        true
+        Wake::Notify
     });
 }
 
