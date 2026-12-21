@@ -1,4 +1,4 @@
-//! In-app mihomo core upgrade.
+//! In-app core upgrade.
 //!
 //! The core replaces itself by truncating its own running executable in place, which macOS
 //! kills under Hardened Runtime and which leaves a 0-byte core behind when interrupted
@@ -25,10 +25,11 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-const RELEASE_VERSION_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt";
-const ALPHA_BASE_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha";
-const RELEASE_DOWNLOAD_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/download";
+mod binaries;
+use binaries::{Archive, Binary, Release, VersionProbe};
+
 const VERSION_TIMEOUT_SECS: u64 = 20;
+const PROXIES: &[ProxyType] = &[ProxyType::Localhost, ProxyType::System, ProxyType::None];
 const PACKAGE_STALL_SECS: u64 = 30;
 /// Well above any real core package, low enough that a wrong response cannot exhaust memory.
 const MAX_PACKAGE_BYTES: usize = 64 * 1024 * 1024;
@@ -48,27 +49,25 @@ pub async fn upgrade_core(force: bool) -> Result<CoreUpgradeReport> {
     let _serialized = UPGRADE_LOCK.lock().await;
     let core = Config::verge().await.latest_arc().get_valid_clash_core();
     tracing::Span::current().record("core", tracing::field::display(&core));
-    let alpha = core.ends_with("-alpha");
+    let binary = Binary::current(&core)?;
     let target = dirs::clash_core_path(&core)?;
 
     // A core already broken by the in-place updater cannot report a version; upgrading is the repair.
-    let installed = read_core_version(&target).unwrap_or_else(|error| {
+    let installed = read_core_version(&target, &binary.probe).unwrap_or_else(|error| {
         logging!(warn, Type::Core, "core upgrade: unreadable installed core: {error:#}");
         std::string::String::new()
     });
 
-    let (proxy, latest) = resolve_latest_version(alpha).await?;
     let span = tracing::Span::current();
     span.record("from", tracing::field::display(&installed));
-    span.record("to", tracing::field::display(&latest));
+    let Some((proxy, release)) = binary.resolve_upgrade(&installed, force, PROXIES).await? else {
+        span.record("to", tracing::field::display(&installed));
+        return Ok(CoreUpgradeReport { upgraded: false });
+    };
+    span.record("to", tracing::field::display(&release.version));
     logging!(debug, Type::Core, "core upgrade: latest version resolved via {proxy:?}");
 
-    if !force && installed == latest {
-        return Ok(CoreUpgradeReport { upgraded: false });
-    }
-
-    let package = download_package(proxy, alpha, &latest, &|_| {}).await?;
-    let staged = stage_core(&target, &package, &latest)?;
+    let staged = binary.stage(proxy, &release, &target, &|_| {}).await?;
 
     // A hard link keeps the previous core reachable without touching the inode the running
     // core executes from, so publishing below stays one atomic rename.
@@ -200,115 +199,104 @@ pub fn cancel_core_download() {
 }
 
 async fn install_core(core: &str, target: &Path, on_event: &(dyn Fn(DownloadEvent) + Sync)) -> Result<()> {
-    let alpha = core.ends_with("-alpha");
-    let (proxy, latest) = resolve_latest_version(alpha).await?;
-    let package = download_package(proxy, alpha, &latest, on_event).await?;
+    let binary = Binary::current(core)?;
+    let (proxy, release) = binary.resolve(PROXIES).await?;
     if let Some(directory) = target.parent() {
         std::fs::create_dir_all(directory).with_context(|| format!("failed to create {}", directory.display()))?;
     }
-    stage_core(target, &package, &latest)?.publish(target)
+    binary.stage(proxy, &release, target, on_event).await?.publish(target)
 }
 
-/// Pins the package to the resolved version, so a release moving on mid-upgrade cannot 404.
-fn package_url(alpha: bool, version: &str) -> Result<std::string::String> {
-    let asset = asset_base_name(alpha)?;
-    let extension = if cfg!(windows) { "zip" } else { "gz" };
-    Ok(if alpha {
-        format!("{ALPHA_BASE_URL}/{asset}-{version}.{extension}")
-    } else {
-        format!("{RELEASE_DOWNLOAD_URL}/{version}/{asset}-{version}.{extension}")
-    })
-}
-
-/// Mirrors the asset map in `scripts/build/prebuild.mjs` so an upgrade keeps the build variant
-/// the bundled sidecar was taken from.
-fn asset_base_name(alpha: bool) -> Result<&'static str> {
-    let arch = std::env::consts::ARCH;
-    let unsupported = || anyhow!("no mihomo release asset for {}-{arch}", std::env::consts::OS);
-
-    let name = if cfg!(target_os = "windows") {
-        match arch {
-            "x86_64" => "mihomo-windows-amd64-v2",
-            "x86" => "mihomo-windows-386",
-            "aarch64" => "mihomo-windows-arm64",
-            _ => return Err(unsupported()),
-        }
-    } else if cfg!(target_os = "macos") {
-        match arch {
-            "x86_64" if alpha => "mihomo-darwin-amd64-v1-go122",
-            "x86_64" => "mihomo-darwin-amd64-v2-go122",
-            "aarch64" => "mihomo-darwin-arm64-go122",
-            _ => return Err(unsupported()),
-        }
-    } else {
-        match arch {
-            "x86_64" => "mihomo-linux-amd64-v2",
-            "x86" => "mihomo-linux-386",
-            "aarch64" => "mihomo-linux-arm64",
-            "arm" => "mihomo-linux-armv7",
-            "riscv64" => "mihomo-linux-riscv64",
-            "loongarch64" => "mihomo-linux-loong64",
-            _ => return Err(unsupported()),
-        }
-    };
-    Ok(name)
-}
-
-/// Returns the proxy that reached GitHub so the package download reuses it.
-#[tracing::instrument(skip_all, level = "debug", fields(alpha))]
-async fn resolve_latest_version(alpha: bool) -> Result<(ProxyType, std::string::String)> {
-    let url = if alpha {
-        format!("{ALPHA_BASE_URL}/version.txt")
-    } else {
-        RELEASE_VERSION_URL.to_owned()
-    };
-    let mut last_error = None;
-
-    for proxy in [ProxyType::Localhost, ProxyType::System, ProxyType::None] {
-        let attempt = NetworkManager::new()
-            .get(&url, proxy, Some(VERSION_TIMEOUT_SECS), None, false)
-            .await;
-
-        match attempt {
-            Ok(response) if response.status().is_success() => {
-                // An error page answered with 200 must not become a version, nor reach the URL.
-                let version = response.text().trim().to_owned();
-                if !is_usable_version(&version) {
-                    logging!(
-                        warn,
-                        Type::Core,
-                        "core upgrade: {url} returned an unusable version: {version:?}"
-                    );
-                    last_error = Some(anyhow!("{url} returned an unusable version"));
-                    continue;
-                }
-                return Ok((proxy, version));
-            }
-            Ok(response) => {
-                logging!(
-                    debug,
-                    Type::Core,
-                    "core upgrade: version probe via {proxy:?}: status {}",
-                    response.status()
-                );
-                last_error = Some(anyhow!("{url} returned status {}", response.status()));
-            }
-            Err(error) => {
-                logging!(
-                    debug,
-                    Type::Core,
-                    "core upgrade: version probe via {proxy:?} failed: {error:#}"
-                );
-                last_error = Some(error.context(format!("{proxy:?} could not reach {url}")));
-            }
-        }
+impl Binary {
+    async fn stage(
+        &self,
+        proxy: ProxyType,
+        release: &Release,
+        target: &Path,
+        on_event: &(dyn Fn(DownloadEvent) + Sync),
+    ) -> Result<StagedCore> {
+        let package = self.download_from_sources(proxy, release, on_event).await?;
+        let staged = stage_core(self, target, &package, &release.version)?;
+        on_event(DownloadEvent::Finished);
+        Ok(staged)
     }
 
-    Err(last_error.unwrap_or_else(|| anyhow!("failed to read the latest core version from {url}")))
+    async fn download_from_sources(
+        &self,
+        proxy: ProxyType,
+        release: &Release,
+        on_event: &(dyn Fn(DownloadEvent) + Sync),
+    ) -> Result<Vec<u8>> {
+        // Every source must serve the same archive, even if the release changes mid-download.
+        let mut errors = Vec::new();
+        for source in &self.sources {
+            let url = format!(
+                "{}/download/{}/{}",
+                source.trim_end_matches('/'),
+                release.tag,
+                release.asset
+            );
+            let result = download_package(proxy, &url, on_event).await.and_then(|package| {
+                if let Some(hash) = &release.sha256 {
+                    verify_sha256(&package, hash, &release.asset)?;
+                }
+                Ok(package)
+            });
+            match result {
+                Ok(package) => return Ok(package),
+                Err(error) => errors.push(format!("{source}: {error:#}")),
+            }
+        }
+        bail!("all core sources failed: {}", errors.join("; "))
+    }
+
+    async fn resolve_upgrade(
+        &self,
+        installed: &str,
+        force: bool,
+        proxies: &[ProxyType],
+    ) -> Result<Option<(ProxyType, Release)>> {
+        let (proxy, release) = self.resolve(proxies).await?;
+        Ok((force || installed != release.version).then_some((proxy, release)))
+    }
+
+    /// Reuse the proxy that reached the release file for the package download.
+    #[tracing::instrument(skip_all, level = "debug")]
+    async fn resolve(&self, proxies: &[ProxyType]) -> Result<(ProxyType, Release)> {
+        let url = &self.release_url;
+        let mut last_error = None;
+        for &proxy in proxies {
+            let attempt = NetworkManager::new()
+                .get(url, proxy, Some(VERSION_TIMEOUT_SECS), None, false)
+                .await;
+            let error = match attempt {
+                Ok(response) if response.status().is_success() => match self.parse_release(response.text()) {
+                    Ok(value) => return Ok((proxy, value)),
+                    Err(error) => error.context(format!("invalid metadata from {url}")),
+                },
+                Ok(response) => anyhow!("{url} returned status {}", response.status()),
+                Err(error) => error.context(format!("{proxy:?} could not reach {url}")),
+            };
+            logging!(
+                debug,
+                Type::Core,
+                "core upgrade: metadata via {proxy:?} failed: {error:#}"
+            );
+            last_error = Some(error);
+        }
+        Err(last_error.unwrap_or_else(|| anyhow!("failed to read core metadata from {url}")))
+    }
 }
 
-/// Keeps error pages, and anything that could steer the package URL, out of the version.
-fn is_usable_version(version: &str) -> bool {
+fn verify_sha256(bytes: &[u8], expected: &str, name: &str) -> Result<()> {
+    use sha2::{Digest as _, Sha256};
+    let actual = hex::encode(Sha256::digest(bytes));
+    anyhow::ensure!(actual == expected, "SHA256 mismatch for {name}");
+    Ok(())
+}
+
+/// Versions and platform suffixes must each stay within a single URL segment.
+fn is_plain_token(version: &str) -> bool {
     version.starts_with(|c: char| c.is_ascii_alphanumeric())
         && version.len() <= 64
         && version
@@ -316,19 +304,13 @@ fn is_usable_version(version: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
-async fn download_package(
-    proxy: ProxyType,
-    alpha: bool,
-    version: &str,
-    on_event: &(dyn Fn(DownloadEvent) + Sync),
-) -> Result<Vec<u8>> {
-    let url = package_url(alpha, version)?;
+async fn download_package(proxy: ProxyType, url: &str, on_event: &(dyn Fn(DownloadEvent) + Sync)) -> Result<Vec<u8>> {
     logging!(info, Type::Core, "core upgrade: downloading {url}");
 
     let started = AtomicBool::new(false);
-    let package = NetworkManager::new()
+    NetworkManager::new()
         .get_bytes(
-            &url,
+            url,
             proxy,
             PACKAGE_STALL_SECS,
             MAX_PACKAGE_BYTES,
@@ -340,9 +322,7 @@ async fn download_package(
             },
         )
         .await
-        .with_context(|| format!("failed to download {url}"))?;
-    on_event(DownloadEvent::Finished);
-    Ok(package)
+        .with_context(|| format!("failed to download {url}"))
 }
 
 /// A staged core that is removed unless publishing renamed it away.
@@ -367,7 +347,7 @@ impl Drop for StagedCore {
 
 /// Unpacks, permits, signs and runs the new core before it is allowed anywhere near the
 /// live path, so a bad download can never replace a working core.
-fn stage_core(target: &Path, package: &[u8], version: &str) -> Result<StagedCore> {
+fn stage_core(binary: &Binary, target: &Path, package: &[u8], version: &str) -> Result<StagedCore> {
     let directory = target
         .parent()
         .with_context(|| format!("the managed core has no parent directory: {}", target.display()))?;
@@ -378,7 +358,8 @@ fn stage_core(target: &Path, package: &[u8], version: &str) -> Result<StagedCore
     let (path, mut file) = create_staging_file(directory, core_name)?;
     let staged = StagedCore { path };
 
-    unpack(package, &mut file).with_context(|| format!("failed to unpack the core package for {version}"))?;
+    unpack(binary.archive, package, &mut file)
+        .with_context(|| format!("failed to unpack the core package for {version}"))?;
 
     #[cfg(unix)]
     {
@@ -397,7 +378,7 @@ fn stage_core(target: &Path, package: &[u8], version: &str) -> Result<StagedCore
         .with_context(|| format!("failed to flush {}", staged.path.display()))?;
     drop(file);
 
-    let staged_version = read_core_version(&staged.path).context("the staged core is not runnable")?;
+    let staged_version = read_core_version(&staged.path, &binary.probe).context("the staged core is not runnable")?;
     if staged_version != version {
         bail!("the staged core reports {staged_version}, expected {version}");
     }
@@ -433,18 +414,18 @@ fn create_staging_file(directory: &Path, core_name: &OsStr) -> Result<(PathBuf, 
     )
 }
 
-#[cfg(windows)]
-fn unpack(package: &[u8], out: &mut File) -> Result<()> {
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(package)).context("invalid core archive")?;
-    let mut entry = archive.by_index(0).context("the core archive is empty")?;
-    std::io::copy(&mut entry, out).context("failed to extract the core")?;
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn unpack(package: &[u8], out: &mut File) -> Result<()> {
-    let mut decoder = flate2::read::GzDecoder::new(package);
-    std::io::copy(&mut decoder, out).context("failed to decompress the core")?;
+fn unpack(format: Archive, package: &[u8], out: &mut File) -> Result<()> {
+    match format {
+        Archive::Zip => {
+            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(package)).context("invalid core archive")?;
+            let mut entry = archive.by_index(0).context("the core archive is empty")?;
+            std::io::copy(&mut entry, out).context("failed to extract the core")?;
+        }
+        Archive::Gz => {
+            let mut decoder = flate2::read::GzDecoder::new(package);
+            std::io::copy(&mut decoder, out).context("failed to decompress the core")?;
+        }
+    }
     Ok(())
 }
 
@@ -502,33 +483,31 @@ fn new_command(program: impl AsRef<OsStr>) -> Command {
     Command::new(program)
 }
 
-/// Parses the version out of `Mihomo Meta v1.19.30 darwin arm64 with go1.22.12 ...`.
-fn read_core_version(path: &Path) -> Result<std::string::String> {
+fn read_core_version(path: &Path, probe: &VersionProbe) -> Result<String> {
     let output = new_command(path)
-        .arg("-v")
+        .arg(&probe.arg)
         .output()
-        .with_context(|| format!("failed to run {} -v", path.display()))?;
+        .with_context(|| format!("failed to run {} {}", path.display(), probe.arg))?;
 
     if !output.status.success() {
-        bail!("{} -v exited with {}", path.display(), output.status);
+        bail!("{} {} exited with {}", path.display(), probe.arg, output.status);
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    stdout
-        .split_whitespace()
-        .nth(2)
+    probe
+        .parse(&stdout)
         .map(str::to_owned)
         .with_context(|| format!("unexpected version output from {}: {stdout}", path.display()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{is_usable_version, package_url};
+    use super::is_plain_token;
 
     #[test]
     fn only_plain_version_tokens_reach_the_package_url() {
-        assert!(is_usable_version("v1.19.30"));
-        assert!(is_usable_version("alpha-c0e43eb"));
+        assert!(is_plain_token("v1.19.30"));
+        assert!(is_plain_token("alpha-c0e43eb"));
         for rejected in [
             "",
             ".",
@@ -538,19 +517,7 @@ mod tests {
             "<html>nope</html>",
             &"v".repeat(65),
         ] {
-            assert!(!is_usable_version(rejected), "accepted {rejected:?}");
+            assert!(!is_plain_token(rejected), "accepted {rejected:?}");
         }
-    }
-
-    #[test]
-    fn package_urls_pin_the_resolved_version() {
-        let release = package_url(false, "v1.19.30").unwrap();
-        let alpha = package_url(true, "alpha-c0e43eb").unwrap();
-        assert!(release.contains("/releases/download/v1.19.30/"), "{release}");
-        assert!(
-            release.ends_with("-v1.19.30.gz") || release.ends_with("-v1.19.30.zip"),
-            "{release}"
-        );
-        assert!(alpha.contains("/Prerelease-Alpha/"), "{alpha}");
     }
 }
