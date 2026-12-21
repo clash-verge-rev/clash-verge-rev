@@ -9,6 +9,7 @@ import { useProfiles } from '@/hooks/use-profiles'
 import { showNotice } from '@/services/notice-service'
 import parseTraffic from '@/utils/parse-traffic'
 
+import { getConnectionHost } from './connection-row-view'
 import {
   getConnectionRuleTargets,
   type ConnectionRuleKind,
@@ -132,9 +133,7 @@ const InnerConnectionDetail = ({
   const theme = useTheme()
   const chains = [...data.chains].reverse().join(' / ')
   const rule = rulePayload ? `${data.rule}(${rulePayload})` : data.rule
-  const hostAddress =
-    metadata.host || metadata.destinationIP || metadata.remoteDestination
-  const host = `${hostAddress}:${metadata.destinationPort}`
+  const host = getConnectionHost(data)
   const Destination = metadata.destinationIP
     ? metadata.destinationIP
     : metadata.remoteDestination
