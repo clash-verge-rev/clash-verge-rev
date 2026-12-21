@@ -28,3 +28,20 @@
   UI is reachable.
 - Reuse or release cache keys, timers and subscriptions on refresh. Recreate
   per-attempt resources on retry.
+
+## Comment governance
+
+- Add comments only for non-obvious invariants, ownership, lifecycle ordering,
+  external contracts, compatibility constraints, or measured or required
+  performance. Explain the mechanism and boundary when they are relevant.
+- Keep comments aligned with behavior: update or remove them when behavior
+  changes, and do not narrate code that is already clear from its structure.
+- Keep generated files generator-owned. Change the source or generator rather
+  than generated outputs, and do not add handwritten comments to generated
+  files.
+- Keep suppressions narrow and explain their rationale at the suppression
+  boundary.
+- New or modified TODO/FIXME comments require a component or team owner or an
+  approved issue, and a concrete removal condition.
+- Check event and notice comments against backend producers, typed consumers,
+  and generated contracts before changing them.

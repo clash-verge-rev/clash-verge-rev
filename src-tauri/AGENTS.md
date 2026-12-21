@@ -20,3 +20,14 @@
   release synchronous guards before suspension.
 - Reuse backend retry policy, preserving attempts, delays and terminal errors.
   Monitor lifetime, condition waits and candidate fallback have separate contracts.
+
+## Comment governance
+
+- IPC and schema comments must identify authoritative producers and types,
+  state compatibility requirements, and stay synchronized with generated
+  bindings and consumers.
+- Lifecycle, rollback and platform comments must state scope, deadlines,
+  partial effects and relevant `cfg` branches.
+- Persistence and lock-order comments must name the owning component and
+  acquisition order.
+- Write new and modified comments in English.

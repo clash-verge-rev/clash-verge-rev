@@ -20,6 +20,18 @@ Use [task routing](AGENTS.md#task-routing) to select the applicable contracts.
   Suggest simplification only when a concrete duplicate state, side effect, or
   unnecessary abstraction can be removed while preserving required behavior.
 
+## Comments
+
+- Treat comments as evidence-backed claims. Check changed and adjacent comments
+  for stale claims, contradictions, and ownerless TODOs or FIXMEs.
+- Trace comment claims through relevant state, effects, subscriptions, caches,
+  generated contracts, callers, dependency arrays, and cleanup.
+- Preserve valid safety, concurrency, lifecycle, rollback, and compatibility
+  contracts when correcting or simplifying comments.
+- Treat untranslated text as a finding only when it violates a repository rule
+  or obscures the claim. Avoid unrelated comment cleanup; do not require
+  external links or blanket deletion.
+
 ## Frontend
 
 - Check whether an older response or event can overwrite newer authoritative state,
