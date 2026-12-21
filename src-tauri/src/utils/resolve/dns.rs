@@ -10,7 +10,7 @@ use std::{
 };
 use tokio::sync::{Mutex, MutexGuard};
 
-// Any address routed into TUN works, since dns-hijack answers it; the value only matters if left behind.
+// Some clients auto-upgrade recognized system resolvers to DoH before DNS hijacking can apply.
 const PLACEHOLDER_DNS: &str = "114.114.114.114\n223.5.5.5\n1.1.1.1";
 // Scripts run under lifecycle_lock, and networksetup waits for other preference writers without a limit.
 pub(crate) const DNS_SCRIPT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -92,6 +92,27 @@ async fn unset_public_dns(guard: MutexGuard<'static, ()>) -> anyhow::Result<()> 
     result
 }
 
+fn placeholder_dns(servers: &[tristr::alias::String]) -> anyhow::Result<String> {
+    if servers.is_empty() {
+        return Ok(PLACEHOLDER_DNS.to_owned());
+    }
+    let mut addresses = Vec::new();
+    for value in servers {
+        let ip = value
+            .trim()
+            .parse::<std::net::IpAddr>()
+            .context("invalid tun_placeholder_dns address")?;
+        ensure!(
+            !ip.is_unspecified() && !ip.is_multicast(),
+            "invalid tun_placeholder_dns address"
+        );
+        if !addresses.contains(&ip) {
+            addresses.push(ip);
+        }
+    }
+    Ok(addresses.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))
+}
+
 enum DnsScript {
     Set,
     Restore,
@@ -104,6 +125,13 @@ enum DnsScriptOutcome {
 
 /// On timeout the script's whole process group is killed, so no networksetup it started writes late.
 async fn run_dns_script(action: DnsScript, guard: MutexGuard<'static, ()>) -> anyhow::Result<DnsScriptOutcome> {
+    let placeholders = match action {
+        DnsScript::Set => {
+            let verge = crate::config::Config::verge().await.data_arc();
+            placeholder_dns(verge.tun_placeholder_dns.as_deref().unwrap_or_default())?
+        }
+        DnsScript::Restore => PLACEHOLDER_DNS.to_owned(),
+    };
     let script_name = match action {
         DnsScript::Set => "set_dns.sh",
         DnsScript::Restore => "unset_dns.sh",
@@ -114,8 +142,9 @@ async fn run_dns_script(action: DnsScript, guard: MutexGuard<'static, ()>) -> an
     ensure!(script.exists(), "DNS script not found: {}", script.display());
     let mut child = Command::new("bash")
         .arg(&script)
-        .arg(PLACEHOLDER_DNS)
+        .arg(placeholders)
         .arg(resource_dir)
+        .arg(PLACEHOLDER_DNS)
         .current_dir(dir)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -155,4 +184,20 @@ async fn run_dns_script(action: DnsScript, guard: MutexGuard<'static, ()>) -> an
     })
     .await
     .context("DNS script task failed")?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PLACEHOLDER_DNS, placeholder_dns};
+
+    #[test]
+    fn placeholder_dns_defaults_and_preserves_order() -> anyhow::Result<()> {
+        assert_eq!(placeholder_dns(&[])?, PLACEHOLDER_DNS);
+        let servers = [" 198.18.0.2 ", "2001:db8::1", "198.18.0.2"].map(Into::into);
+        assert_eq!(placeholder_dns(&servers)?, "198.18.0.2\n2001:db8::1");
+        for invalid in ["", "https://example.org", "0.0.0.0", "ff02::1"] {
+            assert!(placeholder_dns(&["192.0.2.1".into(), invalid.into()]).is_err());
+        }
+        Ok(())
+    }
 }

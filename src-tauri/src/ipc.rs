@@ -201,6 +201,8 @@ struct PlatformVergeFields {
     #[specta(optional)]
     tray_icon: Option<String>,
     #[specta(optional)]
+    tun_placeholder_dns: Option<Vec<String>>,
+    #[specta(optional)]
     verge_redir_port: Option<u16>,
     #[specta(optional)]
     verge_redir_enabled: Option<bool>,

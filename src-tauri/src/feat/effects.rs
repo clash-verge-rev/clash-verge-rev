@@ -24,6 +24,8 @@ pub(super) type Effects = BTreeSet<Effect>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum AfterCommit {
     BackupSettings,
+    #[cfg(target_os = "macos")]
+    TunPlaceholderDns,
 }
 
 #[derive(Default)]
@@ -76,6 +78,8 @@ verge_registry! {
     common_tray_icon => [TrayIcon];
     #[cfg(target_os = "macos")]
     tray_icon => [TrayIcon];
+    #[cfg(target_os = "macos")]
+    tun_placeholder_dns => (AfterCommit TunPlaceholderDns);
     menu_icon => NoEffect;
     menu_order => NoEffect;
     proxy_group_tools_position => NoEffect;
@@ -185,6 +189,33 @@ mod tests {
         let mut patch = IVerge::default();
         mutate(&mut patch);
         patch
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn tun_placeholder_dns_syncs_after_commit_on_set_and_reset() -> anyhow::Result<()> {
+        let mut config = IVerge::default();
+        let custom: IVerge = serde_yaml_ng::from_str("tun_placeholder_dns: [114.114.114.114, 223.5.5.5]")?;
+        let reset: IVerge = serde_yaml_ng::from_str("tun_placeholder_dns: []")?;
+        for patch in [&custom, &reset] {
+            let plan = verge_effects(patch);
+            assert!(plan.before_commit.is_empty());
+            assert_eq!(plan.after_commit, BTreeSet::from([AfterCommit::TunPlaceholderDns]));
+        }
+        config.patch_config(&custom);
+        let unrelated: IVerge = serde_yaml_ng::from_str("theme_mode: dark")?;
+        assert!(
+            !verge_effects(&unrelated)
+                .after_commit
+                .contains(&AfterCommit::TunPlaceholderDns)
+        );
+        config.patch_config(&unrelated);
+        let saved = serde_yaml_ng::to_value(&config)?;
+        assert_eq!(saved["tun_placeholder_dns"][0], "114.114.114.114");
+        assert_eq!(saved["tun_placeholder_dns"][1], "223.5.5.5");
+        config.patch_config(&reset);
+        assert_eq!(config.tun_placeholder_dns, Some(Vec::new()));
+        Ok(())
     }
 
     #[test]

@@ -477,6 +477,7 @@ export type IVerge_Deserialize = {
   hover_jump_navigator_delay?: number | null
   enable_external_controller?: boolean | null
   tray_icon?: string | null
+  tun_placeholder_dns?: string[] | null
   verge_redir_port?: number | null
   verge_redir_enabled?: boolean | null
   verge_tproxy_port?: number | null
@@ -568,6 +569,7 @@ export type IVerge_Serialize = {
   hover_jump_navigator_delay: number | null
   enable_external_controller: boolean | null
   tray_icon?: string | null
+  tun_placeholder_dns?: string[] | null
   verge_redir_port?: number | null
   verge_redir_enabled?: boolean | null
   verge_tproxy_port?: number | null
@@ -694,6 +696,7 @@ export type PlatformVergeFields =
 
 export type PlatformVergeFields_Deserialize = {
   tray_icon?: string | null
+  tun_placeholder_dns?: string[] | null
   verge_redir_port?: number | null
   verge_redir_enabled?: boolean | null
   verge_tproxy_port?: number | null
@@ -703,6 +706,7 @@ export type PlatformVergeFields_Deserialize = {
 
 export type PlatformVergeFields_Serialize = {
   tray_icon?: string | null
+  tun_placeholder_dns?: string[] | null
   verge_redir_port?: number | null
   verge_redir_enabled?: boolean | null
   verge_tproxy_port?: number | null
