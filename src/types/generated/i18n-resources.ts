@@ -1234,6 +1234,56 @@ export interface TranslationResources {
             proxyGuard: string
           }
         }
+        tailscale: {
+          acceptRoutes: string
+          allHint: string
+          allowLan: string
+          approval: string
+          authorized: string
+          conflict: string
+          connected: string
+          defaultRanges: string
+          description: string
+          dnsDisabled: string
+          enable: string
+          exitAll: string
+          exitFailed: string
+          exitFallback: string
+          exitHint: string
+          exitMode: string
+          exitNode: string
+          exitOff: string
+          exitSelected: string
+          fallbackHint: string
+          hostname: string
+          keyHint: string
+          login: string
+          mode: string
+          openLogin: string
+          override: string
+          routes: string
+          routing: {
+            devices: string
+            disabled: string
+            domains: string
+            exit: string
+            lan: string
+            matched: string
+            networks: string
+            offline: string
+            order: string
+            original: string
+            other: string
+            skip: string
+            title: string
+          }
+          server: string
+          starting: string
+          suffix: string
+          title: string
+          tunHint: string
+          unknown: string
+        }
         tun: {
           fields: {
             autoDetectInterface: string
@@ -1331,7 +1381,9 @@ export interface TranslationResources {
                   addNew: string
                 }
                 default: string
+                description: string
                 existing: string
+                forwarding: string
                 localAddr: string
                 localPort: string
                 messages: {

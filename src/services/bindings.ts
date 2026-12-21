@@ -21,6 +21,8 @@ export const commands = {
   openCoreDir: () => __TAURI_INVOKE<null>('open_core_dir'),
   getNetworkInterfaces: () =>
     __TAURI_INVOKE<string[]>('get_network_interfaces'),
+  tailscaleRouteConflicts: (settings: TailscaleSettings_Deserialize) =>
+    __TAURI_INVOKE<string[]>('tailscale_route_conflicts', { settings }),
   getSystemHostname: () => __TAURI_INVOKE<string>('get_system_hostname'),
   restartApp: () => __TAURI_INVOKE<null>('restart_app'),
   installUpdate: (
@@ -421,6 +423,7 @@ export type IVerge_Deserialize = {
   sysproxy_tray_icon?: boolean | null
   tun_tray_icon?: boolean | null
   enable_tun_mode?: boolean | null
+  tailscale?: TailscaleSettings_Deserialize | null
   enable_auto_launch?: boolean | null
   enable_silent_start?: boolean | null
   enable_system_proxy?: boolean | null
@@ -512,6 +515,7 @@ export type IVerge_Serialize = {
   sysproxy_tray_icon: boolean | null
   tun_tray_icon: boolean | null
   enable_tun_mode: boolean | null
+  tailscale?: TailscaleSettings_Serialize
   enable_auto_launch: boolean | null
   enable_silent_start: boolean | null
   enable_system_proxy: boolean | null
@@ -1117,6 +1121,40 @@ export type SystemProxy = {
   enable: boolean
   server: string
   bypass: string
+}
+
+export type TailscaleExitMode = 'off' | 'fallback' | 'all'
+
+export type TailscaleSettings =
+  | TailscaleSettings_Serialize
+  | TailscaleSettings_Deserialize
+
+export type TailscaleSettings_Deserialize = {
+  enabled?: boolean
+  hostname?: string
+  control_url?: string
+  magic_dns?: string
+  default_ranges?: boolean
+  routes?: string[]
+  accept_routes?: boolean
+  exit_node_mode?: TailscaleExitMode
+  exit_node?: string
+  exit_node_allow_lan_access?: boolean
+  auth_key?: string | null
+  session_id?: number | null
+}
+
+export type TailscaleSettings_Serialize = {
+  enabled: boolean
+  hostname: string
+  control_url: string
+  magic_dns: string
+  default_ranges: boolean
+  routes: string[]
+  accept_routes: boolean
+  exit_node_mode: TailscaleExitMode
+  exit_node: string
+  exit_node_allow_lan_access: boolean
 }
 
 export type ToggleableProxyPort = {

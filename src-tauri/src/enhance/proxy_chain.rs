@@ -29,6 +29,41 @@ fn build_chain(chain: &ProxyChain, originals: &HashMap<&str, &Value>) -> Option<
     Some(copies)
 }
 
+pub(super) fn isolate_generated(proxies: &[Value], groups: &mut Vec<Value>, pattern_to_hide: &str) {
+    // Snapshot GLOBAL before inserting application-managed outbounds.
+    if !names(groups).any(|name| name == "GLOBAL") {
+        let members = ["DIRECT", "REJECT"]
+            .into_iter()
+            .chain(names(proxies))
+            .chain(names(groups))
+            .map(Value::from)
+            .collect();
+        let mut global = Mapping::new();
+        global.insert("name".into(), "GLOBAL".into());
+        global.insert("type".into(), "select".into());
+        global.insert("proxies".into(), Value::Sequence(members));
+        groups.push(Value::Mapping(global));
+    }
+
+    for group in groups.iter_mut().filter_map(Value::as_mapping_mut) {
+        if ["include-all", "include-all-proxies"]
+            .iter()
+            .any(|key| group.get(*key).and_then(Value::as_bool) == Some(true))
+        {
+            // Mihomo applies filter to collected nodes, leaving explicit members intact.
+            let filter = group
+                .get("filter")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .split('`')
+                .map(|pattern| format!("^(?!{pattern_to_hide}).*(?:{pattern})"))
+                .collect::<Vec<_>>()
+                .join("`");
+            group.insert("filter".into(), filter.into());
+        }
+    }
+}
+
 pub(super) fn apply(config: &mut Mapping, profile: &PrfItem) {
     if profile.proxy_chains.is_empty() {
         return;
@@ -50,38 +85,9 @@ pub(super) fn apply(config: &mut Mapping, profile: &PrfItem) {
         .and_then(Value::as_sequence)
         .cloned()
         .unwrap_or_default();
-    // The implicit GLOBAL would otherwise expose every intermediate hop and every other group's exit.
-    if !names(&groups).any(|name| name == "GLOBAL") {
-        let members = ["DIRECT", "REJECT"]
-            .into_iter()
-            .chain(names(proxies))
-            .chain(names(&groups))
-            .map(Value::from)
-            .collect();
-        let mut global = Mapping::new();
-        global.insert("name".into(), "GLOBAL".into());
-        global.insert("type".into(), "select".into());
-        global.insert("proxies".into(), Value::Sequence(members));
-        groups.push(Value::Mapping(global));
-    }
-
+    isolate_generated(proxies, &mut groups, PREFIX);
     let mut generated = Vec::new();
     for group in groups.iter_mut().filter_map(Value::as_mapping_mut) {
-        if ["include-all", "include-all-proxies"]
-            .iter()
-            .any(|key| group.get(*key).and_then(Value::as_bool) == Some(true))
-        {
-            // Mihomo applies filter to collected nodes, leaving explicit members intact.
-            let filter = group
-                .get("filter")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .split('`')
-                .map(|pattern| format!("^(?!{PREFIX}).*(?:{pattern})"))
-                .collect::<Vec<_>>()
-                .join("`");
-            group.insert("filter".into(), filter.into());
-        }
         let Some(name) = group.get("name").and_then(Value::as_str) else {
             continue;
         };

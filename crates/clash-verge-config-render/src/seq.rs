@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::{Mapping, Sequence, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use tristr::TriStr;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -8,6 +8,67 @@ pub struct SeqMap {
     pub prepend: Sequence,
     pub append: Sequence,
     pub delete: Vec<String>,
+}
+
+#[derive(Default)]
+struct Occurrences {
+    prepended: usize,
+    ordinary: usize,
+    surviving: usize,
+}
+
+#[derive(Default)]
+pub(super) struct PrependedRules(HashMap<Value, Occurrences>);
+
+impl PrependedRules {
+    pub(super) fn capture(config: &Mapping, prepend: &[Value]) -> Self {
+        let mut counts = Self::default();
+        if let Some(rules) = config.get("rules").and_then(Value::as_sequence)
+            && !prepend.is_empty()
+        {
+            for rule in prepend {
+                counts.0.entry(rule.clone()).or_default().prepended += 1;
+            }
+            for rule in &rules[prepend.len()..] {
+                if let Some(count) = counts.0.get_mut(rule) {
+                    count.ordinary += 1;
+                }
+            }
+        }
+        counts
+    }
+
+    pub(super) fn prioritize(mut self, config: &mut Mapping) -> usize {
+        let Some(rules) = config.get_mut("rules").and_then(Value::as_sequence_mut) else {
+            return 0;
+        };
+        if self.0.is_empty() {
+            return 0;
+        }
+        // Scripts return plain strings. Reserve ordinary copies first so deleting
+        // a prepend never promotes an identical subscription rule (including MATCH).
+        for rule in rules.iter() {
+            if let Some(count) = self.0.get_mut(rule) {
+                count.surviving += 1;
+            }
+        }
+        let priority: Sequence = rules
+            .extract_if(.., |rule| {
+                let Some(count) = self.0.get_mut(&*rule) else {
+                    return false;
+                };
+                if count.prepended == 0 || count.surviving <= count.ordinary {
+                    return false;
+                }
+                count.prepended -= 1;
+                count.surviving -= 1;
+                true
+            })
+            .collect();
+        let len = priority.len();
+        rules.splice(..0, priority);
+        len
+    }
 }
 
 fn proxy_name(proxy: &Value) -> Option<&str> {
@@ -132,6 +193,43 @@ mod tests {
     use super::*;
     #[allow(unused_imports)]
     use serde_yaml_ng::Value;
+
+    #[test]
+    fn script_edits_preserve_surviving_prepend_without_recreating_deleted_rules() {
+        let deny = Value::from("IP-CIDR,100.90.8.20/32,REJECT,no-resolve");
+        let allow = Value::from("DOMAIN,private.example,DIRECT");
+        let script = Value::from("DOMAIN,example.org,DIRECT");
+        let prepend = [
+            deny.clone(),
+            Value::from("DOMAIN,removed.example,REJECT"),
+            allow.clone(),
+        ];
+        let mut config = Mapping::new();
+        config.insert("rules".into(), prepend.to_vec().into());
+        let priority = PrependedRules::capture(&config, &prepend);
+        config.insert(
+            "rules".into(),
+            vec![script.clone(), allow.clone(), deny.clone(), deny.clone()].into(),
+        );
+        assert_eq!(priority.prioritize(&mut config), 2);
+        assert_eq!(config["rules"], Value::from(vec![allow, deny.clone(), script, deny]));
+    }
+
+    #[test]
+    fn deleting_a_prepend_does_not_promote_the_subscription_catchall() {
+        let fallback = Value::from("MATCH,DIRECT");
+        let deny = Value::from("DOMAIN,blocked.example,REJECT");
+        let mut config = Mapping::new();
+        config.insert(
+            "rules".into(),
+            vec![fallback.clone(), deny.clone(), fallback.clone()].into(),
+        );
+        let priority = PrependedRules::capture(&config, std::slice::from_ref(&fallback));
+        let after = Value::from(vec![deny, fallback]);
+        config.insert("rules".into(), after.clone());
+        assert_eq!(priority.prioritize(&mut config), 0);
+        assert_eq!(config["rules"], after);
+    }
 
     #[test]
     #[allow(clippy::expect_used)]
