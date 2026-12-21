@@ -110,6 +110,7 @@ const handlers: Record<string, () => unknown> = {
     secret: null,
   }),
   get_runtime_config: () => null,
+  get_runtime_summary: () => null,
   get_sys_proxy: () => ({ enable: false, bypass: '', pac_file: '' }),
   get_runtime_state: () => ({
     mode: 'Sidecar',

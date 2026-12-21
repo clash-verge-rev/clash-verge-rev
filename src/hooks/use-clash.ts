@@ -7,10 +7,12 @@ import {
   getClashInfo,
   getClashMode,
   getRuntimeConfig,
+  getRuntimeSummary,
   patchClashConfig,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import {
+  revalidateQueries,
   revalidateQuery,
   setCacheData,
   useQuery,
@@ -68,6 +70,15 @@ const validatePorts = (patch: ClashInfoPatch) => {
   })
 }
 
+const runtimeKeys = [['getRuntimeConfig'], ['getRuntimeSummary']] as const
+
+export const useRuntimeSummary = (enabled = true) =>
+  useQuery({
+    queryKey: ['getRuntimeSummary'],
+    queryFn: getRuntimeSummary,
+    enabled,
+  })
+
 export const useRuntimeConfig = (shouldFetch: boolean = true) => {
   return useQuery({
     queryKey: ['getRuntimeConfig'],
@@ -86,13 +97,22 @@ export const useClashMode = (shouldFetch: boolean = true) => {
   })
 }
 
-export const useClash = () => {
-  const { data: clash } = useRuntimeConfig()
-
+export const useClashVersion = (enabled = true) => {
   const { data: versionData, refetch: mutateVersion } = useQuery({
     queryKey: ['getVersion'],
     queryFn: getVersion,
+    enabled,
   })
+  const version = versionData?.meta
+    ? `${versionData.version} Mihomo`
+    : versionData?.version || '-'
+
+  return { version, mutateVersion }
+}
+
+export const useClash = (enabled = true) => {
+  const { data: clash, error, isValidating } = useRuntimeConfig(enabled)
+  const { version, mutateVersion } = useClashVersion(enabled)
 
   // Stable identity: consumers pass mutateClash into their own callbacks.
   // revalidateQuery hits the same cache key refetch would, without capturing
@@ -100,11 +120,11 @@ export const useClash = () => {
   const mutateClash = useCallback(
     (updater?: MutateClashUpdater, revalidate?: boolean) => {
       if (updater === undefined) {
-        return revalidateQuery(['getRuntimeConfig'])
+        return revalidateQueries(runtimeKeys)
       }
       void setCacheData<IConfigData>(['getRuntimeConfig'], updater)
       if (revalidate !== false) {
-        return revalidateQuery(['getRuntimeConfig'])
+        return revalidateQueries(runtimeKeys)
       }
       return Promise.resolve()
     },
@@ -114,17 +134,15 @@ export const useClash = () => {
   const patchClash = useLockFn(async (patch: Partial<IConfigData>) => {
     await mutate(() => patchClashConfig(patch), {
       id: 'patch-clash-config',
-      revalidate: [['getRuntimeConfig']],
+      revalidate: runtimeKeys,
       errorNotice: false,
     })
   })
 
-  const version = versionData?.meta
-    ? `${versionData.version} Mihomo`
-    : versionData?.version || '-'
-
   return {
     clash,
+    error,
+    isValidating,
     version,
     mutateClash,
     mutateVersion,

@@ -21,7 +21,10 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { updateRuleProvider } from 'tauri-plugin-mihomo-api'
 
-import { useAppRefreshers, useRulesData } from '@/providers/app-data-context'
+import {
+  useAppRefreshers,
+  useRuleProviders,
+} from '@/providers/app-data-context'
 import { syncRuntimeProviders } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
@@ -41,7 +44,7 @@ const TypeBox = styled(Box)<{ component?: React.ElementType }>(({ theme }) => ({
 export const ProviderButton = () => {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const { ruleProviders } = useRulesData()
+  const ruleProviders = useRuleProviders()
 
   const sortedProviderEntries = useMemo(
     () => Object.entries(ruleProviders || {}).sort(),

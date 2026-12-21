@@ -43,14 +43,19 @@ const appendLogs = (
   current: ILogItem[] | undefined,
   incoming: ILogItem[],
 ): ILogItem[] => {
-  const base = current ?? []
+  if (!current?.length && incoming.length <= MAX_LOG_NUM) return incoming
+  const base = current ?? EMPTY_LOGS
   const total = base.length + incoming.length
   if (total <= MAX_LOG_NUM) return base.concat(incoming)
   const dropFromBase = total - MAX_LOG_NUM
   if (dropFromBase >= base.length) {
     return incoming.slice(incoming.length - MAX_LOG_NUM)
   }
-  return base.slice(dropFromBase).concat(incoming)
+  const result = new Array<ILogItem>(MAX_LOG_NUM)
+  let index = 0
+  for (let i = dropFromBase; i < base.length; i++) result[index++] = base[i]
+  for (const log of incoming) result[index++] = log
+  return result
 }
 
 export const useLogData = (options?: { enabled?: boolean }) => {
@@ -68,9 +73,9 @@ export const useLogData = (options?: { enabled?: boolean }) => {
     subscriptionKey: enableLog && enabled ? 'getClashLog' : null,
     fallbackData: EMPTY_LOGS,
     connect: () => MihomoWebSocket.connect_logs(logLevel),
-    setupHandlers: ({ next, isMounted, isCurrentSocket }) => {
+    setupHandlers: ({ next, getSnapshot, isMounted, isCurrentSocket }) => {
       let flushTimer: ReturnType<typeof setTimeout> | null = null
-      const buffer: ILogItem[] = []
+      let buffer: ILogItem[] = []
       let flushTimeStr: string | null = null
 
       const clearFlushTimer = () => {
@@ -85,7 +90,8 @@ export const useLogData = (options?: { enabled?: boolean }) => {
           flushTimer = null
           return
         }
-        const pendingLogs = buffer.splice(0, buffer.length)
+        const pendingLogs = buffer
+        buffer = []
         flushTimeStr = null
         next((current) => appendLogs(current, pendingLogs))
         flushTimer = null
@@ -109,12 +115,16 @@ export const useLogData = (options?: { enabled?: boolean }) => {
           if (hasLoadedInitialLogsRef.current) {
             return
           }
-          const logs = await getClashLogs().catch(() => undefined)
-          if (!logs || !isCurrentSocket(ws)) return
+          if (getSnapshot()?.length) {
+            hasLoadedInitialLogsRef.current = true
+            return
+          }
+          const initialLogs = await getClashLogs().catch(() => undefined)
+          if (!initialLogs || !isCurrentSocket(ws)) return
           hasLoadedInitialLogsRef.current = true
           next((current) => {
             if (!current || current.length === 0) {
-              return clampLogs(filterLogsByLevel(logs, allowedTypes))
+              return clampLogs(filterLogsByLevel(initialLogs, allowedTypes))
             }
             return current
           })

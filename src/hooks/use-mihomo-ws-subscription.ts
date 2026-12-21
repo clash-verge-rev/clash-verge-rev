@@ -140,6 +140,7 @@ type Updater<T> = (current?: T) => T
 type NextFn<T> = (data: T | Updater<T>) => void
 
 interface HandlerContext<T> {
+  getSnapshot: () => T | undefined
   next: NextFn<T>
   isMounted: () => boolean
   isCurrentSocket: (ws: MihomoWebSocket) => boolean
@@ -255,14 +256,19 @@ export const useMihomoWsSubscription = <T, Frame extends object>(
       wrappedNext = baseNext
     }
 
-    const { handleMessage, onConnected, cleanup } = setupHandlers({
+    const {
+      handleMessage: handleTextMessage,
+      onConnected,
+      cleanup,
+    } = setupHandlers({
+      getSnapshot: () => getSubscriptionSnapshot<T>(subscriptionCacheKey),
       next: wrappedNext,
       isMounted: () => isMounted,
       isCurrentSocket: (ws) => isMounted && entry.ws === ws,
     })
 
     const owner: SharedSubscriptionOwner = {
-      handleMessage: (data) => handleMessage(data as Frame),
+      handleMessage: (data) => handleTextMessage(data as Frame),
       onConnected,
       cleanup: () => {
         throttleCleanup?.()

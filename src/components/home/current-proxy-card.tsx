@@ -54,7 +54,7 @@ import {
   useClashConfigData,
   useCoreDataStatus,
   useProxiesData,
-  useRulesData,
+  useRuleSummary,
 } from '@/providers/app-data-context'
 import delayManager from '@/services/delay'
 import {
@@ -640,7 +640,7 @@ export const CurrentProxyCard = () => {
   const navigate = useNavigate()
   const theme = useTheme()
   const { proxyView } = useProxiesData()
-  const { rules } = useRulesData()
+  const ruleSummary = useRuleSummary()
   const { clashConfig } = useClashConfigData()
   const { refreshProxy } = useAppRefreshers()
   const { isCoreDataPending } = useCoreDataStatus()
@@ -735,11 +735,8 @@ export const CurrentProxyCard = () => {
     if (!proxyView) return []
     const isSelectable = (group: ProxyGroupView) =>
       !group.hidden && SELECTABLE_GROUP_TYPES.includes(group.type)
-    const ruleCounts = new Map<string, number>()
-    for (const { proxy } of rules) {
-      ruleCounts.set(proxy, (ruleCounts.get(proxy) ?? 0) + 1)
-    }
-    const matchTarget = rules.find(({ type }) => type === 'Match')?.proxy
+    const ruleCounts = ruleSummary?.counts
+    const matchTarget = ruleSummary?.matchTarget
     // The view keeps GLOBAL out of `groups`, yet rules may name it.
     const ruleEntries = [
       ...proxyView.groups,
@@ -747,7 +744,10 @@ export const CurrentProxyCard = () => {
     ]
       .filter(isSelectable)
       .flatMap((group) => {
-        const ruleCount = ruleCounts.get(group.name)
+        const ruleCount =
+          ruleCounts && Object.hasOwn(ruleCounts, group.name)
+            ? ruleCounts[group.name]
+            : 0
         return ruleCount
           ? [{ group, ruleCount, isDefault: group.name === matchTarget }]
           : []
@@ -760,7 +760,7 @@ export const CurrentProxyCard = () => {
           ruleCount: 0,
           isDefault: false,
         }))
-  }, [proxyView, rules])
+  }, [proxyView, ruleSummary])
 
   const selectedGroupName = useMemo(() => {
     if (isDirectMode) return 'DIRECT'

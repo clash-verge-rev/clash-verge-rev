@@ -50,6 +50,10 @@ export const setCacheData = <T>(
 
 export const revalidateQuery = (queryKey: QueryKey) => swrMutate(queryKey)
 
+// A plain revalidation leaves the previous value intact for unmounted routes.
+export const invalidateQuery = (queryKey: QueryKey) =>
+  swrMutate(queryKey, undefined, { revalidate: true })
+
 export const revalidateQueries = (queryKeys: readonly QueryKey[]) =>
   Promise.all(queryKeys.map(revalidateQuery))
 
