@@ -11,6 +11,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.next().is_some() {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "expected at most one output path").into());
     }
-    app_lib::ipc::builder().export(specta_typescript::Typescript::default(), output)?;
+    app_lib::ipc::builder()
+        .dangerously_cast_bigints_to_number()
+        .export(specta_typescript::Typescript::default(), output)?;
     Ok(())
 }
