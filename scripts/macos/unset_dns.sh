@@ -56,20 +56,27 @@ function restore_dns() {
             continue
         fi
         original_dns=$(cat "$backup") || { result=1; continue; }
-        legacy_backup=false
+        managed_dns=${1//$'\n'/ }
         case "$original_dns" in
             "$backup_header"$'\n'*) original_dns=${original_dns#*$'\n'} ;;
-            *) legacy_backup=true ;;
+            "$backup_header "*)
+                header=${original_dns%%$'\n'*}
+                managed_dns=${header#"$backup_header "}
+                original_dns=${original_dns#*$'\n'}
+                ;;
+            *) managed_dns="$managed_dns|114.114.114.114" ;;
         esac
         # A service no longer on its recorded placeholder was changed by someone else.
-        if [ "$current_dns" = "$1" ] || { [ "$legacy_backup" = true ] && [ "$current_dns" = "114.114.114.114" ]; }; then
-            networksetup -setdnsservers "$hardware_port" $original_dns
-            if [ "$(dns_of "$hardware_port")" != "$original_dns" ]; then
-                echo "Failed to restore DNS for $hardware_port." >&2
-                result=1
-                continue
-            fi
-        fi
+        case "|$managed_dns|" in
+            *"|${current_dns//$'\n'/ }|"*)
+                networksetup -setdnsservers "$hardware_port" $original_dns
+                if [ "$(dns_of "$hardware_port")" != "$original_dns" ]; then
+                    echo "Failed to restore DNS for $hardware_port." >&2
+                    result=1
+                    continue
+                fi
+                ;;
+        esac
         completed_backups+=("$PWD/$backup")
     done
     return $result

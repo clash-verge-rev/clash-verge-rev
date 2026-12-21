@@ -52,7 +52,7 @@ function dns_of() {
     echo "$dns"
 }
 
-[ $# -lt 1 ] && echo "Usage: $0 <newline-separated DNS servers> [legacy state directory]" >&2 && exit 1
+[ $# -lt 1 ] && echo "Usage: $0 <newline-separated DNS servers> [legacy state directory] [default DNS servers]" >&2 && exit 1
 dns_servers=()
 while read -r server; do
     ! is_valid_ip "$server" && echo "$server is not a valid IP address." >&2 && exit 1
@@ -84,30 +84,54 @@ if [ ! -f "$backup" ] && [ -n "$2" ] && [ -f "$2/$backup" ]; then
     mv ".original_dns/.$service_id" "$backup" || exit 1
 fi
 backup_header='# clash-verge-dns-managed'
+# Older marked backups used the built-in list. Record custom ownership per service
+# so a later change of preference cannot turn the previous placeholder into a backup.
+default_dns=${3:-$1}
 function save_backup() {
-    printf '%s\n%s\n' "$backup_header" "$1" >".original_dns/.$service_id" &&
+    local marker=$backup_header
+    if [ "$1" != "$default_dns" ]; then
+        marker="$marker ${1//$'\n'/ }"
+    fi
+    printf '%s\n%s\n' "$marker" "$saved_dns" >".original_dns/.$service_id" &&
         mv ".original_dns/.$service_id" "$backup"
 }
 
-saved_dns=
-legacy_backup=false
+saved_dns=$original_dns
+managed=false
+header=
 if [ -f "$backup" ]; then
     saved_dns=$(cat "$backup") || exit 1
     case "$saved_dns" in
-        "$backup_header"$'\n'*) saved_dns=${saved_dns#*$'\n'} ;;
-        *) legacy_backup=true ;;
+        "$backup_header"$'\n'*)
+            [ "$original_dns" = "$default_dns" ] && managed=true
+            saved_dns=${saved_dns#*$'\n'}
+            ;;
+        "$backup_header "*)
+            header=${saved_dns%%$'\n'*}
+            case "|${header#"$backup_header "}|" in
+                *"|${original_dns//$'\n'/ }|"*) managed=true ;;
+            esac
+            saved_dns=${saved_dns#*$'\n'}
+            ;;
+        *)
+            if [ "$original_dns" = 114.114.114.114 ] || [ "$original_dns" = "$default_dns" ]; then
+                managed=true
+            fi
+            ;;
     esac
 fi
+
 if [ "$original_dns" != "$1" ]; then
-    # Only an unmarked historical backup owns the old single-address placeholder.
-    if [ "$original_dns" != "114.114.114.114" ] || [ "$legacy_backup" != true ]; then
-        save_backup "$original_dns" || exit 1
-        legacy_backup=false
+    # A timeout may interrupt networksetup. Accept either list until the write is verified.
+    if [ "$managed" = true ]; then
+        save_backup "$1|$original_dns" || exit 1
+    else
+        saved_dns=$original_dns
+        save_backup "$1" || exit 1
     fi
     networksetup -setdnsservers "$hardware_port" "${dns_servers[@]}"
     [ "$(dns_of "$hardware_port")" = "$1" ] || { echo "Failed to set DNS for $hardware_port." >&2; exit 1; }
 fi
-# Keep legacy ownership until the new list is verified, including a retry after a failed marker write.
-if [ "$legacy_backup" = true ]; then
-    save_backup "$saved_dns" || exit 1
+if [ "$managed" = true ] && { [ "$original_dns" != "$1" ] || [[ "$header" == *'|'* ]]; }; then
+    save_backup "$1" || exit 1
 fi

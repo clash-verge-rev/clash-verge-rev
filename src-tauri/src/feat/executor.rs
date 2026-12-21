@@ -179,6 +179,8 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
             for effect in effects.after_commit {
                 match effect {
                     AfterCommit::BackupSettings => auto_backup::publish_settings(&verge.data_arc()),
+                    #[cfg(target_os = "macos")]
+                    AfterCommit::TunPlaceholderDns => crate::utils::resolve::dns::sync_public_dns().await,
                 }
             }
             announce(Refresh::Verge);

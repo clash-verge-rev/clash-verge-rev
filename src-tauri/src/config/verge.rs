@@ -48,6 +48,11 @@ pub struct IVerge {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tray_icon: Option<String>,
 
+    // Ordered macOS system placeholders, independent of Mihomo upstream resolvers.
+    #[cfg(target_os = "macos")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tun_placeholder_dns: Option<Vec<String>>,
+
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_icon: Option<String>,
 
@@ -442,6 +447,8 @@ impl IVerge {
         patch_opt_field!(self, patch, pause_render_traffic_stats_on_blur);
         #[cfg(target_os = "macos")]
         patch_opt_field!(self, patch, tray_icon);
+        #[cfg(target_os = "macos")]
+        patch_opt_field!(self, patch, tun_placeholder_dns);
         patch_opt_field!(self, patch, menu_icon);
         patch_opt_field!(self, patch, menu_order);
         patch_opt_field!(self, patch, proxy_group_tools_position);
