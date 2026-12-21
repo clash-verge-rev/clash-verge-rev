@@ -278,7 +278,7 @@ impl WindowManager {
             #[cfg(target_os = "macos")]
             {
                 logging!(debug, Type::Window, "应用 macOS 特定的激活策略");
-                handle::Handle::global().set_activation_policy_accessory();
+                handle::Handle::global().leave_dock();
             }
             return WindowOperationResult::Destroyed;
         }

@@ -293,19 +293,17 @@ pub fn run() -> std::process::ExitCode {
         }
 
         pub fn handle_window_close(api: &tauri::WindowEvent) {
-            #[cfg(target_os = "macos")]
-            handle::Handle::global().set_activation_policy_accessory();
-
-            if core::handle::Handle::global().is_exiting() {
-                return;
-            }
-
-            if let tauri::WindowEvent::CloseRequested { api, .. } = api {
+            if !core::handle::Handle::global().is_exiting()
+                && let tauri::WindowEvent::CloseRequested { api, .. } = api
+            {
                 api.prevent_close();
                 if let Some(window) = WindowManager::get_main_window() {
                     let _ = window.hide();
                 }
             }
+
+            #[cfg(target_os = "macos")]
+            handle::Handle::global().leave_dock();
         }
 
         pub fn handle_window_focus(focused: bool) {
