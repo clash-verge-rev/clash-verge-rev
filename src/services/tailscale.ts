@@ -102,7 +102,7 @@ export async function watchTailscale(
       const result = await delayProxyByName(
         outboundName(sessionId),
         'http://100.100.100.100/',
-        1000,
+        5000,
       )
       if (connection === observed && result.delay > 0)
         publish({ state: 'connected' })

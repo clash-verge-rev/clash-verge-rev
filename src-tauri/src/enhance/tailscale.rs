@@ -1,5 +1,5 @@
 use crate::config::tailscale::{OUTBOUND, TailscaleExitMode, TailscaleSettings};
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Result, ensure};
 use serde_yaml_ng::{Mapping, Value};
 
 fn take_list(config: &mut Mapping, key: &str) -> Result<Vec<Value>> {
@@ -10,12 +10,20 @@ fn take_list(config: &mut Mapping, key: &str) -> Result<Vec<Value>> {
     }
 }
 
-fn section<'a>(config: &'a mut Mapping, name: &str) -> Result<&'a mut Mapping> {
-    config
-        .entry(name.into())
-        .or_insert_with(|| Value::Mapping(Mapping::new()))
-        .as_mapping_mut()
-        .with_context(|| format!("Expected a mapping for {name}"))
+// Mihomo uses the first matching policy, and common geosite entries already cover ts.net.
+fn prefer_nameserver(dns: &mut Mapping, domain: &str, server: &str) -> Result<()> {
+    let policy = dns.entry("nameserver-policy".into()).or_insert(Value::Null);
+    let existing = match std::mem::take(policy) {
+        Value::Null => Mapping::new(),
+        Value::Mapping(existing) => existing,
+        _ => anyhow::bail!("Expected a mapping for nameserver-policy"),
+    };
+    let key = Value::from(domain);
+    let mut preferred = Mapping::new();
+    preferred.insert(key.clone(), server.into());
+    preferred.extend(existing.into_iter().filter(|(name, _)| *name != key));
+    *policy = preferred.into();
+    Ok(())
 }
 
 fn apply_exit_rules(rules: &mut Vec<Value>, start: usize, settings: &TailscaleSettings, outbound: &str) {
@@ -56,7 +64,7 @@ fn apply_exit_rules(rules: &mut Vec<Value>, start: usize, settings: &TailscaleSe
     rules.push(Value::from(format!("MATCH,{outbound}")));
 }
 
-pub(super) fn apply(config: &mut Mapping, settings: &TailscaleSettings, prepend_count: usize) -> Result<()> {
+pub(super) fn apply(config: &mut Mapping, settings: &TailscaleSettings, prepend_end: usize) -> Result<()> {
     let networks = settings.networks()?;
     let outbound = settings.outbound();
     let mut proxies = take_list(config, "proxies")?;
@@ -96,8 +104,7 @@ pub(super) fn apply(config: &mut Mapping, settings: &TailscaleSettings, prepend_
         if let Some(dns) = config.get_mut("dns").and_then(Value::as_mapping_mut)
             && dns.get("enable").and_then(Value::as_bool) == Some(true)
         {
-            let policy = section(dns, "nameserver-policy")?;
-            policy.insert(format!("+.{domain}").into(), format!("ts://{outbound}").into());
+            prefer_nameserver(dns, &format!("+.{domain}"), &format!("ts://{outbound}"))?;
         }
         managed.push(Value::from(format!("DOMAIN-SUFFIX,{domain},{outbound}")));
     }
@@ -110,8 +117,8 @@ pub(super) fn apply(config: &mut Mapping, settings: &TailscaleSettings, prepend_
         managed.push(Value::from(format!("{kind},{network},{outbound},no-resolve")));
     }
     let mut rules = take_list(config, "rules")?;
-    let exit_start = prepend_count + managed.len();
-    rules.splice(prepend_count..prepend_count, managed);
+    let exit_start = prepend_end + managed.len();
+    rules.splice(prepend_end..prepend_end, managed);
     apply_exit_rules(&mut rules, exit_start, settings, &outbound);
     config.insert("rules".into(), rules.into());
     Ok(())
@@ -120,6 +127,7 @@ pub(super) fn apply(config: &mut Mapping, settings: &TailscaleSettings, prepend_
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context as _;
 
     fn network() -> TailscaleSettings {
         TailscaleSettings {
@@ -143,7 +151,7 @@ proxy-groups:
   - {name: Auto, type: select, include-all: true, filter: 'ordinary|verge'}
 dns:
   enable: true
-  nameserver-policy: {example.org: 1.1.1.1}
+  nameserver-policy: {'geosite:private': 1.1.1.1, +.home.example.ts.net: 1.1.1.1}
 rules:
   - DOMAIN,deny.home.example.ts.net,REJECT
   - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
@@ -167,10 +175,9 @@ rules:
             config["proxy-groups"][1]["proxies"],
             Value::from(vec!["DIRECT", "REJECT", "ordinary", "Auto"])
         );
-        assert_eq!(config["dns"]["nameserver-policy"]["example.org"], "1.1.1.1");
         assert_eq!(
-            config["dns"]["nameserver-policy"]["+.home.example.ts.net"],
-            "ts://verge-tailscale"
+            serde_yaml_ng::to_string(&config["dns"]["nameserver-policy"])?,
+            "+.home.example.ts.net: ts://verge-tailscale\ngeosite:private: 1.1.1.1\n"
         );
         assert_eq!(config["proxies"][1]["udp"], true);
         assert_eq!(config["proxies"][1]["accept-routes"], true);
@@ -245,7 +252,7 @@ rules:
         let mut settings = network();
         settings.auth_key = Some("test-credential".to_owned());
         settings.session_id = Some(17);
-        let mut config: Mapping = serde_yaml_ng::from_str("dns: {enable: true}")?;
+        let mut config: Mapping = serde_yaml_ng::from_str("dns: {enable: true, nameserver-policy: }")?;
         apply(&mut config, &settings, 0)?;
         assert_eq!(config["proxies"][0]["name"], "verge-tailscale-17");
         assert_eq!(

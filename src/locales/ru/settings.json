@@ -532,7 +532,7 @@
       "routes": "Additional device or subnet CIDRs",
       "acceptRoutes": "Accept advertised subnet routes for the listed destinations",
       "mode": "Private routing requires Rule mode. Global and Direct skip these rules.",
-      "tunHint": "Only traffic captured by Mihomo is routed. Enable TUN for apps and private addresses that bypass the system proxy.",
+      "tunHint": "Only traffic captured by Mihomo is routed. Enable TUN for apps and private addresses that bypass the system proxy. If this installs the service, save here again to sign in.",
       "conflict": "These ranges overlap local interfaces. Check for another VPN or the Tailscale app before continuing.",
       "override": "Use these routes",
       "starting": "Configuration saved. Starting Tailscale…",

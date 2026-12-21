@@ -75,7 +75,6 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
             clash_config,
             enable_tun,
             enable_builtin,
-            prioritize_prepend: tailscale.is_some(),
             socks_enabled,
             http_enabled,
             enable_external_controller,
@@ -195,7 +194,7 @@ pub async fn render_runtime_config(
     let dns_config = read_dns_settings(dns_override.enabled()).await;
     let RenderedConfig {
         mut config,
-        prepend_count,
+        prepend_end,
         exists_keys,
         logs,
         discarded_keys,
@@ -210,7 +209,7 @@ pub async fn render_runtime_config(
         proxy_chain::apply(&mut config, item);
     }
     if let Some(network) = settings.tailscale {
-        tailscale::apply(&mut config, &network, prepend_count)?;
+        tailscale::apply(&mut config, &network, prepend_end)?;
     }
     notify_discarded_keys(discarded_keys);
 

@@ -51,7 +51,6 @@ pub struct RenderSettings {
     pub clash_config: Mapping,
     pub enable_tun: bool,
     pub enable_builtin: bool,
-    pub prioritize_prepend: bool,
     pub socks_enabled: bool,
     pub http_enabled: bool,
     pub enable_external_controller: bool,
@@ -127,7 +126,7 @@ pub struct RenderedConfig {
     pub exists_keys: HashSet<String>,
     pub logs: HashMap<String, ResultLog>,
     pub discarded_keys: Vec<String>,
-    pub prepend_count: usize,
+    pub prepend_end: usize,
 }
 
 async fn apply_merge_and_script<Fut: Future<Output = ScriptOutcome> + Send>(
@@ -750,7 +749,6 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
         clash_config,
         enable_tun,
         enable_builtin,
-        prioritize_prepend,
         socks_enabled,
         http_enabled,
         enable_external_controller,
@@ -765,10 +763,6 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
         profile.proxies_item,
         profile.groups_item,
     );
-    let priority = match &profile.rules_item.data {
-        ChainType::Rules(rules) if prioritize_prepend => seq::PrependedRules::capture(&config, &rules.prepend),
-        _ => seq::PrependedRules::default(),
-    };
     let mut profile_keys = lowercase_config_keys(&config).collect();
     let mut chain_logs = HashMap::new();
     let gui_tun_keys = gui_tun_keys(&clash_config);
@@ -816,11 +810,14 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
     let config = ensure_lan_bind_address(config);
 
     let config = cleanup_proxy_groups(config);
-    let mut config = use_sort(config);
-    let prepend_count = priority.prioritize(&mut config);
+    let config = use_sort(config);
+    let prepend_end = match &profile.rules_item.data {
+        ChainType::Rules(rules) => seq::prepend_end(&config, &rules.prepend),
+        _ => 0,
+    };
 
     RenderedConfig {
-        prepend_count,
+        prepend_end,
         config,
         exists_keys: profile_keys,
         logs: chain_logs,

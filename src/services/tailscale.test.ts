@@ -142,7 +142,7 @@ describe('Tailscale enrollment', () => {
       expect(delayProxyByName).toHaveBeenCalledExactlyOnceWith(
         'verge-tailscale-17',
         'http://100.100.100.100/',
-        1000,
+        5000,
       )
       expect(update).toHaveBeenCalledExactlyOnceWith({
         state: 'login',
