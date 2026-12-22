@@ -359,6 +359,8 @@ export default defineConfig([
       '@typescript-eslint/no-misused-spread': 'error',
       '@typescript-eslint/no-for-in-array': 'error',
       '@typescript-eslint/no-array-delete': 'error',
+      '@typescript-eslint/prefer-find': 'error',
+      'no-useless-concat': 'error',
       '@typescript-eslint/switch-exhaustiveness-check': [
         'error',
         { considerDefaultExhaustiveForUnions: true },

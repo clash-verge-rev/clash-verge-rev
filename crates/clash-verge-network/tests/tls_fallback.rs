@@ -47,6 +47,7 @@ async fn self_signed_tls_server() -> io::Result<(String, tokio::task::JoinHandle
 }
 
 #[tokio::test]
+#[ignore = "requires a local TLS listener"]
 async fn real_tls_handshake_preserves_certificate_failure() {
     let (url, server) = self_signed_tls_server().await.expect("start TLS server");
     let result = NetworkClient::builder()

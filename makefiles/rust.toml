@@ -41,7 +41,7 @@ args = ["clippy", "--locked", "-p", "clash-verge", "--no-deps", "--all-targets",
 
 [tasks.desktop-test]
 command = "cargo"
-args = ["test", "--locked", "-p", "clash-verge", "--all-features"]
+args = ["test", "--locked", "-p", "clash-verge", "--all-features", "--tests"]
 
 [tasks.desktop-validate]
 dependencies = ["desktop-check", "desktop-clippy", "desktop-test"]

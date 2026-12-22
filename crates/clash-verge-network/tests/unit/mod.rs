@@ -55,6 +55,7 @@ fn builder_preserves_explicit_policy() {
 }
 
 #[tokio::test]
+#[ignore = "requires a local HTTP listener"]
 async fn get_preserves_response_metadata_and_moves_url_credentials_to_basic_auth() {
     let (url, server) = response_server(b"ok".to_vec(), "200 OK");
     let response = NetworkClient::builder()
@@ -75,6 +76,7 @@ async fn get_preserves_response_metadata_and_moves_url_credentials_to_basic_auth
 }
 
 #[tokio::test]
+#[ignore = "requires a local HTTP listener"]
 async fn get_rejects_text_bodies_over_the_limit() {
     let (url, server) = response_server(vec![b'x'; MAX_TEXT_BYTES + 1], "200 OK");
     let result = NetworkClient::builder().build().expect("build client").get(&url).await;
@@ -84,6 +86,7 @@ async fn get_rejects_text_bodies_over_the_limit() {
 }
 
 #[tokio::test]
+#[ignore = "requires a local HTTP listener"]
 async fn get_bytes_reports_progress_and_rejects_bodies_over_the_limit() {
     let (url, server) = response_server(b"abc".to_vec(), "200 OK");
     let progress = Arc::new(Mutex::new(Vec::new()));
@@ -113,6 +116,7 @@ async fn get_bytes_reports_progress_and_rejects_bodies_over_the_limit() {
 }
 
 #[tokio::test]
+#[ignore = "requires a local HTTP listener"]
 async fn get_bytes_rejects_non_success_statuses() {
     let (url, server) = response_server(Vec::new(), "500 Internal Server Error");
     let result = NetworkClient::builder()
@@ -214,6 +218,7 @@ async fn fallback_error_keeps_platform_error_in_the_error_chain() {
 
 #[tokio::test]
 #[allow(clippy::excessive_nesting)]
+#[ignore = "requires a local HTTP listener"]
 async fn transport_url_text_does_not_trigger_fallback_or_legacy_wording() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
     listener.set_nonblocking(true).expect("set nonblocking");

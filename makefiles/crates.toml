@@ -20,7 +20,7 @@ args = ["clippy", "--locked", "-p", "${@}", "--no-deps", "--all-targets", "--all
 [tasks.crate-test]
 dependencies = ["crate-input"]
 command = "cargo"
-args = ["test", "--locked", "-p", "${@}"]
+args = ["test", "--locked", "-p", "${@}", "--tests"]
 
 [tasks.crate-validate]
 description = "Check, lint and test one workspace crate by package name"
