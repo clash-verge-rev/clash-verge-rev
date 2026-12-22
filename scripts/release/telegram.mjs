@@ -42,12 +42,16 @@ async function sendTelegramNotification() {
   }
 
   function convertMarkdownToTelegramHTML(content) {
-    // Strip stray HTML tags and markdown bold from heading text
+    // Remove markdown bold markers, then escape HTML-sensitive characters in heading text
     const cleanHeading = (text) =>
       text
-        .replace(/<\/?[^>]+>/g, '')
         .replace(/\*\*/g, '')
         .trim()
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
     return content
       .split('\n')
       .map((line) => {
