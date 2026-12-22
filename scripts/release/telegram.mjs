@@ -42,7 +42,7 @@ async function sendTelegramNotification() {
   }
 
   function convertMarkdownToTelegramHTML(content) {
-    // Remove markdown bold markers, then escape HTML-sensitive characters in heading text
+    // Strip Markdown emphasis and escape HTML metacharacters before adding heading text to Telegram HTML.
     const cleanHeading = (text) =>
       text
         .replace(/\*\*/g, '')
