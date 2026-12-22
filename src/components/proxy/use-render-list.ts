@@ -6,8 +6,8 @@ import { useVerge } from '@/hooks/use-verge'
 import { useAppRefreshers, useProxiesData } from '@/providers/app-data-context'
 import { type DelaySnapshot } from '@/services/delay'
 import {
+  createMemberResolver,
   findCurrentGroupMember,
-  resolveMember,
   selectChainMembers,
   type ProxyGroupView,
   type ProxyViewV1,
@@ -58,11 +58,13 @@ type GroupCache = {
 
 type RuntimeConfigWithProxySequence = IConfigData & { proxies?: unknown }
 
-const resolveOccurrences = (view: ProxyViewV1, group: ProxyGroupView) =>
-  group.members.map((member, memberIndex) => ({
+const resolveOccurrences = (view: ProxyViewV1, group: ProxyGroupView) => {
+  const resolve = createMemberResolver(view)
+  return group.members.map((member, memberIndex) => ({
     memberIndex,
-    member: resolveMember(view, member),
+    member: resolve(member),
   }))
+}
 
 const memberKey = (
   group: ProxyGroupView,

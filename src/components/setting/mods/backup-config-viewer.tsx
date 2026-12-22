@@ -16,7 +16,7 @@ import {
 import { isValidUrl } from '@/utils/network'
 
 interface BackupConfigViewerProps {
-  onBackupSuccess: () => Promise<void>
+  onBackupSuccess: () => void
   onSaveSuccess: (signature?: string) => Promise<void>
   onRefresh: () => Promise<void>
   onInit: () => Promise<void>
@@ -55,18 +55,15 @@ export const BackupConfigViewer = memo(
       (webdav_password ?? '') !== password
 
     const webdavSignature = buildWebdavSignature(verge)
-    const webdavStatus = getWebdavStatus(webdavSignature)
-    const shouldAutoInit = webdavStatus !== 'failed'
+    const initializedSignatureRef = useRef('')
 
     useEffect(() => {
-      if (!webdav_url || !webdav_username || !webdav_password) {
-        return
-      }
-      if (!shouldAutoInit) {
-        return
-      }
+      if (initializedSignatureRef.current === webdavSignature) return
+      initializedSignatureRef.current = webdavSignature
+      if (!webdav_url || !webdav_username || !webdav_password) return
+      if (getWebdavStatus(webdavSignature) === 'failed') return
       void onInit()
-    }, [webdav_url, webdav_username, webdav_password, onInit, shouldAutoInit])
+    }, [webdavSignature, webdav_url, webdav_username, webdav_password, onInit])
 
     const checkForm = () => {
       const username = usernameRef.current?.value.trim()
@@ -114,6 +111,7 @@ export const BackupConfigViewer = memo(
             errorNotice: false,
           },
         )
+        initializedSignatureRef.current = signature
         mutateVerge((current) =>
           current
             ? {
@@ -151,11 +149,10 @@ export const BackupConfigViewer = memo(
         await mutate(() => createWebdavBackup(), {
           id: 'create-webdav-backup',
           errorNotice: false,
-        }).then(async () => {
-          showNotice.success('settings.modals.backup.messages.backupCreated')
-          await onBackupSuccess()
         })
-        setWebdavStatus(signature, 'ready')
+        setWebdavStatus(signature, 'unknown')
+        showNotice.success('settings.modals.backup.messages.backupCreated')
+        onBackupSuccess()
       } catch (error) {
         showNotice.error('settings.modals.backup.messages.backupFailed', {
           error,

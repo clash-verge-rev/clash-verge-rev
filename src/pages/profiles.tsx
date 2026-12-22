@@ -384,6 +384,7 @@ const ProfilePage = () => {
         },
         2000,
         {
+          leading: false,
           trailing: true,
         },
       )
@@ -412,6 +413,7 @@ const ProfilePage = () => {
         const active = Math.min(PROFILE_UPDATE_WORKER_LIMIT, uids.length)
         await Promise.allSettled(Array.from({ length: active }, worker))
       } finally {
+        throttleMutate.cancel()
         setLoadingProfiles(uids, false)
         mutateProfiles().catch(console.error)
       }

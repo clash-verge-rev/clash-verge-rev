@@ -58,10 +58,12 @@ export const TestViewer = forwardRef<TestViewerRef, Props>(
 
     useImperativeHandle(ref, () => ({
       create: () => {
+        formIns.reset()
         setOpenType('new')
         setOpen(true)
       },
       edit: (item) => {
+        formIns.reset()
         if (item) {
           Object.entries(item).forEach(([key, value]) => {
             formIns.setValue(key as any, value)
@@ -105,7 +107,6 @@ export const TestViewer = forwardRef<TestViewerRef, Props>(
           }
           setOpen(false)
           setLoading(false)
-          setTimeout(() => formIns.reset(), 500)
         } catch (err: any) {
           showNotice.error('tests.modals.test.errors.saveFailed', err)
           setLoading(false)
@@ -114,8 +115,8 @@ export const TestViewer = forwardRef<TestViewerRef, Props>(
     )
 
     const handleClose = () => {
+      if (loading) return
       setOpen(false)
-      setTimeout(() => formIns.reset(), 500)
     }
 
     const text = {

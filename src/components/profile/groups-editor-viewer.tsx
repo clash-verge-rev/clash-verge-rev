@@ -1,4 +1,3 @@
-import { arrayMove } from '@dnd-kit/helpers'
 import {
   VerticalAlignBottomRounded,
   VerticalAlignTopRounded,
@@ -46,11 +45,8 @@ import type { MonacoEditorInstance } from '@/types/monaco'
 import { MONACO_FONT_FAMILY } from '@/utils/font-family'
 import { parseYamlSafe } from '@/utils/yaml'
 
-import {
-  buildGroupedItems,
-  type GroupedVirtualItem,
-  GroupedVirtualList,
-} from './grouped-virtual-list'
+import { type GroupedVirtualItem, useGroupedItems } from './grouped-items'
+import { GroupedVirtualList } from './grouped-virtual-list'
 
 interface Props {
   proxiesUid: string
@@ -60,6 +56,12 @@ interface Props {
   open: boolean
   onClose: () => void
   onSave?: (prev?: string, curr?: string) => void
+}
+
+interface GroupProfile {
+  proxies?: (IProxyConfig | string)[]
+  'proxy-groups'?: IProxyGroupConfig[]
+  'proxy-providers'?: Record<string, unknown>
 }
 
 const builtinProxyPolicies = ['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS']
@@ -126,16 +128,6 @@ const buildGroupsYaml = (
   )
 }
 
-const findRealIndex = (
-  list: IProxyGroupConfig[],
-  filtered: IProxyGroupConfig[],
-  filteredIndex: number,
-): number => {
-  const item = filtered[filteredIndex]
-  if (!item) return -1
-  return list.findIndex((group) => group.name === item.name)
-}
-
 export const GroupsEditorViewer = (props: Props) => {
   const { mergeUid, proxiesUid, profileUid, property, open, onClose, onSave } =
     props
@@ -182,28 +174,11 @@ export const GroupsEditorViewer = (props: Props) => {
   const [deleteSeq, setDeleteSeq] = useState<string[]>([])
   const hasLoadedSeqConfigRef = useRef(false)
 
-  const filteredPrependSeq = useMemo(
-    () => prependSeq.filter((group) => match(group.name)),
-    [prependSeq, match],
-  )
-  const filteredGroupList = useMemo(
-    () => groupList.filter((group) => match(group.name)),
-    [groupList, match],
-  )
-  const filteredAppendSeq = useMemo(
-    () => appendSeq.filter((group) => match(group.name)),
-    [appendSeq, match],
-  )
-
-  const items = useMemo(
-    () =>
-      buildGroupedItems(
-        filteredPrependSeq,
-        filteredGroupList,
-        filteredAppendSeq,
-        (group) => group.name,
-      ),
-    [filteredPrependSeq, filteredGroupList, filteredAppendSeq],
+  const items = useGroupedItems(
+    prependSeq,
+    groupList,
+    appendSeq,
+    useCallback((group: IProxyGroupConfig) => match(group.name), [match]),
   )
 
   const renderItem = (entry: GroupedVirtualItem<IProxyGroupConfig>) => {
@@ -247,28 +222,6 @@ export const GroupsEditorViewer = (props: Props) => {
         }}
       />
     )
-  }
-
-  const onReorder = (
-    category: 'prepend' | 'append',
-    activeIndex: number,
-    overIndex: number,
-  ) => {
-    const setList = category === 'prepend' ? setPrependSeq : setAppendSeq
-    setList((prev) => {
-      const filtered = prev.filter((v) => match(v.name))
-      const activeRealIndex = findRealIndex(prev, filtered, activeIndex)
-      const overRealIndex = findRealIndex(prev, filtered, overIndex)
-      if (
-        activeRealIndex < 0 ||
-        overRealIndex < 0 ||
-        activeRealIndex === overRealIndex
-      ) {
-        return prev
-      }
-
-      return arrayMove(prev, activeRealIndex, overRealIndex)
-    })
   }
 
   const fetchContent = useCallback(async () => {
@@ -352,91 +305,67 @@ export const GroupsEditorViewer = (props: Props) => {
     }
   }, [prependSeq, appendSeq, deleteSeq])
 
-  const fetchProxyPolicy = useCallback(async () => {
-    const data = await readProfileFile(profileUid)
-    const proxiesData = await readProfileFile(proxiesUid)
-    const originGroupsObj = parseYamlSafe(data) as {
-      'proxy-groups': IProxyGroupConfig[]
-    } | null
+  const fetchProxyPolicy = useCallback(
+    async (profile: GroupProfile | null | undefined) => {
+      const proxiesData = await readProfileFile(proxiesUid)
+      const originProxies = profile?.proxies || []
+      const moreProxiesObj = parseYamlSafe(
+        proxiesData,
+      ) as ISeqProfileConfig | null
+      const morePrependProxies: (IProxyConfig | string)[] =
+        moreProxiesObj?.prepend || []
+      const moreAppendProxies = moreProxiesObj?.append || []
+      const moreDeleteProxies = normalizeDeleteSeq(moreProxiesObj?.delete)
 
-    const originProxiesObj = parseYamlSafe(data) as { proxies: [] } | null
-    const originProxies = originProxiesObj?.proxies || []
-    const moreProxiesObj = parseYamlSafe(
-      proxiesData,
-    ) as ISeqProfileConfig | null
-    const morePrependProxies = moreProxiesObj?.prepend || []
-    const moreAppendProxies = moreProxiesObj?.append || []
-    const moreDeleteProxies = normalizeDeleteSeq(moreProxiesObj?.delete)
-
-    const proxies = morePrependProxies.concat(
-      originProxies.filter((proxy: any) => {
-        const proxyName =
-          typeof proxy === 'string'
-            ? proxy
-            : (proxy?.name as string | undefined)
-        return proxyName ? !moreDeleteProxies.includes(proxyName) : true
-      }),
-      moreAppendProxies,
-    )
-
-    const proxyNames = proxies
-      .map((proxy: any) =>
-        typeof proxy === 'string' ? proxy : (proxy?.name as string | undefined),
-      )
-      .filter(
-        (name): name is string => typeof name === 'string' && name.length > 0,
+      const proxies = morePrependProxies.concat(
+        originProxies.filter((proxy) => {
+          const proxyName = typeof proxy === 'string' ? proxy : proxy?.name
+          return proxyName ? !moreDeleteProxies.includes(proxyName) : true
+        }),
+        moreAppendProxies,
       )
 
-    setOriginPolicy({
-      proxyNames,
-      groupNames: (originGroupsObj?.['proxy-groups'] || []).map(
-        (group) => group.name,
-      ),
-    })
-  }, [profileUid, proxiesUid])
+      const proxyNames = proxies
+        .map((proxy) => (typeof proxy === 'string' ? proxy : proxy?.name))
+        .filter(
+          (name): name is string => typeof name === 'string' && name.length > 0,
+        )
+
+      setOriginPolicy({
+        proxyNames,
+        groupNames: (profile?.['proxy-groups'] || []).map(
+          (group) => group.name,
+        ),
+      })
+    },
+    [proxiesUid],
+  )
   const fetchProfile = useCallback(async () => {
     const data = await readProfileFile(profileUid)
+    const profile = parseYamlSafe(data) as GroupProfile | null | undefined
+    void fetchProxyPolicy(profile).catch(showNotice.error)
+
     const mergeData = await readProfileFile(mergeUid)
     const globalMergeData = await readProfileFile('Merge')
-
-    const originGroupsObj = parseYamlSafe(data) as {
-      'proxy-groups': IProxyGroupConfig[]
-    } | null
-
-    const originProviderObj = parseYamlSafe(data) as {
-      'proxy-providers': Record<string, unknown>
-    } | null
-    const originProvider = originProviderObj?.['proxy-providers'] || {}
-
-    const moreProviderObj = parseYamlSafe(mergeData) as {
-      'proxy-providers': Record<string, unknown>
-    } | null
-    const moreProvider = moreProviderObj?.['proxy-providers'] || {}
-
-    const globalProviderObj = parseYamlSafe(globalMergeData) as {
-      'proxy-providers': Record<string, unknown>
-    } | null
-    const globalProvider = globalProviderObj?.['proxy-providers'] || {}
-
+    const merge = parseYamlSafe(mergeData) as GroupProfile | null | undefined
+    const globalMerge = parseYamlSafe(globalMergeData) as
+      | GroupProfile
+      | null
+      | undefined
     const provider = Object.assign(
       {},
-      originProvider,
-      moreProvider,
-      globalProvider,
+      profile?.['proxy-providers'],
+      merge?.['proxy-providers'],
+      globalMerge?.['proxy-providers'],
     )
 
     setProxyProviderList(Object.keys(provider))
-    setGroupList(originGroupsObj?.['proxy-groups'] || [])
-  }, [mergeUid, profileUid])
+    setGroupList(profile?.['proxy-groups'] || [])
+  }, [fetchProxyPolicy, mergeUid, profileUid])
   const getInterfaceNameList = useCallback(async () => {
     const list = await getNetworkInterfaces()
     setInterfaceNameList(list)
   }, [])
-  useEffect(() => {
-    if (!open) return
-    fetchProxyPolicy().catch(showNotice.error)
-  }, [fetchProxyPolicy, open])
-
   const proxyPolicyList = useMemo(() => {
     const computedPolicyList = builtinProxyPolicies.concat(
       prependSeq.map((group) => group.name),
@@ -1086,7 +1015,7 @@ export const GroupsEditorViewer = (props: Props) => {
               <GroupedVirtualList
                 items={items}
                 renderItem={renderItem}
-                onReorder={onReorder}
+                onReorder={{ prepend: setPrependSeq, append: setAppendSeq }}
                 style={{ height: 'calc(100% - 24px)', marginTop: '8px' }}
               />
             </List>

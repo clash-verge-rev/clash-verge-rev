@@ -233,19 +233,14 @@ const getConnectionCellValue = (
 }
 
 type TrafficSortField = 'download' | 'upload' | 'dlSpeed' | 'ulSpeed'
-type DisplaySortField = Exclude<ColumnField, TrafficSortField>
 
 const sortByConnectionKey = (
   connections: IConnectionsItem[],
-  field: DisplaySortField,
   direction: number,
-  getSnapshot: (row: IConnectionsItem) => TableRowSnapshot,
+  getKey: (row: IConnectionsItem) => string | number,
 ) => {
   return connections
-    .map((row) => ({
-      row,
-      key: getConnectionCellValue(field, getSnapshot(row)),
-    }))
+    .map((row) => ({ row, key: getKey(row) }))
     .sort((a, b) => {
       const order =
         typeof a.key === 'number'
@@ -540,6 +535,12 @@ export const ConnectionTable = (props: Props) => {
   const resizeCleanupRef = useRef<(() => void) | null>(null)
   useEffect(() => () => resizeCleanupRef.current?.(), [])
   const rowSnapshotCacheRef = useRef(new Map<string, TableRowSnapshot>())
+  const getHostSortKey = useCallback((row: IConnectionsItem) => {
+    const cached = rowSnapshotCacheRef.current.get(row.id)
+    return cached?.row.metadata === row.metadata
+      ? cached.host
+      : getConnectionHost(row)
+  }, [])
   const getRowSnapshot = useCallback((row: IConnectionsItem) => {
     const cache = rowSnapshotCacheRef.current
     const snapshot = createTableRowSnapshot(row, cache.get(row.id))
@@ -628,8 +629,14 @@ export const ConnectionTable = (props: Props) => {
       )
     }
 
-    return sortByConnectionKey(connections, id, direction, getRowSnapshot)
-  }, [connections, getRowSnapshot, sorting])
+    return sortByConnectionKey(
+      connections,
+      direction,
+      id === 'host'
+        ? getHostSortKey
+        : (row) => getConnectionCellValue(id, getRowSnapshot(row)),
+    )
+  }, [connections, getHostSortKey, getRowSnapshot, sorting])
 
   const tableWidth = useMemo(
     () => visibleColumns.reduce((total, column) => total + column.size, 0),

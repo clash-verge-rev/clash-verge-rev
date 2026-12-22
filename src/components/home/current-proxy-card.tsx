@@ -731,15 +731,22 @@ export const CurrentProxyCard = () => {
 
   const autoCheckInProgressRef = useRef(false)
 
-  const entries = useMemo<RuleEntry[]>(() => {
-    if (!proxyView) return []
-    const isSelectable = (group: ProxyGroupView) =>
-      !group.hidden && SELECTABLE_GROUP_TYPES.includes(group.type)
+  const activeRules = proxyView && !isGlobalMode && !isDirectMode ? rules : null
+  const ruleStats = useMemo(() => {
+    if (!activeRules) return null
     const ruleCounts = new Map<string, number>()
-    for (const { proxy } of rules) {
+    for (const { proxy } of activeRules) {
       ruleCounts.set(proxy, (ruleCounts.get(proxy) ?? 0) + 1)
     }
-    const matchTarget = rules.find(({ type }) => type === 'Match')?.proxy
+    const matchTarget = activeRules.find(({ type }) => type === 'Match')?.proxy
+    return { ruleCounts, matchTarget }
+  }, [activeRules])
+
+  const entries = useMemo<RuleEntry[]>(() => {
+    if (!proxyView || !ruleStats) return []
+    const { ruleCounts, matchTarget } = ruleStats
+    const isSelectable = (group: ProxyGroupView) =>
+      !group.hidden && SELECTABLE_GROUP_TYPES.includes(group.type)
     // The view keeps GLOBAL out of `groups`, yet rules may name it.
     const ruleEntries = [
       ...proxyView.groups,
@@ -759,7 +766,7 @@ export const CurrentProxyCard = () => {
           ruleCount: 0,
           isDefault: false,
         }))
-  }, [proxyView, rules])
+  }, [proxyView, ruleStats])
 
   const selectedGroupName = useMemo(() => {
     if (isDirectMode) return 'DIRECT'

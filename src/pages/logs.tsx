@@ -48,9 +48,7 @@ const LogPage = () => {
       if (logState !== 'all' && !data.type.includes(logState)) return false
       if (!hasSearch) return true
 
-      const searchText =
-        `${data.time || ''} ${data.type} ${data.payload}`.toLowerCase()
-      return match(searchText)
+      return match(`${data.time || ''} ${data.type} ${data.payload}`)
     })
   }, [logData, logState, match, searchState.text])
 

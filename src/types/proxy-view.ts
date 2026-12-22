@@ -55,15 +55,36 @@ const findGroup = (view: ProxyViewV1, name: string) =>
     ? view.global
     : view.groups.find((group) => group.name === name)
 
-export function resolveMember(
+const GROUP_INDEX_LOOKUPS = 16
+
+export function createMemberResolver(view: ProxyViewV1) {
+  let groupLookups = 0
+  let index: Map<string, ProxyGroupView> | undefined
+  return (member: ProxyMemberRef) => {
+    if (member.kind === 'group' && ++groupLookups === GROUP_INDEX_LOOKUPS) {
+      index = new Map()
+      for (const group of view.groups) {
+        if (!index.has(group.name)) index.set(group.name, group)
+      }
+      if (view.global) index.set(view.global.name, view.global)
+    }
+    return resolveWithIndex(view, member, index)
+  }
+}
+
+export const resolveMember = (view: ProxyViewV1, member: ProxyMemberRef) =>
+  resolveWithIndex(view, member)
+
+function resolveWithIndex(
   view: ProxyViewV1,
   member: ProxyMemberRef,
+  index?: ReadonlyMap<string, ProxyGroupView>,
 ): ResolvedProxyMember {
   if (member.kind === 'unresolved') {
     return { kind: 'unresolved', ref: member }
   }
   if (member.kind === 'group') {
-    const group = findGroup(view, member.name)
+    const group = index ? index.get(member.name) : findGroup(view, member.name)
     if (!group) throw new Error('Proxy view group not found: ' + member.name)
     return { kind: 'group', ref: member, group }
   }
@@ -105,8 +126,9 @@ export function findCurrentGroupMember(
 ): InteractableProxyMemberOccurrence | undefined {
   if (!group.now) return undefined
 
+  const resolve = createMemberResolver(view)
   for (const [memberIndex, memberRef] of group.members.entries()) {
-    const member = resolveMember(view, memberRef)
+    const member = resolve(memberRef)
     if (isInteractableMember(member) && member.ref.name === group.now) {
       return { memberIndex, member }
     }

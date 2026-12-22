@@ -1,4 +1,3 @@
-import { arrayMove } from '@dnd-kit/helpers'
 import {
   VerticalAlignBottomRounded,
   VerticalAlignTopRounded,
@@ -21,7 +20,6 @@ import {
   startTransition,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -38,11 +36,8 @@ import { MONACO_FONT_FAMILY } from '@/utils/font-family'
 import parseUri from '@/utils/uri-parser'
 import { parseYamlSafe } from '@/utils/yaml'
 
-import {
-  buildGroupedItems,
-  type GroupedVirtualItem,
-  GroupedVirtualList,
-} from './grouped-virtual-list'
+import { type GroupedVirtualItem, useGroupedItems } from './grouped-items'
+import { GroupedVirtualList } from './grouped-virtual-list'
 
 interface Props {
   profileUid: string
@@ -50,16 +45,6 @@ interface Props {
   open: boolean
   onClose: () => void
   onSave?: (prev?: string, curr?: string) => void
-}
-
-const findRealIndex = (
-  list: IProxyConfig[],
-  filtered: IProxyConfig[],
-  filteredIndex: number,
-): number => {
-  const item = filtered[filteredIndex]
-  if (!item) return -1
-  return list.findIndex((proxy) => proxy.name === item.name)
 }
 
 const hasValidName = (proxy: IProxyConfig) =>
@@ -82,29 +67,14 @@ export const ProxiesEditorViewer = (props: Props) => {
   const [deleteSeq, setDeleteSeq] = useState<string[]>([])
   const hasLoadedSeqConfigRef = useRef(false)
 
-  const filteredPrependSeq = useMemo(
-    () =>
-      prependSeq.filter((proxy) => hasValidName(proxy) && match(proxy.name)),
-    [prependSeq, match],
-  )
-  const filteredProxyList = useMemo(
-    () => proxyList.filter((proxy) => hasValidName(proxy) && match(proxy.name)),
-    [proxyList, match],
-  )
-  const filteredAppendSeq = useMemo(
-    () => appendSeq.filter((proxy) => hasValidName(proxy) && match(proxy.name)),
-    [appendSeq, match],
-  )
-
-  const items = useMemo(
-    () =>
-      buildGroupedItems(
-        filteredPrependSeq,
-        filteredProxyList,
-        filteredAppendSeq,
-        (proxy) => proxy.name,
-      ),
-    [filteredPrependSeq, filteredProxyList, filteredAppendSeq],
+  const items = useGroupedItems(
+    prependSeq,
+    proxyList,
+    appendSeq,
+    useCallback(
+      (proxy: IProxyConfig) => hasValidName(proxy) && match(proxy.name),
+      [match],
+    ),
   )
 
   const renderItem = (entry: GroupedVirtualItem<IProxyConfig>) => {
@@ -148,28 +118,6 @@ export const ProxiesEditorViewer = (props: Props) => {
         }}
       />
     )
-  }
-
-  const onReorder = (
-    category: 'prepend' | 'append',
-    activeIndex: number,
-    overIndex: number,
-  ) => {
-    const setList = category === 'prepend' ? setPrependSeq : setAppendSeq
-    setList((prev) => {
-      const filtered = prev.filter((v) => hasValidName(v) && match(v.name))
-      const activeRealIndex = findRealIndex(prev, filtered, activeIndex)
-      const overRealIndex = findRealIndex(prev, filtered, overIndex)
-      if (
-        activeRealIndex < 0 ||
-        overRealIndex < 0 ||
-        activeRealIndex === overRealIndex
-      ) {
-        return prev
-      }
-
-      return arrayMove(prev, activeRealIndex, overRealIndex)
-    })
   }
 
   const handleParseAsync = (cb: (proxies: IProxyConfig[]) => void) => {
@@ -436,7 +384,7 @@ export const ProxiesEditorViewer = (props: Props) => {
               <GroupedVirtualList
                 items={items}
                 renderItem={renderItem}
-                onReorder={onReorder}
+                onReorder={{ prepend: setPrependSeq, append: setAppendSeq }}
                 style={{ height: 'calc(100% - 24px)', marginTop: '8px' }}
               />
             </List>

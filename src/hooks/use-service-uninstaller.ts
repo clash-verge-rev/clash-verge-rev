@@ -3,11 +3,10 @@ import { useCallback } from 'react'
 import { uninstallService } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
-
-import { useSystemState } from './use-system-state'
+import { useAppReads } from '@/store/app-store-context'
 
 export const useServiceUninstaller = () => {
-  const { mutateSystemState } = useSystemState()
+  const { readRunState } = useAppReads()
 
   const uninstallServiceAndStartSidecar = useCallback(async () => {
     let uninstallError: unknown
@@ -27,13 +26,13 @@ export const useServiceUninstaller = () => {
     }
 
     try {
-      await mutateSystemState()
+      await readRunState()
     } catch (error) {
       if (!uninstallError) throw error
     }
 
     if (uninstallError) throw uninstallError
-  }, [mutateSystemState])
+  }, [readRunState])
 
   return { uninstallServiceAndStartSidecar }
 }

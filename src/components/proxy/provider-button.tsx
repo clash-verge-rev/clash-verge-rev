@@ -16,16 +16,12 @@ import {
   alpha,
   styled,
 } from '@mui/material'
-import { useLockFn } from 'ahooks'
 import dayjs from 'dayjs'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { updateProxyProvider } from 'tauri-plugin-mihomo-api'
 
-import { useAppRefreshers, useProxiesData } from '@/providers/app-data-context'
-import { syncRuntimeProviders } from '@/services/cmds'
-import { mutate } from '@/services/mutate'
-import { showNotice } from '@/services/notice-service'
+import { useProviderUpdates } from '@/hooks/use-provider-updates'
+import { useProxiesData } from '@/providers/app-data-context'
 import parseTraffic from '@/utils/parse-traffic'
 
 const TypeBox = styled(Box)<{ component?: React.ElementType }>(({ theme }) => ({
@@ -49,86 +45,13 @@ export const ProviderButton = () => {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const { proxyView } = useProxiesData()
-  const { refreshProxy } = useAppRefreshers()
-  const [updating, setUpdating] = useState<Record<string, boolean>>({})
   const providers = proxyView?.providers ?? []
   const providerUnavailable = proxyView?.providerState === 'unavailable'
 
-  const updateProvider = useLockFn(async (name: string) => {
-    try {
-      setUpdating((prev) => ({ ...prev, [name]: true }))
-
-      await mutate(() => updateProxyProvider(name), {
-        id: `update-proxy-provider-${name}`,
-        errorNotice: false,
-      })
-
-      await refreshProxy()
-      mutate(() => syncRuntimeProviders(), {
-        id: 'sync-runtime-providers',
-        errorNotice: false,
-      }).catch(console.error)
-
-      showNotice.success(
-        'proxies.feedback.notifications.provider.updateSuccess',
-        {
-          name,
-        },
-      )
-    } catch (err) {
-      showNotice.error('proxies.feedback.notifications.provider.updateFailed', {
-        name,
-        message: String(err),
-      })
-    } finally {
-      setUpdating((prev) => ({ ...prev, [name]: false }))
-    }
-  })
-
-  const updateAllProviders = useLockFn(async () => {
-    try {
-      const allProviders = providers.map(({ name }) => name)
-      if (allProviders.length === 0) {
-        showNotice.info('proxies.feedback.notifications.provider.none')
-        return
-      }
-
-      const newUpdating = allProviders.reduce(
-        (acc, key) => {
-          acc[key] = true
-          return acc
-        },
-        {} as Record<string, boolean>,
-      )
-      setUpdating(newUpdating)
-
-      for (const name of allProviders) {
-        try {
-          await mutate(() => updateProxyProvider(name), {
-            id: `update-proxy-provider-${name}`,
-            errorNotice: false,
-          })
-          setUpdating((prev) => ({ ...prev, [name]: false }))
-        } catch (err) {
-          console.error(`更新 ${name} 失败`, err)
-        }
-      }
-
-      await refreshProxy()
-      void mutate(() => syncRuntimeProviders(), {
-        id: 'sync-runtime-providers',
-        errorNotice: false,
-      })
-
-      showNotice.success('proxies.feedback.notifications.provider.allUpdated')
-    } catch (err) {
-      showNotice.error('proxies.feedback.notifications.provider.genericError', {
-        message: String(err),
-      })
-    } finally {
-      setUpdating({})
-    }
-  })
+  const { updating, updateProvider, updateAllProviders } = useProviderUpdates(
+    'proxy',
+    () => providers.map(({ name }) => name),
+  )
 
   const handleClose = () => {
     setOpen(false)
@@ -190,7 +113,7 @@ export const ProviderButton = () => {
               const updatedAt = provider.updatedAt
                 ? dayjs(provider.updatedAt)
                 : null
-              const isUpdating = updating[key]
+              const isUpdating = updating.has(key)
 
               const sub = provider.subscriptionInfo
               const hasSubInfo = !!sub

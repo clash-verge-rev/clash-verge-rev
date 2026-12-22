@@ -13,7 +13,7 @@ import { BackupConfigViewer } from './backup-config-viewer'
 interface BackupWebdavDialogProps {
   open: boolean
   onClose: () => void
-  onBackupSuccess?: () => void
+  onBackupSuccess: () => void
   setBusy?: (loading: boolean) => void
 }
 
@@ -86,10 +86,7 @@ export const BackupWebdavDialog = ({
         <BaseLoadingOverlay isLoading={loading} />
         <BackupConfigViewer
           setLoading={handleLoading}
-          onBackupSuccess={async () => {
-            await refreshSilently()
-            onBackupSuccess?.()
-          }}
+          onBackupSuccess={onBackupSuccess}
           onSaveSuccess={refreshSilently}
           onRefresh={refreshWebdav}
           onInit={refreshSilently}

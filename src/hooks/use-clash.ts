@@ -84,6 +84,14 @@ export const useClashMode = (shouldFetch: boolean = true) => {
   })
 }
 
+const patchClash = async (patch: Partial<IConfigData>) => {
+  await mutate(() => patchClashConfig(patch), {
+    id: 'patch-clash-config',
+    revalidate: [['getRuntimeConfig']],
+    errorNotice: false,
+  })
+}
+
 export const useClash = () => {
   const { data: clash } = useRuntimeConfig()
 
@@ -105,14 +113,6 @@ export const useClash = () => {
     },
     [],
   )
-
-  const patchClash = useLockFn(async (patch: Partial<IConfigData>) => {
-    await mutate(() => patchClashConfig(patch), {
-      id: 'patch-clash-config',
-      revalidate: [['getRuntimeConfig']],
-      errorNotice: false,
-    })
-  })
 
   const version = versionData?.meta
     ? `${versionData.version} Mihomo`

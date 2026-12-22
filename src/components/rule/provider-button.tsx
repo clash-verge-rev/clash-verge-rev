@@ -15,16 +15,12 @@ import {
   alpha,
   styled,
 } from '@mui/material'
-import { useLockFn } from 'ahooks'
 import dayjs from 'dayjs'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { updateRuleProvider } from 'tauri-plugin-mihomo-api'
 
-import { useAppRefreshers, useRulesData } from '@/providers/app-data-context'
-import { syncRuntimeProviders } from '@/services/cmds'
-import { mutate } from '@/services/mutate'
-import { showNotice } from '@/services/notice-service'
+import { useProviderUpdates } from '@/hooks/use-provider-updates'
+import { useRulesData } from '@/providers/app-data-context'
 
 const TypeBox = styled(Box)<{ component?: React.ElementType }>(({ theme }) => ({
   display: 'inline-block',
@@ -47,88 +43,13 @@ export const ProviderButton = () => {
     () => Object.entries(ruleProviders || {}).sort(),
     [ruleProviders],
   )
-  const { refreshRules, refreshRuleProviders } = useAppRefreshers()
-  const [updating, setUpdating] = useState<Record<string, boolean>>({})
 
   const hasProviders = Object.keys(ruleProviders || {}).length > 0
 
-  const updateProvider = useLockFn(async (name: string) => {
-    try {
-      setUpdating((prev) => ({ ...prev, [name]: true }))
-
-      await mutate(() => updateRuleProvider(name), {
-        id: `update-rule-provider-${name}`,
-        errorNotice: false,
-      })
-
-      await refreshRules()
-      await refreshRuleProviders()
-      void mutate(() => syncRuntimeProviders(), {
-        id: 'sync-runtime-providers',
-        errorNotice: false,
-      })
-
-      showNotice.success(
-        'rules.feedback.notifications.provider.updateSuccess',
-        {
-          name,
-        },
-      )
-    } catch (err) {
-      showNotice.error('rules.feedback.notifications.provider.updateFailed', {
-        name,
-        message: String(err),
-      })
-    } finally {
-      setUpdating((prev) => ({ ...prev, [name]: false }))
-    }
-  })
-
-  const updateAllProviders = useLockFn(async () => {
-    try {
-      const allProviders = Object.keys(ruleProviders || {})
-      if (allProviders.length === 0) {
-        showNotice.info('rules.feedback.notifications.provider.none')
-        return
-      }
-
-      const newUpdating = allProviders.reduce(
-        (acc, key) => {
-          acc[key] = true
-          return acc
-        },
-        {} as Record<string, boolean>,
-      )
-      setUpdating(newUpdating)
-
-      for (const name of allProviders) {
-        try {
-          await mutate(() => updateRuleProvider(name), {
-            id: `update-rule-provider-${name}`,
-            errorNotice: false,
-          })
-          setUpdating((prev) => ({ ...prev, [name]: false }))
-        } catch (err) {
-          console.error(`更新 ${name} 失败`, err)
-        }
-      }
-
-      await refreshRules()
-      await refreshRuleProviders()
-      void mutate(() => syncRuntimeProviders(), {
-        id: 'sync-runtime-providers',
-        errorNotice: false,
-      })
-
-      showNotice.success('rules.feedback.notifications.provider.allUpdated')
-    } catch (err) {
-      showNotice.error('rules.feedback.notifications.provider.genericError', {
-        message: String(err),
-      })
-    } finally {
-      setUpdating({})
-    }
-  })
+  const { updating, updateProvider, updateAllProviders } = useProviderUpdates(
+    'rule',
+    () => Object.keys(ruleProviders || {}),
+  )
 
   const handleClose = () => {
     setOpen(false)
@@ -174,7 +95,7 @@ export const ProviderButton = () => {
             {sortedProviderEntries.map(([key, item]) => {
               const provider = item
               const time = dayjs(provider.updatedAt)
-              const isUpdating = updating[key]
+              const isUpdating = updating.has(key)
 
               return (
                 <ListItem

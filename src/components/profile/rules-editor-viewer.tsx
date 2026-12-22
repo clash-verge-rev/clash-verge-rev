@@ -1,4 +1,3 @@
-import { arrayMove } from '@dnd-kit/helpers'
 import {
   VerticalAlignBottomRounded,
   VerticalAlignTopRounded,
@@ -23,7 +22,6 @@ import {
   startTransition,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -42,11 +40,8 @@ import getSystem from '@/utils/get-system'
 import { isValidIpCidr } from '@/utils/network'
 import { parseYamlSafe } from '@/utils/yaml'
 
-import {
-  buildGroupedItems,
-  type GroupedVirtualItem,
-  GroupedVirtualList,
-} from './grouped-virtual-list'
+import { type GroupedVirtualItem, useGroupedItems } from './grouped-items'
+import { GroupedVirtualList } from './grouped-virtual-list'
 
 interface Props {
   groupsUid: string
@@ -56,6 +51,13 @@ interface Props {
   open: boolean
   onClose: () => void
   onSave?: (prev?: string, curr?: string) => void
+}
+
+interface RuleProfile {
+  rules?: string[]
+  'proxy-groups'?: IProxyGroupConfig[]
+  'rule-providers'?: Record<string, unknown>
+  'sub-rules'?: Record<string, unknown>
 }
 
 const portValidator = (value: string): boolean => {
@@ -246,16 +248,6 @@ const PROXY_POLICY_LABEL_KEYS: Record<string, TranslationKey> =
     {} as Record<string, TranslationKey>,
   )
 
-const findRealIndex = (
-  list: string[],
-  filtered: string[],
-  filteredIndex: number,
-): number => {
-  const item = filtered[filteredIndex]
-  if (item === undefined) return -1
-  return list.indexOf(item)
-}
-
 export const RulesEditorViewer = (props: Props) => {
   const { groupsUid, mergeUid, profileUid, property, open, onClose, onSave } =
     props
@@ -283,29 +275,7 @@ export const RulesEditorViewer = (props: Props) => {
   const [deleteSeq, setDeleteSeq] = useState<string[]>([])
   const hasLoadedSeqConfigRef = useRef(false)
 
-  const filteredPrependSeq = useMemo(
-    () => prependSeq.filter((rule) => match(rule)),
-    [prependSeq, match],
-  )
-  const filteredRuleList = useMemo(
-    () => ruleList.filter((rule) => match(rule)),
-    [ruleList, match],
-  )
-  const filteredAppendSeq = useMemo(
-    () => appendSeq.filter((rule) => match(rule)),
-    [appendSeq, match],
-  )
-
-  const items = useMemo(
-    () =>
-      buildGroupedItems(
-        filteredPrependSeq,
-        filteredRuleList,
-        filteredAppendSeq,
-        (rule) => rule,
-      ),
-    [filteredPrependSeq, filteredRuleList, filteredAppendSeq],
-  )
+  const items = useGroupedItems(prependSeq, ruleList, appendSeq, match)
 
   const renderItem = (entry: GroupedVirtualItem<string>) => {
     const { category, item } = entry
@@ -360,28 +330,6 @@ export const RulesEditorViewer = (props: Props) => {
         }}
       />
     )
-  }
-
-  const onReorder = (
-    category: 'prepend' | 'append',
-    activeIndex: number,
-    overIndex: number,
-  ) => {
-    const setList = category === 'prepend' ? setPrependSeq : setAppendSeq
-    setList((prev) => {
-      const filtered = prev.filter(match)
-      const activeRealIndex = findRealIndex(prev, filtered, activeIndex)
-      const overRealIndex = findRealIndex(prev, filtered, overIndex)
-      if (
-        activeRealIndex < 0 ||
-        overRealIndex < 0 ||
-        activeRealIndex === overRealIndex
-      ) {
-        return prev
-      }
-
-      return arrayMove(prev, activeRealIndex, overRealIndex)
-    })
   }
 
   const fetchContent = useCallback(async () => {
@@ -472,12 +420,13 @@ export const RulesEditorViewer = (props: Props) => {
     const mergeData = await readProfileFile(mergeUid)
     const globalMergeData = await readProfileFile('Merge')
 
-    const rulesObj = parseYamlSafe(data) as { rules: [] } | null
-
-    const originGroupsObj = parseYamlSafe(data) as {
-      'proxy-groups': IProxyGroupConfig[]
-    } | null
-    const originGroups = originGroupsObj?.['proxy-groups'] || []
+    const profile = parseYamlSafe(data) as RuleProfile | null | undefined
+    const merge = parseYamlSafe(mergeData) as RuleProfile | null | undefined
+    const globalMerge = parseYamlSafe(globalMergeData) as
+      | RuleProfile
+      | null
+      | undefined
+    const originGroups = profile?.['proxy-groups'] || []
     const moreGroupsObj = parseYamlSafe(groupsData) as ISeqProfileConfig | null
     const rawPrependGroups = moreGroupsObj?.['prepend']
     const morePrependGroups = Array.isArray(rawPrependGroups)
@@ -504,39 +453,24 @@ export const RulesEditorViewer = (props: Props) => {
       moreAppendGroups,
     )
 
-    const originRuleSetObj = parseYamlSafe(data) as {
-      'rule-providers': Record<string, unknown>
-    } | null
-    const originRuleSet = originRuleSetObj?.['rule-providers'] || {}
-    const moreRuleSetObj = parseYamlSafe(mergeData) as {
-      'rule-providers': Record<string, unknown>
-    } | null
-    const moreRuleSet = moreRuleSetObj?.['rule-providers'] || {}
-    const globalRuleSetObj = parseYamlSafe(globalMergeData) as {
-      'rule-providers': Record<string, unknown>
-    } | null
-    const globalRuleSet = globalRuleSetObj?.['rule-providers'] || {}
-    const ruleSet = Object.assign({}, originRuleSet, moreRuleSet, globalRuleSet)
-
-    const originSubRuleObj = parseYamlSafe(data) as {
-      'sub-rules': Record<string, unknown>
-    } | null
-    const originSubRule = originSubRuleObj?.['sub-rules'] || {}
-    const moreSubRuleObj = parseYamlSafe(mergeData) as {
-      'sub-rules': Record<string, unknown>
-    } | null
-    const moreSubRule = moreSubRuleObj?.['sub-rules'] || {}
-    const globalSubRuleObj = parseYamlSafe(globalMergeData) as {
-      'sub-rules': Record<string, unknown>
-    } | null
-    const globalSubRule = globalSubRuleObj?.['sub-rules'] || {}
-    const subRule = Object.assign({}, originSubRule, moreSubRule, globalSubRule)
+    const ruleSet = Object.assign(
+      {},
+      profile?.['rule-providers'],
+      merge?.['rule-providers'],
+      globalMerge?.['rule-providers'],
+    )
+    const subRule = Object.assign(
+      {},
+      profile?.['sub-rules'],
+      merge?.['sub-rules'],
+      globalMerge?.['sub-rules'],
+    )
     setProxyPolicyList(
       builtinProxyPolicies.concat(groups.map((group: any) => group.name)),
     )
     setRuleSetList(Object.keys(ruleSet))
     setSubRuleList(Object.keys(subRule))
-    setRuleList(rulesObj?.rules || [])
+    setRuleList(profile?.rules || [])
   }, [groupsUid, mergeUid, profileUid])
 
   useEffect(() => {
@@ -788,7 +722,7 @@ export const RulesEditorViewer = (props: Props) => {
               <GroupedVirtualList
                 items={items}
                 renderItem={renderItem}
-                onReorder={onReorder}
+                onReorder={{ prepend: setPrependSeq, append: setAppendSeq }}
                 style={{ height: 'calc(100% - 24px)', marginTop: '8px' }}
               />
             </List>

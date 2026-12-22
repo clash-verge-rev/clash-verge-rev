@@ -1,4 +1,4 @@
-import { move } from '@dnd-kit/helpers'
+import { arrayMove, move } from '@dnd-kit/helpers'
 import {
   DragDropProvider,
   type DragEndEvent,
@@ -8,51 +8,24 @@ import {
 } from '@dnd-kit/react'
 import { isSortable, isSortableOperation } from '@dnd-kit/react/sortable'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { type CSSProperties, type ReactNode, useRef, useState } from 'react'
+import {
+  type CSSProperties,
+  type Dispatch,
+  type SetStateAction,
+  type ReactNode,
+  useRef,
+  useState,
+} from 'react'
 
 import { SortableItem } from '../base'
 
-type GroupedVirtualCategory = 'prepend' | 'original' | 'append'
-
-export interface GroupedVirtualItem<T> {
-  id: string
-  category: GroupedVirtualCategory
-  item: T
-}
-
-// eslint-disable-next-line react-refresh/only-export-components
-export function buildGroupedItems<T>(
-  prepend: T[],
-  original: T[],
-  append: T[],
-  getKey: (item: T) => string,
-): GroupedVirtualItem<T>[] {
-  const build = (
-    category: GroupedVirtualCategory,
-    list: T[],
-  ): GroupedVirtualItem<T>[] =>
-    list.map((item) => ({
-      id: `${category}:${getKey(item)}`,
-      category,
-      item,
-    }))
-
-  return [
-    ...build('prepend', prepend),
-    ...build('original', original),
-    ...build('append', append),
-  ]
-}
+import { getGroupedMove, type GroupedVirtualItem } from './grouped-items'
 
 interface GroupedVirtualListProps<T> {
   items: GroupedVirtualItem<T>[]
   estimateSize?: number
   renderItem: (entry: GroupedVirtualItem<T>) => ReactNode
-  onReorder: (
-    category: 'prepend' | 'append',
-    activeIndex: number,
-    overIndex: number,
-  ) => void
+  onReorder: Record<'prepend' | 'append', Dispatch<SetStateAction<T[]>>>
   style?: CSSProperties
 }
 
@@ -66,15 +39,12 @@ export function GroupedVirtualList<T>(props: GroupedVirtualListProps<T>) {
     onReorder,
     style,
   } = props
-  const [items, setItems] = useState(itemsProp)
-  const [prevItemsProp, setPrevItemsProp] = useState(itemsProp)
-  const snapshotRef = useRef(itemsProp)
+  const [drag, setDrag] = useState<{
+    snapshot: GroupedVirtualItem<T>[]
+    preview: GroupedVirtualItem<T>[]
+  } | null>(null)
+  const items = drag?.snapshot === itemsProp ? drag.preview : itemsProp
   const scrollRef = useRef<HTMLDivElement>(null)
-
-  if (itemsProp !== prevItemsProp) {
-    setPrevItemsProp(itemsProp)
-    setItems(itemsProp)
-  }
 
   const virtualizer = useVirtualizer({
     count: items.length,
@@ -86,7 +56,7 @@ export function GroupedVirtualList<T>(props: GroupedVirtualListProps<T>) {
   })
 
   const onDragStart = () => {
-    snapshotRef.current = items
+    setDrag({ snapshot: itemsProp, preview: itemsProp })
   }
 
   const onDragOver = (event: DragOverEvent) => {
@@ -107,35 +77,26 @@ export function GroupedVirtualList<T>(props: GroupedVirtualListProps<T>) {
       return
     }
 
-    setItems((current) => move(current, event))
+    setDrag((current) =>
+      current?.snapshot === itemsProp
+        ? { ...current, preview: move(current.preview, event) }
+        : current,
+    )
   }
 
   const onDragEnd = (event: DragEndEvent) => {
     const source = event.operation.source
 
-    if (event.canceled) {
-      setItems(snapshotRef.current)
+    setDrag(null)
+    if (event.canceled || !isSortable(source) || drag?.snapshot !== itemsProp)
       return
+
+    const reorder = getGroupedMove(drag.snapshot, drag.preview, source.id)
+    if (reorder) {
+      onReorder[reorder.category]((list) =>
+        arrayMove(list, reorder.from, reorder.to),
+      )
     }
-
-    if (!isSortable(source)) return
-
-    const snapshot = snapshotRef.current
-    const sourceEntry = snapshot.find((entry) => entry.id === source.id)
-    if (!sourceEntry) return
-
-    const { category } = sourceEntry
-    if (category !== 'prepend' && category !== 'append') return
-
-    const activeIndex = snapshot
-      .filter((entry) => entry.category === category)
-      .findIndex((entry) => entry.id === source.id)
-    const overIndex = items
-      .filter((entry) => entry.category === category)
-      .findIndex((entry) => entry.id === source.id)
-    if (activeIndex < 0 || overIndex < 0 || activeIndex === overIndex) return
-
-    onReorder(category, activeIndex, overIndex)
   }
 
   return (

@@ -274,13 +274,10 @@ export const HomeProfileCard = ({
 
     setUpdating(true)
     try {
-      await mutate(
-        () => updateProfile(current.uid!, current.option ?? undefined),
-        {
-          id: `update-profile:${current.uid}`,
-          errorNotice: false,
-        },
-      )
+      await mutate(() => updateProfile(current.uid!), {
+        id: `update-profile:${current.uid}`,
+        errorNotice: false,
+      })
       onProfileUpdated?.()
 
       refreshAll().catch(console.error)
