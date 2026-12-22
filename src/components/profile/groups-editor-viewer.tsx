@@ -18,15 +18,7 @@ import {
   styled,
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import * as yaml from 'js-yaml'
-import {
-  startTransition,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
@@ -47,6 +39,7 @@ import { parseYamlSafe } from '@/utils/yaml'
 
 import { type GroupedVirtualItem, useGroupedItems } from './grouped-items'
 import { GroupedVirtualList } from './grouped-virtual-list'
+import { useSequenceDraft } from './use-sequence-draft'
 
 interface Props {
   proxiesUid: string
@@ -113,24 +106,17 @@ const normalizeDeleteSeq = (input?: unknown): string[] => {
   return Array.from(new Set(names))
 }
 
-const buildGroupsYaml = (
-  prepend: IProxyGroupConfig[],
-  append: IProxyGroupConfig[],
-  deleteList: string[],
-) => {
-  return yaml.dump(
-    {
-      prepend,
-      append,
-      delete: deleteList,
-    },
-    { forceQuotes: true },
-  )
-}
+const normalizeGroups = (config: ISeqProfileConfig | null) => ({
+  prepend: config?.prepend || [],
+  append: config?.append || [],
+  delete: normalizeDeleteSeq(config?.delete),
+})
 
-export const GroupsEditorViewer = (props: Props) => {
-  const { mergeUid, proxiesUid, profileUid, property, open, onClose, onSave } =
-    props
+export const GroupsEditorViewer = ({ open, ...props }: Props) =>
+  open ? <GroupsEditor key={props.property} {...props} /> : null
+
+const GroupsEditor = (props: Omit<Props, 'open'>) => {
+  const { mergeUid, proxiesUid, profileUid, property, onClose, onSave } = props
   const { t } = useTranslation()
   const translateStrategy = useCallback(
     (value: string) =>
@@ -148,9 +134,6 @@ export const GroupsEditorViewer = (props: Props) => {
   )
   const themeMode = useThemeMode()
   const editorRef = useRef<MonacoEditorInstance | null>(null)
-  const [prevData, setPrevData] = useState('')
-  const [currData, setCurrData] = useState('')
-  const [visualization, setVisualization] = useState(true)
   const [match, setMatch] = useState(() => (_: string) => true)
   const [interfaceNameList, setInterfaceNameList] = useState<string[]>([])
   const { control, ...formIns } = useForm<IProxyGroupConfig>({
@@ -169,10 +152,21 @@ export const GroupsEditorViewer = (props: Props) => {
     groupNames: string[]
   }>({ proxyNames: [], groupNames: [] })
   const [proxyProviderList, setProxyProviderList] = useState<string[]>([])
-  const [prependSeq, setPrependSeq] = useState<IProxyGroupConfig[]>([])
-  const [appendSeq, setAppendSeq] = useState<IProxyGroupConfig[]>([])
-  const [deleteSeq, setDeleteSeq] = useState<string[]>([])
-  const hasLoadedSeqConfigRef = useRef(false)
+  const {
+    prevData,
+    ready,
+    getDraftText,
+    handleVisualizationToggle,
+    visualization,
+    currData,
+    setCurrData,
+    prependSeq,
+    appendSeq,
+    deleteSeq,
+    setPrependSeq,
+    setAppendSeq,
+    setDeleteSeq,
+  } = useSequenceDraft<IProxyGroupConfig>(property, normalizeGroups)
 
   const items = useGroupedItems(
     prependSeq,
@@ -223,87 +217,6 @@ export const GroupsEditorViewer = (props: Props) => {
       />
     )
   }
-
-  const fetchContent = useCallback(async () => {
-    hasLoadedSeqConfigRef.current = false
-    const data = await readProfileFile(property)
-    const obj = parseYamlSafe(data) as ISeqProfileConfig | null | undefined
-
-    setPrevData(data)
-    setCurrData(data)
-
-    if (obj === undefined) {
-      setVisualization(false)
-      return
-    }
-
-    setPrependSeq(obj?.prepend || [])
-    setAppendSeq(obj?.append || [])
-    setDeleteSeq((prev) => {
-      const normalized = normalizeDeleteSeq(obj?.delete)
-      if (
-        normalized.length === prev.length &&
-        normalized.every((item, index) => item === prev[index])
-      ) {
-        return prev
-      }
-      return normalized
-    })
-    hasLoadedSeqConfigRef.current = true
-  }, [property])
-
-  const handleVisualizationToggle = () => {
-    if (visualization) {
-      setVisualization(false)
-      return
-    }
-
-    const obj = parseYamlSafe(currData) as ISeqProfileConfig | null | undefined
-    if (obj === undefined) {
-      hasLoadedSeqConfigRef.current = false
-      return
-    }
-
-    hasLoadedSeqConfigRef.current = true
-    startTransition(() => {
-      setPrependSeq(obj?.prepend ?? [])
-      setAppendSeq(obj?.append ?? [])
-      setDeleteSeq((prev) => {
-        const normalized = normalizeDeleteSeq(obj?.delete)
-        if (
-          normalized.length === prev.length &&
-          normalized.every((item, index) => item === prev[index])
-        ) {
-          return prev
-        }
-        return normalized
-      })
-    })
-    setVisualization(true)
-  }
-
-  useEffect(() => {
-    if (hasLoadedSeqConfigRef.current && prependSeq && appendSeq && deleteSeq) {
-      const serialize = () => {
-        if (!hasLoadedSeqConfigRef.current) {
-          return
-        }
-
-        try {
-          setCurrData(buildGroupsYaml(prependSeq, appendSeq, deleteSeq))
-        } catch (e) {
-          console.warn('[GroupsEditorViewer] yaml.dump failed:', e)
-        }
-      }
-
-      if (typeof window.requestIdleCallback === 'function') {
-        const handle = window.requestIdleCallback(serialize)
-        return () => window.cancelIdleCallback(handle)
-      }
-      const handle = window.setTimeout(serialize, 1)
-      return () => window.clearTimeout(handle)
-    }
-  }, [prependSeq, appendSeq, deleteSeq])
 
   const fetchProxyPolicy = useCallback(
     async (profile: GroupProfile | null | undefined) => {
@@ -377,11 +290,10 @@ export const GroupsEditorViewer = (props: Props) => {
   }, [appendSeq, deleteSeq, originPolicy, prependSeq])
 
   useEffect(() => {
-    if (!open) return
-    Promise.all([fetchContent(), fetchProfile(), getInterfaceNameList()]).catch(
+    Promise.all([fetchProfile(), getInterfaceNameList()]).catch(
       showNotice.error,
     )
-  }, [fetchContent, fetchProfile, getInterfaceNameList, open])
+  }, [fetchProfile, getInterfaceNameList])
 
   useEffect(() => {
     return () => {
@@ -399,25 +311,16 @@ export const GroupsEditorViewer = (props: Props) => {
 
   const handleSave = useLockFn(async () => {
     try {
-      const nextData = visualization
-        ? buildGroupsYaml(prependSeq, appendSeq, deleteSeq)
-        : currData
-
-      if (visualization) {
-        setCurrData(nextData)
-      }
-
+      const nextData = getDraftText()
       const result = await mutate(() => saveProfileFile(property, nextData), {
         id: `save-profile-file:${property}`,
         errorNotice: false,
       })
       if (!(result.ok && result.value === true)) {
-        await fetchContent()
         onClose()
         return
       }
       showNotice.success('shared.feedback.notifications.saved')
-      setPrevData(nextData)
       onSave?.(prevData, nextData)
       onClose()
     } catch (err) {
@@ -427,7 +330,7 @@ export const GroupsEditorViewer = (props: Props) => {
 
   return (
     <Dialog
-      open={open}
+      open
       onClose={onClose}
       maxWidth="xl"
       fullWidth
@@ -441,6 +344,7 @@ export const GroupsEditorViewer = (props: Props) => {
               <Button
                 variant="contained"
                 size="small"
+                disabled={!ready}
                 onClick={handleVisualizationToggle}
               >
                 {visualization
@@ -455,7 +359,7 @@ export const GroupsEditorViewer = (props: Props) => {
       <DialogContent
         sx={{ display: 'flex', width: 'auto', height: 'calc(100vh - 185px)' }}
       >
-        {visualization ? (
+        {!ready ? null : visualization ? (
           <>
             <List
               sx={{
@@ -1057,7 +961,7 @@ export const GroupsEditorViewer = (props: Props) => {
           {t('shared.actions.cancel')}
         </Button>
 
-        <Button onClick={handleSave} variant="contained">
+        <Button disabled={!ready} onClick={handleSave} variant="contained">
           {t('shared.actions.save')}
         </Button>
       </DialogActions>

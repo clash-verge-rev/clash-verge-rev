@@ -146,7 +146,7 @@ const ProfilePage = () => {
       await Promise.all([revalidateQuery(['getRuntimeLogs']), mutateProfiles()])
 
       await new Promise((resolve) => setTimeout(resolve, 500))
-      await onEnhance(false)
+      if (!(await onEnhance(false))) return
 
       showNotice.success(
         'profiles.page.feedback.notices.forceRefreshCompleted',
@@ -197,7 +197,7 @@ const ProfilePage = () => {
 
     const handleImportSuccess = async (noticeKey: string) => {
       showNotice.success(noticeKey)
-      setUrl('')
+      setUrl((current) => (current === url ? '' : current))
       await performRobustRefresh(prevCurrent)
     }
     try {
@@ -295,19 +295,21 @@ const ProfilePage = () => {
     if (canceled || !target || !isSortable(source)) return
 
     const { index: newIndex, initialIndex: oldIndex } = source.sortable
+    const activeId = profileItems[oldIndex]?.uid
+    if (activeId !== source.id) {
+      setProfileDndRevision((revision) => revision + 1)
+      return
+    }
     if (
-      oldIndex < 0 ||
       newIndex < 0 ||
-      oldIndex >= profileItems.length ||
       newIndex >= profileItems.length ||
       oldIndex === newIndex
     ) {
       return
     }
 
-    const activeId = profileItems[oldIndex]?.uid
     const overId = profileItems[newIndex]?.uid
-    if (activeId == null || overId == null || activeId === overId) return
+    if (overId == null || activeId === overId) return
 
     try {
       await mutate(() => reorderProfile(activeId, overId), {
@@ -328,7 +330,7 @@ const ProfilePage = () => {
   )
 
   const onEnhance = useLockFn(async (notifySuccess: boolean) => {
-    if (getProfileSwitch()) return
+    if (getProfileSwitch()) return false
 
     const currentProfiles = currentActivatings()
     setActivatings((prev) => [...new Set([...prev, ...currentProfiles])])
@@ -338,7 +340,7 @@ const ProfilePage = () => {
         id: 'enhance-profiles',
         errorNotice: false,
       })
-      if (!(result.ok && result.value === true)) return
+      if (!(result.ok && result.value === true)) return false
       mutateLogs().catch(console.error)
       if (notifySuccess) {
         showNotice.success(
@@ -346,8 +348,10 @@ const ProfilePage = () => {
           1000,
         )
       }
+      return true
     } catch (err: any) {
       showNotice.error(err, 3000)
+      return false
     } finally {
       setActivatings([])
     }
@@ -510,6 +514,7 @@ const ProfilePage = () => {
   const deleteSelectedProfiles = useLockFn(async () => {
     if (selectedProfiles.size === 0) return
 
+    const deleted: string[] = []
     try {
       const currentActivating =
         profiles.current && selectedProfiles.has(profiles.current)
@@ -523,6 +528,7 @@ const ProfilePage = () => {
           id: 'delete-profile',
           errorNotice: false,
         })
+        deleted.push(uid)
       }
 
       await mutateProfiles()
@@ -533,6 +539,16 @@ const ProfilePage = () => {
 
       showNotice.success('profiles.page.feedback.notifications.batchDeleted')
     } catch (err: any) {
+      if (deleted.length > 0) {
+        setSelectedProfiles((prev) => {
+          const remaining = new Set(prev)
+          for (const uid of deleted) remaining.delete(uid)
+          return remaining
+        })
+        if (deleted.length < selectedProfiles.size) {
+          Promise.all([mutateProfiles(), mutateLogs()]).catch(console.error)
+        }
+      }
       showNotice.error(err)
     } finally {
       setActivatings([])

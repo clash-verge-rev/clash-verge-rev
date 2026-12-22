@@ -1,72 +1,49 @@
 /* eslint-disable @eslint-react/set-state-in-effect */
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { showNotice } from '@/services/notice-service'
 
 interface UseEditorDocumentOptions {
   open: boolean
+  setOpen: (open: boolean) => void
   load: () => Promise<string>
 }
 
-export const useEditorDocument = ({ open, load }: UseEditorDocumentOptions) => {
+export const useEditorDocument = ({
+  open,
+  setOpen,
+  load,
+}: UseEditorDocumentOptions) => {
   const [value, setValue] = useState('')
   const [savedValue, setSavedValue] = useState('')
   const [loading, setLoading] = useState(true)
 
-  const resetDocumentState = useCallback(() => {
+  useEffect(() => {
+    let cancelled = false
     setValue('')
     setSavedValue('')
     setLoading(true)
-  }, [])
-
-  const applyLoadedValue = useCallback(
-    (nextValue: string | null | undefined) => {
-      const normalized = nextValue ?? ''
-      setValue(normalized)
-      setSavedValue(normalized)
-      return normalized
-    },
-    [],
-  )
-
-  const reload = useCallback(async () => {
-    setLoading(true)
-    try {
-      return applyLoadedValue(await load())
-    } catch (error) {
-      showNotice.error(error)
-      throw error
-    } finally {
-      setLoading(false)
-    }
-  }, [applyLoadedValue, load])
-
-  useEffect(() => {
-    let cancelled = false
-    resetDocumentState()
 
     if (!open) return
 
     load()
       .then((nextValue) => {
         if (cancelled) return
-        applyLoadedValue(nextValue)
+        const normalized = nextValue ?? ''
+        setValue(normalized)
+        setSavedValue(normalized)
+        setLoading(false)
       })
       .catch((error) => {
-        if (!cancelled) showNotice.error(error)
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
+        if (cancelled) return
+        setOpen(false)
+        showNotice.error(error)
       })
 
     return () => {
       cancelled = true
     }
-  }, [applyLoadedValue, load, open, resetDocumentState])
-
-  const markSaved = useCallback((nextValue: string) => {
-    setSavedValue(nextValue)
-  }, [])
+  }, [load, open, setOpen])
 
   const dirty = value !== savedValue
 
@@ -76,7 +53,6 @@ export const useEditorDocument = ({ open, load }: UseEditorDocumentOptions) => {
     savedValue,
     loading,
     dirty,
-    markSaved,
-    reload,
+    markSaved: setSavedValue,
   }
 }

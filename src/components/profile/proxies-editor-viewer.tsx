@@ -15,14 +15,7 @@ import {
   styled,
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import * as yaml from 'js-yaml'
-import {
-  startTransition,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BaseSearchBox, MonacoEditor } from '@/components/base'
@@ -38,6 +31,7 @@ import { parseYamlSafe } from '@/utils/yaml'
 
 import { type GroupedVirtualItem, useGroupedItems } from './grouped-items'
 import { GroupedVirtualList } from './grouped-virtual-list'
+import { useSequenceDraft } from './use-sequence-draft'
 
 interface Props {
   profileUid: string
@@ -50,22 +44,41 @@ interface Props {
 const hasValidName = (proxy: IProxyConfig) =>
   typeof proxy?.name === 'string' && proxy.name.length > 0
 
-export const ProxiesEditorViewer = (props: Props) => {
-  const { profileUid, property, open, onClose, onSave } = props
+const normalizeProxies = (config: ISeqProfileConfig | null) => ({
+  prepend: config?.prepend || [],
+  append: config?.append || [],
+  delete: config?.delete || [],
+})
+
+export const ProxiesEditorViewer = ({ open, ...props }: Props) =>
+  open ? <ProxiesEditor key={props.property} {...props} /> : null
+
+const ProxiesEditor = (props: Omit<Props, 'open'>) => {
+  const { profileUid, property, onClose, onSave } = props
   const { t } = useTranslation()
   const themeMode = useThemeMode()
   const editorRef = useRef<MonacoEditorInstance | null>(null)
-  const [prevData, setPrevData] = useState('')
-  const [currData, setCurrData] = useState('')
-  const [visualization, setVisualization] = useState(true)
   const [match, setMatch] = useState(() => (_: string) => true)
   const [proxyUri, setProxyUri] = useState<string>('')
+  const parseTimerRef = useRef<number | undefined>(undefined)
+  const [parsing, setParsing] = useState(false)
 
   const [proxyList, setProxyList] = useState<IProxyConfig[]>([])
-  const [prependSeq, setPrependSeq] = useState<IProxyConfig[]>([])
-  const [appendSeq, setAppendSeq] = useState<IProxyConfig[]>([])
-  const [deleteSeq, setDeleteSeq] = useState<string[]>([])
-  const hasLoadedSeqConfigRef = useRef(false)
+  const {
+    prevData,
+    ready,
+    getDraftText,
+    handleVisualizationToggle,
+    visualization,
+    currData,
+    setCurrData,
+    prependSeq,
+    appendSeq,
+    deleteSeq,
+    setPrependSeq,
+    setAppendSeq,
+    setDeleteSeq,
+  } = useSequenceDraft<IProxyConfig>(property, normalizeProxies)
 
   const items = useGroupedItems(
     prependSeq,
@@ -132,7 +145,7 @@ export const ProxiesEditorViewer = (props: Props) => {
     const lines = uris.trim().split('\n')
     let idx = 0
     const batchSize = 50
-    let parseTimer: number | undefined
+    if (lines.length > batchSize) setParsing(true)
 
     const parseBatch = () => {
       const end = Math.min(idx + batchSize, lines.length)
@@ -153,13 +166,11 @@ export const ProxiesEditorViewer = (props: Props) => {
         }
       }
       if (idx < lines.length) {
-        parseTimer = window.setTimeout(parseBatch, 0)
+        parseTimerRef.current = window.setTimeout(parseBatch, 0)
       } else {
-        if (parseTimer !== undefined) {
-          clearTimeout(parseTimer)
-          parseTimer = undefined
-        }
-        cb(proxies)
+        if (proxies.length) cb(proxies)
+        parseTimerRef.current = undefined
+        setParsing(false)
       }
     }
     parseBatch()
@@ -174,94 +185,13 @@ export const ProxiesEditorViewer = (props: Props) => {
     setProxyList(originProxiesObj?.proxies || [])
   }, [profileUid])
 
-  const fetchContent = useCallback(async () => {
-    hasLoadedSeqConfigRef.current = false
-    const data = await readProfileFile(property)
-    const obj = parseYamlSafe(data) as ISeqProfileConfig | null | undefined
-
-    setPrevData(data)
-    setCurrData(data)
-
-    if (obj === undefined) {
-      setVisualization(false)
-      return
-    }
-
-    setPrependSeq(obj?.prepend || [])
-    setAppendSeq(obj?.append || [])
-    setDeleteSeq(obj?.delete || [])
-    hasLoadedSeqConfigRef.current = true
-  }, [property])
-
-  const handleVisualizationToggle = () => {
-    if (visualization) {
-      setVisualization(false)
-      return
-    }
-
-    const obj = parseYamlSafe(currData) as ISeqProfileConfig | null | undefined
-    if (obj === undefined) {
-      hasLoadedSeqConfigRef.current = false
-      return
-    }
-
-    hasLoadedSeqConfigRef.current = true
-    startTransition(() => {
-      setPrependSeq(obj?.prepend ?? [])
-      setAppendSeq(obj?.append ?? [])
-      setDeleteSeq(obj?.delete ?? [])
-    })
-    setVisualization(true)
-  }
-
   useEffect(() => {
-    if (
-      !hasLoadedSeqConfigRef.current ||
-      !(prependSeq && appendSeq && deleteSeq)
-    ) {
-      return
-    }
-
-    const serialize = () => {
-      if (!hasLoadedSeqConfigRef.current) {
-        return
-      }
-
-      try {
-        setCurrData(
-          yaml.dump(
-            { prepend: prependSeq, append: appendSeq, delete: deleteSeq },
-            { forceQuotes: true },
-          ),
-        )
-      } catch (e) {
-        console.warn('[ProxiesEditorViewer] yaml.dump failed:', e)
-      }
-    }
-    let idleId: number | undefined
-    let timeoutId: number | undefined
-    if (window.requestIdleCallback) {
-      idleId = window.requestIdleCallback(serialize)
-    } else {
-      timeoutId = window.setTimeout(serialize, 0)
-    }
-    return () => {
-      if (idleId !== undefined && window.cancelIdleCallback) {
-        window.cancelIdleCallback(idleId)
-      }
-      if (timeoutId !== undefined) {
-        clearTimeout(timeoutId)
-      }
-    }
-  }, [prependSeq, appendSeq, deleteSeq])
-
-  useEffect(() => {
-    if (!open) return
-    Promise.all([fetchContent(), fetchProfile()]).catch(showNotice.error)
-  }, [fetchContent, fetchProfile, open])
+    void fetchProfile().catch(showNotice.error)
+  }, [fetchProfile])
 
   useEffect(() => {
     return () => {
+      window.clearTimeout(parseTimerRef.current)
       editorRef.current?.dispose()
       editorRef.current = null
     }
@@ -269,17 +199,17 @@ export const ProxiesEditorViewer = (props: Props) => {
 
   const handleSave = useLockFn(async () => {
     try {
-      const result = await mutate(() => saveProfileFile(property, currData), {
+      const nextData = getDraftText()
+      const result = await mutate(() => saveProfileFile(property, nextData), {
         id: `save-profile-file:${property}`,
         errorNotice: false,
       })
       if (!(result.ok && result.value === true)) {
-        await fetchContent()
         onClose()
         return
       }
       showNotice.success('shared.feedback.notifications.saved')
-      onSave?.(prevData, currData)
+      onSave?.(prevData, nextData)
       onClose()
     } catch (err) {
       showNotice.error(err)
@@ -288,7 +218,7 @@ export const ProxiesEditorViewer = (props: Props) => {
 
   return (
     <Dialog
-      open={open}
+      open
       onClose={onClose}
       maxWidth="xl"
       fullWidth
@@ -302,6 +232,7 @@ export const ProxiesEditorViewer = (props: Props) => {
               <Button
                 variant="contained"
                 size="small"
+                disabled={!ready || parsing}
                 onClick={handleVisualizationToggle}
               >
                 {visualization
@@ -316,7 +247,7 @@ export const ProxiesEditorViewer = (props: Props) => {
       <DialogContent
         sx={{ display: 'flex', width: 'auto', height: 'calc(100vh - 185px)' }}
       >
-        {visualization ? (
+        {!ready ? null : visualization ? (
           <>
             <List
               sx={{
@@ -348,6 +279,7 @@ export const ProxiesEditorViewer = (props: Props) => {
                 <Button
                   fullWidth
                   variant="contained"
+                  disabled={parsing}
                   startIcon={<VerticalAlignTopRounded />}
                   onClick={() => {
                     handleParseAsync((proxies) => {
@@ -362,6 +294,7 @@ export const ProxiesEditorViewer = (props: Props) => {
                 <Button
                   fullWidth
                   variant="contained"
+                  disabled={parsing}
                   startIcon={<VerticalAlignBottomRounded />}
                   onClick={() => {
                     handleParseAsync((proxies) => {
@@ -426,7 +359,11 @@ export const ProxiesEditorViewer = (props: Props) => {
           {t('shared.actions.cancel')}
         </Button>
 
-        <Button onClick={handleSave} variant="contained">
+        <Button
+          disabled={!ready || parsing}
+          onClick={handleSave}
+          variant="contained"
+        >
           {t('shared.actions.save')}
         </Button>
       </DialogActions>

@@ -50,6 +50,7 @@ export const ProfileMore = (props: Props) => {
   const loadDocument = useCallback(() => readProfileFile(id), [id])
   const document = useEditorDocument({
     open: fileOpen,
+    setOpen: setFileOpen,
     load: loadDocument,
   })
 
@@ -95,19 +96,17 @@ export const ProfileMore = (props: Props) => {
     lineHeight: 1,
   }
 
-  const handleSave = useLockFn(async () => {
+  const handleSave = async () => {
     const currentValue = document.value
     const result = await mutate(() => saveProfileFile(id, currentValue), {
       id: `save-profile-file:${id}`,
       errorNotice: false,
     })
-    if (!(result.ok && result.value === true)) {
-      await document.reload()
-      return
-    }
+    if (!result.ok || !result.value) return false
     onSave?.(document.savedValue, currentValue)
     document.markSaved(currentValue)
-  })
+    return true
+  }
 
   const { setValue } = document
   const handleResetToDefault = useCallback(() => {

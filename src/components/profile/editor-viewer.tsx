@@ -42,7 +42,7 @@ export interface EditorViewerProps {
   dirty?: boolean
   saveDisabled?: boolean
   onChange?: (value: string) => void
-  onSave?: () => void | Promise<void>
+  onSave?: () => void | Promise<void | boolean>
   onResetToDefault?: () => void
   onClose: () => void
   onValidate?: (markers: MonacoMarker[]) => void
@@ -91,7 +91,17 @@ export const EditorViewer = ({
   const handleSave = useLockFn(async () => {
     try {
       if (!readOnly) {
-        await onSave?.()
+        const model = editorRef.current?.getModel()
+        const version = model?.getVersionId()
+        const saved = await onSave?.()
+        if (
+          saved === false ||
+          !model ||
+          model !== editorRef.current?.getModel() ||
+          version !== model.getVersionId()
+        ) {
+          return
+        }
       }
       onClose()
     } catch (error) {

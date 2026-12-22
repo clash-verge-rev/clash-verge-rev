@@ -328,14 +328,17 @@ const ProfileItemBase = (props: ProfileItemProps) => {
 
   const profileDocument = useEditorDocument({
     open: fileOpen,
+    setOpen: setFileOpen,
     load: loadProfileDocument,
   })
   const mergeDocument = useEditorDocument({
     open: mergeOpen,
+    setOpen: setMergeOpen,
     load: loadMergeDocument,
   })
   const scriptDocument = useEditorDocument({
     open: scriptOpen,
+    setOpen: setScriptOpen,
     load: loadScriptDocument,
   })
 
@@ -592,36 +595,32 @@ const ProfileItemBase = (props: ProfileItemProps) => {
     justifyContent: 'space-between',
   }
 
-  const handleSaveProfileDocument = useLockFn(async () => {
+  const handleSaveProfileDocument = async () => {
     const currentValue = profileDocument.value
     const result = await mutate(() => saveProfileFile(uid!, currentValue), {
       id: `save-profile-file:${uid}`,
       errorNotice: false,
     })
-    if (!(result.ok && result.value === true)) {
-      await profileDocument.reload()
-      return
-    }
+    if (!result.ok || !result.value) return false
     onSave?.(id, profileDocument.savedValue, currentValue)
     profileDocument.markSaved(currentValue)
-  })
+    return true
+  }
 
-  const handleSaveMergeDocument = useLockFn(async () => {
+  const handleSaveMergeDocument = async () => {
     const mergeUid = option?.merge ?? ''
     const currentValue = mergeDocument.value
     const result = await mutate(() => saveProfileFile(mergeUid, currentValue), {
       id: `save-profile-file:${mergeUid}`,
       errorNotice: false,
     })
-    if (!(result.ok && result.value === true)) {
-      await mergeDocument.reload()
-      return
-    }
+    if (!result.ok || !result.value) return false
     onSave?.(id, mergeDocument.savedValue, currentValue)
     mergeDocument.markSaved(currentValue)
-  })
+    return true
+  }
 
-  const handleSaveScriptDocument = useLockFn(async () => {
+  const handleSaveScriptDocument = async () => {
     const scriptUid = option?.script ?? ''
     const currentValue = scriptDocument.value
     const result = await mutate(
@@ -631,13 +630,11 @@ const ProfileItemBase = (props: ProfileItemProps) => {
         errorNotice: false,
       },
     )
-    if (!(result.ok && result.value === true)) {
-      await scriptDocument.reload()
-      return
-    }
+    if (!result.ok || !result.value) return false
     onSave?.(id, scriptDocument.savedValue, currentValue)
     scriptDocument.markSaved(currentValue)
-  })
+    return true
+  }
 
   return (
     <Box ref={setElement} sx={{ position: 'relative', borderRadius: '8px' }}>
