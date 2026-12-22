@@ -12,7 +12,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { useTrafficGraphDataEnhanced } from '@/hooks/use-traffic-monitor'
+import { useTrafficMonitorEnhanced } from '@/hooks/use-traffic-monitor'
 import { useVerge } from '@/hooks/use-verge'
 import parseTraffic from '@/utils/parse-traffic'
 import {
@@ -1007,8 +1007,7 @@ export const EnhancedCanvasTrafficGraph = memo(
       [computeYScale, scheduleDrawGraph],
     )
 
-    const { requestRange } = useTrafficGraphDataEnhanced({
-      subscribe: false,
+    const { requestRange } = useTrafficMonitorEnhanced({
       onSnapshot: handleSnapshot,
     })
 

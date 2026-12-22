@@ -28,9 +28,7 @@ const shouldSkipDuplicateTraffic = (traffic: Traffic) => {
 export const useTrafficData = (options?: { enabled?: boolean }) => {
   const enabled = options?.enabled ?? true
 
-  const {
-    graphData: { appendData },
-  } = useTrafficMonitorEnhanced({ subscribe: false, enabled })
+  const { appendData } = useTrafficMonitorEnhanced({ enabled })
   const { response, refresh } = useMihomoWsSubscription<ITrafficItem, Traffic>({
     subscriptionKey: enabled ? 'getClashTraffic' : null,
     fallbackData: FALLBACK_TRAFFIC,

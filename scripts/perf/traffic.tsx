@@ -13,9 +13,7 @@ setPreloadConfig({
 } as IVergeConfig)
 await initializeLanguage('en')
 export function Replay() {
-  const {
-    graphData: { appendData },
-  } = useTrafficMonitorEnhanced({ subscribe: false })
+  const { appendData } = useTrafficMonitorEnhanced()
   useEffect(() => {
     let received = 0,
       previous = 0,

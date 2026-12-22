@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { Traffic } from 'tauri-plugin-mihomo-api'
 
 import { useVisibility } from '@/hooks/use-visibility'
@@ -142,37 +142,17 @@ const getWorkerClient = () => {
   return workerClient
 }
 
-const EMPTY_STATS: ISamplerStats = {
-  rawBufferSize: 0,
-  compressedBufferSize: 0,
-  compressionQueueSize: 0,
-  totalMemoryPoints: 0,
-}
-
-const EMPTY_DATA: ITrafficDataPoint[] = []
-
 export const useTrafficMonitorEnhanced = (options?: {
-  subscribe?: boolean
   enabled?: boolean
   onSnapshot?: (message: ITrafficWorkerSnapshotMessage) => void
 }) => {
-  const subscribeToSnapshots = options?.subscribe ?? true
   const enabled = options?.enabled ?? true
   const onSnapshot = options?.onSnapshot
   const hasOnSnapshot = Boolean(onSnapshot)
   const isVisible = useVisibility()
-  const [latestSnapshot, setLatestSnapshot] = useState<{
-    dataPoints: ITrafficDataPoint[]
-    samplerStats: ISamplerStats
-  }>({
-    dataPoints: [],
-    samplerStats: EMPTY_STATS,
-  })
 
   const clientRef = useRef<TrafficWorkerClient | null>(getWorkerClient())
   const currentRangeRef = useRef<number>(WORKER_CONFIG.defaultRangeMinutes)
-  const isVisibleRef = useRef(isVisible)
-  isVisibleRef.current = isVisible
   const onSnapshotRef = useRef(onSnapshot)
   onSnapshotRef.current = onSnapshot
 
@@ -186,14 +166,9 @@ export const useTrafficMonitorEnhanced = (options?: {
     client.start(currentRangeRef.current)
 
     let unsubscribe: (() => void) | undefined
-    if (subscribeToSnapshots || hasOnSnapshot) {
+    if (hasOnSnapshot) {
       unsubscribe = client.onSnapshot((message) => {
         onSnapshotRef.current?.(message)
-        if (!subscribeToSnapshots || !isVisibleRef.current) return
-        setLatestSnapshot({
-          dataPoints: message.dataPoints,
-          samplerStats: message.samplerStats,
-        })
       })
     }
 
@@ -204,13 +179,13 @@ export const useTrafficMonitorEnhanced = (options?: {
         client.stop()
       }
     }
-  }, [enabled, subscribeToSnapshots, hasOnSnapshot])
+  }, [enabled, hasOnSnapshot])
 
   useEffect(() => {
-    if (enabled && isVisible && (subscribeToSnapshots || hasOnSnapshot)) {
+    if (enabled && isVisible && hasOnSnapshot) {
       clientRef.current?.requestSnapshot()
     }
-  }, [enabled, subscribeToSnapshots, hasOnSnapshot, isVisible])
+  }, [enabled, hasOnSnapshot, isVisible])
 
   const appendData = useCallback(
     (traffic: Traffic) => {
@@ -229,25 +204,5 @@ export const useTrafficMonitorEnhanced = (options?: {
     [enabled],
   )
 
-  return {
-    graphData: {
-      dataPoints: enabled ? latestSnapshot.dataPoints : EMPTY_DATA,
-      requestRange,
-      appendData,
-    },
-    samplerStats: latestSnapshot.samplerStats,
-  }
-}
-
-export const useTrafficGraphDataEnhanced = (options?: {
-  subscribe?: boolean
-  enabled?: boolean
-  onSnapshot?: (message: ITrafficWorkerSnapshotMessage) => void
-}) => {
-  const { graphData, samplerStats } = useTrafficMonitorEnhanced(options)
-
-  return {
-    ...graphData,
-    samplerStats,
-  }
+  return { requestRange, appendData }
 }

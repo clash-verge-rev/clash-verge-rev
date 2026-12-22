@@ -33,7 +33,7 @@ const LogPage = () => {
   const { searchState, match, onSearch } = usePageSearch('logs')
   const {
     response: { data: logData },
-    refreshGetClashLog,
+    clearLogs,
   } = useLogData({ enabled: pageVisible })
 
   const filterLogs = useMemo(() => {
@@ -136,13 +136,7 @@ const LogPage = () => {
             />
           </IconButton>
 
-          <Button
-            size="small"
-            variant="contained"
-            onClick={() => {
-              refreshGetClashLog(true)
-            }}
-          >
+          <Button size="small" variant="contained" onClick={clearLogs}>
             {t('shared.actions.clear')}
           </Button>
         </Box>
