@@ -12,7 +12,7 @@ use chrono::Utc;
 use clash_verge_logging::{Type, logging};
 use reqwest_dav::list_cmd::ListFile;
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tokio::fs;
 use tristr::alias::String;
 
@@ -92,22 +92,15 @@ async fn finalize_restored_verge_config(
 
 #[tracing::instrument(skip_all, level = "info")]
 pub async fn create_backup_and_upload_webdav() -> Result<()> {
-    let (file_name, temp_file_path) = backup::create_backup().await.map_err(|err| {
+    let (file_name, temp) = backup::create_backup().await.map_err(|err| {
         logging!(error, Type::Backup, "Failed to create backup: {err:#}");
         err
     })?;
 
-    if let Err(err) = backup::WebDavClient::global()
-        .upload(temp_file_path.clone(), file_name)
-        .await
-    {
+    if let Err(err) = backup::WebDavClient::global().upload(temp.path(), file_name).await {
         logging!(error, Type::Backup, "Failed to upload to WebDAV: {err:#}");
         backup::WebDavClient::global().reset();
         return Err(err);
-    }
-
-    if let Err(err) = temp_file_path.remove_if_exists().await {
-        logging!(warn, Type::Backup, "Failed to remove temp file: {err:#}");
     }
 
     Ok(())
@@ -191,7 +184,7 @@ pub async fn create_local_backup_with_namer<F>(namer: F) -> Result<String>
 where
     F: FnOnce(&str) -> String,
 {
-    let (file_name, temp_file_path) = backup::create_backup().await.map_err(|err| {
+    let (file_name, temp) = backup::create_backup().await.map_err(|err| {
         logging!(error, Type::Backup, "Failed to create local backup: {err:#}");
         err
     })?;
@@ -200,20 +193,13 @@ where
     let final_name = namer(file_name.as_str());
     let target_path = backup_dir.join(final_name.as_str());
 
-    if let Err(err) = move_file(temp_file_path.clone(), target_path.clone()).await {
+    if let Err(err) = move_file(temp.path(), &target_path).await {
         logging!(
             error,
             Type::Backup,
             "Failed to move local backup file to {}: {err:#}",
             target_path.display()
         );
-        if let Err(clean_err) = temp_file_path.remove_if_exists().await {
-            logging!(
-                warn,
-                Type::Backup,
-                "Failed to remove temp backup file after move error: {clean_err:#}"
-            );
-        }
         return Err(err);
     }
 
@@ -265,12 +251,12 @@ pub async fn import_local_backup(source: String) -> Result<String> {
     Ok(file_name.to_string().into())
 }
 
-async fn move_file(from: PathBuf, to: PathBuf) -> Result<()> {
+async fn move_file(from: &Path, to: &Path) -> Result<()> {
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent).await?;
     }
 
-    match fs::rename(&from, &to).await {
+    match fs::rename(from, to).await {
         Ok(_) => Ok(()),
         Err(rename_err) => {
             logging!(
@@ -278,10 +264,10 @@ async fn move_file(from: PathBuf, to: PathBuf) -> Result<()> {
                 Type::Backup,
                 "Failed to rename backup file directly, fallback to copy/remove: {rename_err}"
             );
-            fs::copy(&from, &to)
+            fs::copy(from, to)
                 .await
                 .map_err(|err| anyhow!("Failed to copy backup file: {err:#}"))?;
-            fs::remove_file(&from)
+            fs::remove_file(from)
                 .await
                 .map_err(|err| anyhow!("Failed to remove temp backup file: {err:#}"))?;
             Ok(())

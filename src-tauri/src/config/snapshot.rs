@@ -25,6 +25,10 @@ async fn capture_files(paths: &[PathBuf]) -> Result<Vec<FileSnapshot>> {
     Ok(snapshots)
 }
 
+pub(crate) async fn capture_verge_file() -> Result<Vec<FileSnapshot>> {
+    capture_files(&[dirs::verge_path()?]).await
+}
+
 pub(crate) async fn capture_config_files() -> Result<Vec<FileSnapshot>> {
     let runtime_path = dirs::app_home_dir()?.join(crate::constants::files::RUNTIME_CONFIG);
     capture_files(&[dirs::clash_path()?, dirs::verge_path()?, runtime_path]).await

@@ -5,7 +5,7 @@ use crate::{
 use clash_verge_config_render::{ChainItem, ChainType, SeqMap};
 use parking_lot::Mutex;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::SystemTime;
 use tokio::fs;
@@ -16,16 +16,32 @@ struct CachedChain {
     item: Arc<ChainItem>,
 }
 
-static CHAIN_CACHE: LazyLock<Mutex<HashMap<PathBuf, CachedChain>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+#[derive(Default)]
+struct ChainCache {
+    entries: HashMap<PathBuf, CachedChain>,
+    generation: u64,
+}
+
+static CHAIN_CACHE: LazyLock<Mutex<ChainCache>> = LazyLock::new(Mutex::default);
+
+pub(crate) fn invalidate_chain_item(path: &Path) {
+    let removed = {
+        let mut cache = CHAIN_CACHE.lock();
+        cache.generation = cache.generation.wrapping_add(1);
+        cache.entries.remove(path)
+    };
+    drop(removed);
+}
 
 pub(super) async fn load_chain_item(item: &PrfItem) -> Option<Arc<ChainItem>> {
     let itype = item.itype.as_ref()?.as_str();
     let file = item.file.as_ref()?;
     let path = dirs::app_profiles_dir().ok()?.join(file.as_str());
 
+    let generation = CHAIN_CACHE.lock().generation;
     let meta = fs::metadata(&path).await.ok()?;
     let (mtime, len) = (meta.modified().ok()?, meta.len());
-    if let Some(cached) = CHAIN_CACHE.lock().get(&path)
+    if let Some(cached) = CHAIN_CACHE.lock().entries.get(&path)
         && cached.mtime == mtime
         && cached.len == len
     {
@@ -50,13 +66,20 @@ pub(super) async fn load_chain_item(item: &PrfItem) -> Option<Arc<ChainItem>> {
         data,
     });
 
-    CHAIN_CACHE.lock().insert(
-        path,
-        CachedChain {
-            mtime,
-            len,
-            item: Arc::clone(&loaded),
-        },
-    );
+    let removed = {
+        let mut cache = CHAIN_CACHE.lock();
+        if cache.generation != generation {
+            return Some(loaded);
+        }
+        cache.entries.insert(
+            path,
+            CachedChain {
+                mtime,
+                len,
+                item: Arc::clone(&loaded),
+            },
+        )
+    };
+    drop(removed);
     Some(loaded)
 }

@@ -259,13 +259,11 @@ impl Config {
             config.insert(MIXED_PORT_KEY.into(), port.into());
         }
 
-        Self::runtime().await.edit_draft(|d| {
-            *d = IRuntime {
-                config: Some(config),
-                dns_override: Some(dns_override),
-                exists_keys,
-                chain_logs: logs,
-            }
+        Self::runtime().await.replace_draft(IRuntime {
+            config: Some(config),
+            dns_override: Some(dns_override),
+            exists_keys,
+            chain_logs: logs,
         });
 
         Ok(())

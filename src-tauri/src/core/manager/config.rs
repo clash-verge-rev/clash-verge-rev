@@ -164,13 +164,11 @@ impl CoreManager {
         let runtime_path = dirs::app_home_dir()?.join(RUNTIME_CONFIG);
         let clash_config = &Config::clash().await.latest_arc().0;
 
-        Config::runtime().await.edit_draft(|d| {
-            *d = IRuntime {
-                config: Some(clash_config.to_owned()),
-                dns_override: None,
-                exists_keys: HashSet::new(),
-                chain_logs: Default::default(),
-            }
+        Config::runtime().await.replace_draft(IRuntime {
+            config: Some(clash_config.to_owned()),
+            dns_override: None,
+            exists_keys: HashSet::new(),
+            chain_logs: Default::default(),
         });
 
         let yaml = mihomo_yaml::serialize(clash_config)?;

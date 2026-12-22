@@ -2,6 +2,7 @@ mod chain;
 pub(crate) mod proxy_chain;
 mod tailscale;
 
+pub(crate) use self::chain::invalidate_chain_item;
 use self::chain::load_chain_item;
 use crate::core::handle::Handle;
 use crate::core::notify::NoticeStatus;
@@ -72,6 +73,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
 
     ConfigValues {
         render: RenderSettings {
+            compute_prepend_end: tailscale.is_some(),
             clash_config,
             enable_tun,
             enable_builtin,

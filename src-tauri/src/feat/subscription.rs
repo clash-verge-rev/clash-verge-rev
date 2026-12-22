@@ -118,7 +118,7 @@ async fn perform_profile_update(
             let current = snapshot.get_item(uid)?;
             current.check_remote_source(url)?;
             let refresh = prepare_remote_refresh(downloaded, options).await?;
-            save_remote_refresh(uid, url, refresh).await?;
+            save_remote_refresh(uid, url, profile_options, refresh).await?;
             if !matches!(strategy, Strategy::Configured) {
                 handle::Handle::notice(NoticeStatus::UpdateWithClashProxy, profile_name.as_str());
             }

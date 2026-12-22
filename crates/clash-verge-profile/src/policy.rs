@@ -125,13 +125,28 @@ impl PrfItem {
         extra: Option<PrfExtra>,
         home: Option<String>,
         updated: usize,
+        started: Option<&PrfOption>,
         option: &PrfOption,
     ) -> Result<(), ProfileSourceChanged> {
         self.check_remote_source(url)?;
         self.extra = extra;
         self.home = home;
         self.updated = Some(updated);
-        self.option = PrfOption::merge(self.option.as_ref(), Some(option));
+        let current = self.option.get_or_insert_default();
+        macro_rules! refresh_field {
+            ($field:ident) => {
+                if current.$field.as_ref() == started.and_then(|o| o.$field.as_ref()) {
+                    patch_opt_field!(current, option, $field);
+                }
+            };
+        }
+        refresh_field!(allow_auto_update);
+        refresh_field!(update_interval);
+        refresh_field!(merge);
+        refresh_field!(script);
+        refresh_field!(rules);
+        refresh_field!(proxies);
+        refresh_field!(groups);
         Ok(())
     }
 }
@@ -215,13 +230,17 @@ mod tests {
         item.url = Some("new".into());
         assert!(matches!(item.remote_update(false), Ok(RemoteUpdate::Disabled)));
         assert!(matches!(item.remote_update(true), Ok(RemoteUpdate::Fetch(url)) if url == "new"));
-        let options = PrfOption::for_remote(item.option.as_ref(), Some(60));
+        let started = item.option.clone();
+        let options = PrfOption::for_remote(started.as_ref(), Some(60));
         assert_eq!(options.update_interval, Some(0));
         assert_eq!(options.allow_auto_update, Some(false));
         assert_eq!(options.timeout_seconds, None);
-        assert!(item.apply_remote_refresh("old", None, None, 1, &options).is_err());
+        assert!(
+            item.apply_remote_refresh("old", None, None, 1, started.as_ref(), &options)
+                .is_err()
+        );
         assert_eq!(item.home.as_deref(), Some("old"));
-        item.apply_remote_refresh("new", None, None, 2, &options)?;
+        item.apply_remote_refresh("new", None, None, 2, started.as_ref(), &options)?;
         assert!(item.home.is_none());
         assert_eq!(item.updated, Some(2));
         assert_eq!(item.option.as_ref().and_then(|o| o.timeout_seconds), Some(5));

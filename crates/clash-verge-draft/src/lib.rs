@@ -78,6 +78,12 @@ impl<T: Clone> Draft<T> {
         result
     }
 
+    pub fn replace_draft(&self, value: T) {
+        let next = Arc::new(Box::new(value));
+        let previous = self.inner.data.lock().1.replace(next);
+        drop(previous);
+    }
+
     /// Commits and clears the draft.
     #[inline]
     pub fn apply(&self) {

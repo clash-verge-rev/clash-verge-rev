@@ -48,6 +48,7 @@ pub enum ChainType {
 
 #[derive(Debug)]
 pub struct RenderSettings {
+    pub compute_prepend_end: bool,
     pub clash_config: Mapping,
     pub enable_tun: bool,
     pub enable_builtin: bool,
@@ -744,6 +745,7 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
     execute_script: impl Fn(String, serde_json::Value, String) -> Fut + Send + Sync,
 ) -> RenderedConfig {
     let RenderSettings {
+        compute_prepend_end,
         clash_config,
         enable_tun,
         enable_builtin,
@@ -810,7 +812,7 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
     let config = cleanup_proxy_groups(config);
     let config = use_sort(config);
     let prepend_end = match &profile.rules_item.data {
-        ChainType::Rules(rules) => seq::prepend_end(&config, &rules.prepend),
+        ChainType::Rules(rules) if compute_prepend_end => seq::prepend_end(&config, &rules.prepend),
         _ => 0,
     };
 

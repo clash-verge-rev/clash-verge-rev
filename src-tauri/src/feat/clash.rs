@@ -8,7 +8,7 @@ use crate::{
     utils,
 };
 use bytes::BytesMut;
-use clash_verge_logging::{Type, logging};
+use clash_verge_logging::{Type, logging, logging_error};
 use clash_verge_network::build_webpki_rooted_tls_config;
 use serde_yaml_ng::{Mapping, Value};
 use std::sync::{Arc, LazyLock};
@@ -82,7 +82,7 @@ pub async fn change_clash_mode(mode: String) -> Result<(), String> {
     };
     if save_result.is_ok() {
         announce(Refresh::Clash);
-        tray::Tray::global().update_menu_and_icon().await;
+        logging_error!(Type::Tray, tray::Tray::global().update_menu().await);
     }
 
     let is_auto_close_connection = Config::verge().await.data_arc().auto_close_connection.unwrap_or(false);

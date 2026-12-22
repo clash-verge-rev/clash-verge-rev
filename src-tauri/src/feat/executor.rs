@@ -3,7 +3,7 @@ use crate::core::notify::{Refresh, announce};
 use crate::{
     config::{
         Config, IVerge,
-        snapshot::{capture_config_files, restore_files},
+        snapshot::{capture_config_files, capture_verge_file, restore_files},
     },
     core::auto_backup,
     core::{
@@ -118,7 +118,12 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
         Patch::Clash(_) => DraftTransaction::begin(vec![&clash, &runtime])?,
     };
     let original_runtime = runtime.data_arc();
-    let mut snapshots = capture_config_files().await?;
+    let mut snapshots = match &patch {
+        Patch::Verge { persist: true, .. } if effects.before_commit.is_empty() && effects.after_commit.is_empty() => {
+            capture_verge_file().await?
+        }
+        _ => capture_config_files().await?,
+    };
     let empty = IVerge::default();
     let verge_patch = match &patch {
         Patch::Verge { patch, .. } => patch,
@@ -131,7 +136,7 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
     let result: Result<()> = async {
         for effect in effects.before_commit.iter().copied() {
             let result = Box::pin(ensure_effect(effect, verge_patch, manager, &update)).await;
-            if matches!(patch, Patch::Clash(_)) && matches!(effect, Effect::TrayMenu | Effect::TrayIcon) {
+            if matches!(patch, Patch::Clash(_)) && effect == Effect::TrayMenu {
                 // Tray failures must not reject an applied Clash mode change.
                 logging_error!(Type::Tray, result);
             } else {

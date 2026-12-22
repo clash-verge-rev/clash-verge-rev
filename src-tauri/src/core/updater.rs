@@ -12,6 +12,7 @@ use tauri_plugin_updater::{Update, UpdaterExt as _};
 use tokio_util::sync::CancellationToken;
 
 pub struct SilentUpdater {
+    install_lock: tokio::sync::Mutex<()>,
     manual_cancel: Mutex<Option<CancellationToken>>,
     background_cancel: Mutex<Option<CancellationToken>>,
     download_lock: tokio::sync::Mutex<()>,
@@ -30,6 +31,7 @@ singleton!(SilentUpdater, SILENT_UPDATER);
 impl SilentUpdater {
     const fn new() -> Self {
         Self {
+            install_lock: tokio::sync::Mutex::const_new(()),
             manual_cancel: Mutex::new(None),
             background_cancel: Mutex::new(None),
             download_lock: tokio::sync::Mutex::const_new(()),
@@ -275,9 +277,12 @@ impl SilentUpdater {
     /// Installs verified bytes, dropping the cache first so a failure leaves nothing to
     /// re-trigger. A timeout abandons the await, not the detached install task; a successful
     /// Windows install exits the process inside the plugin (#2558).
-    async fn install(update: Update, bytes: Vec<u8>) -> Result<()> {
+    async fn install(update: Update, bytes: Vec<u8>, guard: tokio::sync::MutexGuard<'static, ()>) -> Result<()> {
         Self::delete_cache().await;
-        let install = tokio::task::spawn_blocking(move || update.install(&bytes));
+        let install = tokio::task::spawn_blocking(move || {
+            let _guard = guard;
+            update.install(&bytes)
+        });
         match tokio::time::timeout(INSTALL_TIMEOUT, install).await {
             Ok(result) => Ok(result??),
             Err(_) => Err(anyhow::anyhow!(
@@ -289,17 +294,17 @@ impl SilentUpdater {
     /// Installs `version` for the update dialog, reusing the cache when it holds that version;
     /// A changed offer must be confirmed again before downloading or installing it.
     pub async fn install_update(
-        &self,
+        &'static self,
         app_handle: &tauri::AppHandle,
         version: &str,
         on_event: impl Fn(DownloadEvent) + Sync,
     ) -> Result<InstallUpdateOutcome> {
+        let guard = self
+            .install_lock
+            .try_lock()
+            .context("an update install is already in progress")?;
         let cancel = CancellationToken::new();
-        {
-            let mut slot = self.manual_cancel.lock();
-            anyhow::ensure!(slot.is_none(), "an update install is already in progress");
-            *slot = Some(cancel.clone());
-        }
+        *self.manual_cancel.lock() = Some(cancel.clone());
         let prepared = tokio::select! {
             prepared = self.prepare_install(app_handle, version, &on_event) => Some(prepared),
             () = cancel.cancelled() => None,
@@ -317,8 +322,9 @@ impl SilentUpdater {
 
         logging!(info, Type::System, "Installing update v{version}...");
         on_event(DownloadEvent::Installing);
-        Self::install(update, bytes).await?;
-        Ok(InstallUpdateOutcome::Installed)
+        Self::install(update, bytes, guard)
+            .await
+            .map(|()| InstallUpdateOutcome::Installed)
     }
 
     async fn prepare_install(

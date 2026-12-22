@@ -97,7 +97,7 @@ pub struct Tray {
 }
 
 impl TrayState {
-    async fn get_tray_icon(verge: &IVerge) -> (bool, Cow<'_, [u8]>) {
+    async fn get_tray_icon(verge: &IVerge) -> Cow<'_, [u8]> {
         let tun_mode = verge.enable_tun_mode.unwrap_or(false) && crate::core::runstate::RUN_STATE.state().tun_capable();
         let system_mode = verge.enable_system_proxy.unwrap_or(false);
         let kind = if tun_mode {
@@ -110,7 +110,7 @@ impl TrayState {
         Self::load_icon(verge, kind).await
     }
 
-    async fn load_icon(verge: &IVerge, kind: IconKind) -> (bool, Cow<'_, [u8]>) {
+    async fn load_icon(verge: &IVerge, kind: IconKind) -> Cow<'_, [u8]> {
         let (custom_enabled, icon_name) = match kind {
             IconKind::Common => (verge.common_tray_icon.unwrap_or(false), "common"),
             IconKind::SysProxy => (verge.sysproxy_tray_icon.unwrap_or(false), "sysproxy"),
@@ -121,42 +121,34 @@ impl TrayState {
             && let Ok(Some(path)) = find_target_icons(icon_name)
             && let Ok(data) = fs::read(path).await
         {
-            return (true, Cow::Owned(data));
+            return Cow::Owned(data);
         }
 
         Self::default_icon(verge, kind)
     }
 
     #[allow(clippy::missing_const_for_fn)]
-    fn default_icon(verge: &IVerge, kind: IconKind) -> (bool, Cow<'_, [u8]>) {
+    fn default_icon(verge: &IVerge, kind: IconKind) -> Cow<'_, [u8]> {
         #[cfg(target_os = "macos")]
         {
             let is_mono = verge.tray_icon.as_deref().unwrap_or("monochrome") == "monochrome";
             if is_mono {
-                return (
-                    false,
-                    match kind {
-                        IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-mono.ico")),
-                        IconKind::SysProxy => {
-                            Cow::Borrowed(include_bytes!("../../../icons/tray-icon-sys-mono-new.ico"))
-                        }
-                        IconKind::Tun => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-tun-mono-new.ico")),
-                    },
-                );
+                return match kind {
+                    IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-mono.ico")),
+                    IconKind::SysProxy => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-sys-mono-new.ico")),
+                    IconKind::Tun => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-tun-mono-new.ico")),
+                };
             }
         }
 
         #[cfg(not(target_os = "macos"))]
         let _ = verge;
 
-        (
-            false,
-            match kind {
-                IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon.ico")),
-                IconKind::SysProxy => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-sys.ico")),
-                IconKind::Tun => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-tun.ico")),
-            },
-        )
+        match kind {
+            IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon.ico")),
+            IconKind::SysProxy => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-sys.ico")),
+            IconKind::Tun => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-tun.ico")),
+        }
     }
 }
 
@@ -303,7 +295,7 @@ impl Tray {
             return Ok(());
         };
 
-        let (_is_custom_icon, icon_bytes) = TrayState::get_tray_icon(verge).await;
+        let icon_bytes = TrayState::get_tray_icon(verge).await;
 
         let icon = Some(tray_image(&icon_bytes)?);
         #[cfg(target_os = "macos")]
@@ -391,12 +383,6 @@ impl Tray {
         Ok(())
     }
 
-    pub async fn update_menu_and_icon(&self) {
-        logging_error!(Type::Tray, self.update_menu().await);
-        let verge = Config::verge().await.data_arc();
-        logging_error!(Type::Tray, self.update_icon(&verge).await);
-    }
-
     async fn create_tray_from_handle(&self, app_handle: &AppHandle) -> Result<()> {
         if handle::Handle::global().is_exiting() {
             logging!(debug, Type::Tray, "应用正在退出，跳过托盘创建");
@@ -407,7 +393,7 @@ impl Tray {
 
         let verge = Config::verge().await.data_arc();
 
-        let icon_bytes = TrayState::get_tray_icon(&verge).await.1;
+        let icon_bytes = TrayState::get_tray_icon(&verge).await;
         let icon = tray_image(&icon_bytes)?;
 
         let builder = TrayIconBuilder::with_id(TRAY_ID);
@@ -486,6 +472,15 @@ fn create_profile_menu_item(
         .collect()
 }
 
+fn proxy_node_id(group: &str, node: &str) -> std::string::String {
+    format!("proxy_node:{}:{group}{node}", group.len())
+}
+
+fn parse_proxy_node_id(id: &str) -> Option<(&str, &str)> {
+    let (len, names) = id.strip_prefix("proxy_node:")?.split_once(':')?;
+    names.split_at_checked(len.parse().ok()?)
+}
+
 fn create_subcreate_proxy_menu_item(
     app_handle: &AppHandle,
     proxy_mode: &str,
@@ -517,7 +512,7 @@ fn create_subcreate_proxy_menu_item(
                     .iter()
                     .filter_map(|proxy_str| {
                         let is_selected = *proxy_str == now_proxy;
-                        let item_id = format!("proxy_{}_{}", group_name, proxy_str);
+                        let item_id = proxy_node_id(group_name, proxy_str);
 
                         let delay_text = proxy_nodes_data
                             .proxies
@@ -994,14 +989,9 @@ fn on_menu_event(_: &AppHandle, event: MenuEvent) {
                 };
                 feat::toggle_proxy_profile(profile_index.into()).await;
             }
-            id if id.starts_with("proxy_") => {
-                let rest = match id.strip_prefix("proxy_") {
-                    Some(r) => r,
-                    None => return,
-                };
-                let (group_name, proxy_name) = match rest.split_once('_') {
-                    Some((g, p)) => (g, p),
-                    None => return,
+            id if id.starts_with("proxy_node:") => {
+                let Some((group_name, proxy_name)) = parse_proxy_node_id(id) else {
+                    return;
                 };
                 if let Err(err) = feat::switch_proxy_node(group_name, proxy_name, false).await {
                     logging!(error, Type::Tray, "Failed to switch proxy: {err:#}");

@@ -61,6 +61,7 @@ pub(crate) async fn cleanup_profile_files(files: Vec<String>) {
                 path.display()
             );
         }
+        crate::enhance::invalidate_chain_item(&path);
     }
 }
 
@@ -200,10 +201,22 @@ pub(crate) async fn save_committed_profiles() -> Result<()> {
     with_profiles_edit(|profiles| async move { save_profiles(&profiles).await.map(|_| profiles) }).await
 }
 
-pub(crate) async fn save_remote_refresh(uid: &str, url: &str, refresh: RemoteProfileRefresh) -> Result<()> {
+pub(crate) async fn save_remote_refresh(
+    uid: &str,
+    url: &str,
+    started: Option<&clash_verge_profile::PrfOption>,
+    refresh: RemoteProfileRefresh,
+) -> Result<()> {
     with_profiles_edit(|mut profiles| async move {
         let profile = profiles.get_item_mut(uid)?;
-        profile.apply_remote_refresh(url, refresh.extra, refresh.home, refresh.updated, &refresh.option)?;
+        profile.apply_remote_refresh(
+            url,
+            refresh.extra,
+            refresh.home,
+            refresh.updated,
+            started,
+            &refresh.option,
+        )?;
         let file = profile
             .file
             .get_or_insert_with(|| format!("{}.yaml", help::get_uid("R")).into());
