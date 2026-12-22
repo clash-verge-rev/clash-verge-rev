@@ -68,7 +68,7 @@ const getValidReg = (isWindows: boolean) => {
   const separator = isWindows ? ';' : ','
   const rValid = String.raw`^(${rValidPart})(?:${separator}\s?(${rValidPart}))*${separator}?$`
 
-  return new RegExp(rValid)
+  return new RegExp(rValid, 'i')
 }
 
 const splitBypass = (value?: string) =>
@@ -87,6 +87,21 @@ const DEFAULT_BYPASS =
       : '127.0.0.1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,localhost,*.local,*.crashlytics.com,<local>'
 
 const DEFAULT_BYPASS_CHIPS = splitBypass(DEFAULT_BYPASS)
+
+const COMPACT_DEFAULT_BYPASS_CHIPS =
+  OS === 'windows'
+    ? [
+        ...DEFAULT_BYPASS_CHIPS.filter(
+          (item) => !/^172\.(1[6-9]|2\d|3[01])\.\*$/.test(item),
+        ).slice(0, 4),
+        '172.16.*–172.31.*',
+        ...DEFAULT_BYPASS_CHIPS.filter(
+          (item) =>
+            !['localhost', '127.*', '192.168.*', '10.*'].includes(item) &&
+            !/^172\.(1[6-9]|2\d|3[01])\.\*$/.test(item),
+        ),
+      ]
+    : DEFAULT_BYPASS_CHIPS
 
 const BYPASS_SEPARATOR = OS === 'windows' ? ';' : ','
 
@@ -151,6 +166,7 @@ const SysproxyViewerDialog = ({
   const [pacEditorValue, setPacEditorValue] = useState(DEFAULT_PAC)
   const [pacEditorSavedValue, setPacEditorSavedValue] = useState(DEFAULT_PAC)
   const [saving, setSaving] = useState(false)
+  const [showAllDefaults, setShowAllDefaults] = useState(false)
   const { verge, patchVerge, mutateVerge } = useVerge()
   const [hostOptions, setHostOptions] = useState<string[]>([])
 
@@ -197,11 +213,48 @@ const SysproxyViewerDialog = ({
       : '-'
   }, [embeddedServerPort, value.proxy_host])
 
+  const isRawBypassEmpty = (value.bypass ?? '').length === 0
+  const customBypassCount = useMemo(
+    () => splitBypass(value.bypass ?? undefined).length,
+    [value.bypass],
+  )
+  const defaultBypassCount = DEFAULT_BYPASS_CHIPS.length
+  const visibleDefaultChips = showAllDefaults
+    ? DEFAULT_BYPASS_CHIPS
+    : COMPACT_DEFAULT_BYPASS_CHIPS
+  const hasCollapsedDefaults =
+    COMPACT_DEFAULT_BYPASS_CHIPS.length < DEFAULT_BYPASS_CHIPS.length
+
+  const bypassSummary = useMemo(() => {
+    if (isRawBypassEmpty) {
+      return value.use_default
+        ? t('settings.modals.sysproxy.messages.effectiveDefaultOnly', {
+            defaultCount: defaultBypassCount,
+          })
+        : t('settings.modals.sysproxy.messages.effectiveDefaultFallback', {
+            defaultCount: defaultBypassCount,
+          })
+    }
+    if (value.use_default) {
+      return t('settings.modals.sysproxy.messages.effectiveMerged', {
+        total: defaultBypassCount + customBypassCount,
+        defaultCount: defaultBypassCount,
+        customCount: customBypassCount,
+      })
+    }
+    return t('settings.modals.sysproxy.messages.effectiveCustomOnly', {
+      customCount: customBypassCount,
+    })
+  }, [
+    customBypassCount,
+    defaultBypassCount,
+    isRawBypassEmpty,
+    t,
+    value.use_default,
+  ])
+
   const bypassError =
-    value.enable_bypass_check &&
-    !value.pac &&
-    !value.use_default &&
-    value.bypass
+    value.enable_bypass_check && !value.pac && value.bypass
       ? !validReg.test(value.bypass)
       : false
 
@@ -286,7 +339,6 @@ const SysproxyViewerDialog = ({
     if (
       value.enable_bypass_check &&
       !value.pac &&
-      !value.use_default &&
       value.bypass &&
       !validReg.test(value.bypass)
     ) {
@@ -536,20 +588,42 @@ const SysproxyViewerDialog = ({
               edge="end"
               disabled={!enabled}
               checked={value.use_default}
-              onChange={(_, e) => {
-                if (!e && !value.bypass) {
-                  const nextBypass = DEFAULT_BYPASS
-                  setValue((v) => ({
-                    ...v,
-                    use_default: e,
-                    bypass: nextBypass,
-                  }))
-                  return
-                }
-                setValue((v) => ({ ...v, use_default: e }))
-              }}
+              onChange={(_, e) => setValue((v) => ({ ...v, use_default: e }))}
             />
           </ListItem>
+        )}
+
+        {!value.pac && value.use_default && (
+          <Box sx={{ padding: '0 2px 6px' }}>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 0.5,
+              }}
+            >
+              <Typography variant="caption" color="text.secondary">
+                {t('settings.modals.sysproxy.fields.bypass')}
+              </Typography>
+              {hasCollapsedDefaults && (
+                <Button
+                  size="small"
+                  sx={{ minWidth: 'auto', padding: '0 4px', fontSize: 12 }}
+                  onClick={() => setShowAllDefaults((prev) => !prev)}
+                >
+                  {showAllDefaults
+                    ? t('settings.modals.sysproxy.actions.collapseDefaults')
+                    : t('settings.modals.sysproxy.actions.expandDefaults')}
+                </Button>
+              )}
+            </Box>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+              {visibleDefaultChips.map((item) => (
+                <Chip key={item} label={item} size="small" />
+              ))}
+            </Box>
+          </Box>
         )}
 
         {!value.pac && (
@@ -571,7 +645,7 @@ const SysproxyViewerDialog = ({
           </ListItem>
         )}
 
-        {!value.pac && !value.use_default && (
+        {!value.pac && (
           <BaseSplitChipEditor
             value={value.bypass ?? ''}
             separator={separator}
@@ -580,7 +654,7 @@ const SysproxyViewerDialog = ({
             helperText={
               bypassError
                 ? t('settings.modals.sysproxy.messages.invalidBypass')
-                : undefined
+                : bypassSummary
             }
             placeholder="localhost"
             ariaLabel={t('settings.modals.sysproxy.fields.proxyBypass')}
@@ -601,21 +675,6 @@ const SysproxyViewerDialog = ({
               </ListItem>
             )}
           />
-        )}
-
-        {!value.pac && value.use_default && (
-          <>
-            <ListItemText
-              primary={t('settings.modals.sysproxy.fields.bypass')}
-            />
-            <Box sx={{ padding: '0 2px 5px' }}>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                {DEFAULT_BYPASS_CHIPS.map((item) => (
-                  <Chip key={item} label={item} size="small" />
-                ))}
-              </Box>
-            </Box>
-          </>
         )}
 
         {value.pac && (

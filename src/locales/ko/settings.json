@@ -487,10 +487,16 @@
       "messages": {
         "durationTooShort": "프록시 데몬 지속시간은 1초 미만일 수 없습니다",
         "invalidBypass": "잘못된 우회 형식",
-        "invalidProxyHost": "잘못된 프록시 호스트 형식"
+        "invalidProxyHost": "잘못된 프록시 호스트 형식",
+        "effectiveMerged": "Effective: {{total}} entries ({{defaultCount}} default + {{customCount}} custom)",
+        "effectiveDefaultOnly": "Effective: {{defaultCount}} default entries",
+        "effectiveDefaultFallback": "Effective: {{defaultCount}} default entries (empty custom list falls back to defaults)",
+        "effectiveCustomOnly": "Effective: {{customCount}} custom entries"
       },
       "actions": {
-        "editPac": "PAC 편집"
+        "editPac": "PAC 편집",
+        "expandDefaults": "Show all",
+        "collapseDefaults": "Collapse"
       }
     },
     "tailscale": {

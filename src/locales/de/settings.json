@@ -487,10 +487,16 @@
       "messages": {
         "durationTooShort": "Das Intervall des Proxy-Daemons darf nicht weniger als 1 Sekunde betragen.",
         "invalidBypass": "Ungültiges Format für die Proxy-Umgehung",
-        "invalidProxyHost": "Ungültiges Format für den Proxy-Host"
+        "invalidProxyHost": "Ungültiges Format für den Proxy-Host",
+        "effectiveMerged": "Effective: {{total}} entries ({{defaultCount}} default + {{customCount}} custom)",
+        "effectiveDefaultOnly": "Effective: {{defaultCount}} default entries",
+        "effectiveDefaultFallback": "Effective: {{defaultCount}} default entries (empty custom list falls back to defaults)",
+        "effectiveCustomOnly": "Effective: {{customCount}} custom entries"
       },
       "actions": {
-        "editPac": "Bearbeiten PAC"
+        "editPac": "Bearbeiten PAC",
+        "expandDefaults": "Show all",
+        "collapseDefaults": "Collapse"
       }
     },
     "tailscale": {
