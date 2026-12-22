@@ -199,8 +199,9 @@ export const selectChainMembers = (
       (node) => node.recordId,
     ),
   )
+  const resolve = createMemberResolver(view)
   return group.members.flatMap((memberRef, memberIndex) => {
-    const member = resolveMember(view, memberRef)
+    const member = resolve(memberRef)
     return member.kind === 'node' && candidates.has(member.node.recordId)
       ? [{ memberIndex, member }]
       : []

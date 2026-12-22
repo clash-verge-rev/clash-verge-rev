@@ -19,7 +19,8 @@ export type DelaySnapshot = {
   of: (member: ResolvedProxyMember) => number
 }
 
-const hashKey = (name: string, group: string) => `${group ?? ''}::${name}`
+const hashKey = (name: string, group: string) =>
+  `${name.length}:${name}${group ?? ''}`
 
 export interface DelayUpdate {
   delay: number
@@ -301,13 +302,19 @@ class DelayManager {
       const url = this.getUrl(group)
       debugLog(`[DelayManager] 调用API测试延迟，代理: ${name}, URL: ${url}`)
 
-      const attempt = () =>
-        Promise.race([
-          this.unifiedDelayCheck(apiName, url, timeout, providerName),
-          new Promise<ProxyDelay>((resolve) => {
-            setTimeout(() => resolve({ delay: 0 }), timeout)
-          }),
-        ])
+      const attempt = async () => {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          return await Promise.race([
+            this.unifiedDelayCheck(apiName, url, timeout, providerName),
+            new Promise<ProxyDelay>((resolve) => {
+              timer = setTimeout(() => resolve({ delay: 0 }), timeout)
+            }),
+          ])
+        } finally {
+          clearTimeout(timer)
+        }
+      }
 
       let result = await attempt()
       if (classifyDelay(result.delay, timeout) === 'timeout') {
