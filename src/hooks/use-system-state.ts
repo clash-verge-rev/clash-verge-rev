@@ -18,7 +18,6 @@ const unknownRunState: RunState = {
   serviceNeedsAttention: false,
 }
 
-/** Event-driven run state; Rust owns all derived availability decisions. */
 export function useSystemState() {
   const { readRunState } = useAppReads()
   const snapshot = useRunState()
@@ -41,8 +40,6 @@ export function useAppUptime() {
   const { data: uptime = 0 } = useQuery({
     queryKey: appUptimeQueryKey,
     queryFn: getAppUptime,
-    // The wrapper maps staleTime to SWR's dedupingInterval, which drops
-    // refetchInterval ticks while it exceeds the interval.
     refetchInterval: 3000,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,

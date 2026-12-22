@@ -43,7 +43,6 @@ const retryWithBackoff = async <T>(
     }
   }
 }
-// Get current IP and geolocation information （refactored IP detection with service-specific mappings）
 interface IpInfo {
   ip: string
   country_code: string
@@ -58,13 +57,11 @@ interface IpInfo {
   timezone: string
 }
 
-// IP检测服务配置
 interface ServiceConfig {
   url: string
   mapping: (data: any) => IpInfo
 }
 
-// 可用的IP检测服务列表及字段映射
 const IP_CHECK_SERVICES: ServiceConfig[] = [
   {
     url: 'https://api.ip.sb/geoip',
@@ -253,11 +250,9 @@ const resolveIpProxy = async () => {
   }
 }
 
-// 获取当前IP和地理位置信息
 export const getIpInfo = async (): Promise<
   IpInfo & { lastFetchTs: number }
 > => {
-  // 配置参数
   const maxRetries = 2
   const serviceTimeout = 5000
 
@@ -310,7 +305,6 @@ export const getIpInfo = async (): Promise<
           if (data && data.ip) {
             debugLog(`IP检测成功，使用服务: ${service.url}`)
             return Object.assign(service.mapping(data), {
-              // use last fetch success timestamp
               lastFetchTs: Date.now(),
             })
           } else {

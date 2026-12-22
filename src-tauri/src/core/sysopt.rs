@@ -31,10 +31,8 @@ const fn proxy_apply_steps(sys_enabled: bool, auto_enabled: bool) -> [ProxyApply
     }
 }
 
-/// Maximum guard drain time before OS state is unknown.
 const GUARD_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Authoritative OS state after a failed proxy write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AuthoritativeState {
     /// No write is known to have landed.
@@ -43,13 +41,11 @@ enum AuthoritativeState {
     Unknown,
 }
 
-/// Choose state from reliable evidence that a write landed.
 fn authoritative_state(error: &anyhow::Error, earlier_step_completed: bool) -> AuthoritativeState {
     // Linux setter success is not reliable write evidence.
     authoritative_state_from(!cfg!(target_os = "linux"), error, earlier_step_completed)
 }
 
-/// Testable form with explicit write-evidence reliability.
 fn authoritative_state_from(
     write_evidence_is_reliable: bool,
     error: &anyhow::Error,
@@ -116,7 +112,6 @@ fn read_os_proxy_state(_sys: &Sysproxy, _auto: &Autoproxy) -> OsProxyState {
     classify_os_proxy_state(Err(anyhow::anyhow!("per-protocol proxy snapshots are macOS only")))
 }
 
-/// Disable, drain a racing guard if needed, then disable again.
 async fn disable_until_the_last_write_is_ours<Disable, DisableFuture, Drain, DrainFuture>(
     drained: bool,
     disable: Disable,
@@ -145,7 +140,6 @@ where
     disable().await
 }
 
-/// Return the first failure after logging every attempted write.
 fn first_failure<const N: usize>(attempts: [(&'static str, Result<()>); N]) -> Result<()> {
     let mut first: Option<anyhow::Error> = None;
     for (what, outcome) in attempts {
@@ -158,7 +152,6 @@ fn first_failure<const N: usize>(attempts: [(&'static str, Result<()>); N]) -> R
     first.map_or(Ok(()), Err)
 }
 
-/// Attempt to disable both proxy kinds even if the first fails.
 fn disable_both<Global, Pac>(disable_global: Global, disable_pac: Pac) -> Result<()>
 where
     Global: FnOnce() -> Result<()>,
@@ -169,13 +162,6 @@ where
     first_failure([("global proxy", global), ("PAC", pac)])
 }
 
-/// Treats a missing network service as a completed disable: with nothing to write to, the
-/// requested "no proxy" state already holds.
-///
-/// Enabling still fails: the guard is opt-in and nothing else re-applies the proxy when a
-/// service appears, so a skipped enable would claim a proxy the OS never received.
-///
-/// Reports whether the write reached the OS, so recovery does not mistake a skip for evidence.
 fn skip_without_network_service(enabling: bool, outcome: sysproxy::Result<()>) -> Result<bool> {
     match outcome {
         Err(error) if !enabling && proxy_control::is_missing_network_service(&error) => {
@@ -186,7 +172,6 @@ fn skip_without_network_service(enabling: bool, outcome: sysproxy::Result<()>) -
     }
 }
 
-/// Force both proxy kinds off, in one blocking hop.
 async fn disable_all_proxies(sys: Sysproxy, auto: Autoproxy) -> Result<()> {
     tokio::task::spawn_blocking(move || {
         disable_both(
@@ -197,7 +182,6 @@ async fn disable_all_proxies(sys: Sysproxy, auto: Autoproxy) -> Result<()> {
     .await?
 }
 
-/// Reconcile OS and guard state while preserving the original failure.
 async fn recover_from_failed_write<Guard, Compensate, CompensateFuture>(
     error: anyhow::Error,
     earlier_step_completed: bool,
@@ -237,7 +221,6 @@ async fn current_os_proxy_state(sys: Sysproxy, auto: Autoproxy) -> OsProxyState 
 }
 
 pub(crate) struct Sysopt {
-    // Owns the proxy target pair; every reader and writer goes through this lock.
     proxy_state_lock: TokioMutex<(Sysproxy, Autoproxy)>,
     reset_sysproxy: AtomicBool,
     guard: TokioMutex<GuardMonitor>,
@@ -289,7 +272,6 @@ impl Sysopt {
         Self::default()
     }
 
-    /// Stop the guard and return whether it drained.
     async fn drain_guard(guard: &GuardMonitor) -> bool {
         let idle = guard.shutdown();
         let drained = idle.wait_timeout(GUARD_DRAIN_TIMEOUT).await;
@@ -309,7 +291,6 @@ impl Sysopt {
         Self::drain_guard(&guard).await
     }
 
-    /// Reconcile guard state with configuration and report success.
     pub(super) async fn refresh_guard(&self) -> bool {
         logging!(info, Type::Core, "Refreshing system proxy guard...");
         let verge = Config::verge().await.latest_arc();
@@ -346,7 +327,6 @@ impl Sysopt {
         !guard.get_state().is_stopped()
     }
 
-    /// Reconcile the guard with the authoritative state.
     fn recover_guard_after_failure(guard: &mut GuardMonitor, state: AuthoritativeState, was_running: bool) {
         match state {
             AuthoritativeState::Unchanged if was_running => {
@@ -366,15 +346,10 @@ impl Sysopt {
         }
     }
 
-    /// Wait for any in-progress `update_sysproxy` to finish, so that a
-    /// subsequent read of OS-level sysproxy state sees a fully applied
-    /// configuration instead of a partially-applied one (e.g. SOCKS already
-    /// disabled but HTTP still enabled mid-transition).
     pub(crate) async fn wait_idle(&self) {
         let _ = self.proxy_state_lock.lock().await;
     }
 
-    /// init the sysproxy
     #[allow(
         clippy::significant_drop_tightening,
         reason = "the proxy state lock must stay held until the OS write finishes; wait_idle relies on it"
@@ -402,8 +377,6 @@ impl Sysopt {
             sys.bypass = bypass.into();
             auto.url = format!("http://{proxy_host}:{pac_port}/commands/pac");
 
-            // `enable_system_proxy` is the master switch.
-            // When disabled, force clear both global proxy and PAC at OS level.
             let guard_type = if !sys_enable {
                 sys.enable = false;
                 auto.enable = false;
@@ -431,7 +404,6 @@ impl Sysopt {
 
         let mut guard = self.guard.lock().await;
 
-        // Drain the guard before any OS read or write.
         let guard_was_running = !guard.get_state().is_stopped();
         let idle = guard.shutdown();
         let drained = idle.wait_timeout(GUARD_DRAIN_TIMEOUT).await;
@@ -447,7 +419,6 @@ impl Sysopt {
 
         let apply_steps = proxy_apply_steps(sys.enable, auto.enable);
 
-        // Prepare the disabled state used to compensate a partial write.
         let compensation = {
             let (mut off_sys, mut off_auto) = (sys.clone(), auto.clone());
             off_sys.enable = false;
@@ -493,7 +464,6 @@ impl Sysopt {
         .await)
     }
 
-    /// reset the sysproxy
     #[allow(
         clippy::significant_drop_tightening,
         reason = "the proxy state lock must stay held until the disable finishes; wait_idle relies on it"
@@ -513,7 +483,6 @@ impl Sysopt {
         let guard = self.guard.lock().await;
         let drained = Self::drain_guard(&guard).await;
 
-        // 直接关闭所有代理
         let (sys, auto) = {
             let (sys, auto) = &mut *proxy_state;
             sys.enable = false;

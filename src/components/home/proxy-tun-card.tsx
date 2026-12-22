@@ -33,7 +33,6 @@ interface TabButtonProps {
   hasIndicator?: boolean
 }
 
-// Tab组件
 const TabButton: FC<TabButtonProps> = memo(
   ({ isActive, onClick, icon: Icon, label, hasIndicator = false }) => (
     <Paper
@@ -98,7 +97,6 @@ interface TabDescriptionProps {
   tooltipTitle: string
 }
 
-// 描述文本组件
 const TabDescription: FC<TabDescriptionProps> = memo(
   ({ description, tooltipTitle }) => (
     <Fade in={true} timeout={200}>

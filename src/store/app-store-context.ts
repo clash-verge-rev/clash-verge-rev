@@ -47,7 +47,6 @@ export const useProfileUpdates = (): ProfileUpdatesState =>
 export const useProfileLoadingCache = (): ReadonlySet<string> =>
   useSelector((s) => s.profileUpdates.loading)
 
-/** Mark profiles as updating outside backend events (update-all, per-item buttons). */
 export const useSetProfileLoading = () => {
   const dispatch = useAppDispatch()
   return useCallback(

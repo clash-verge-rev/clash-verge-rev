@@ -23,7 +23,6 @@ const readGroup = (value: string): string =>
 const ProxyPage = () => {
   const { t } = useTranslation()
 
-  // 从 localStorage 恢复链式代理按钮状态
   const [isChainMode, setIsChainMode] = useState(() => {
     try {
       const saved = localStorage.getItem('proxy-chain-mode-enabled')

@@ -30,10 +30,8 @@ use crate::core::manager::RunningMode;
 use health::StoredService;
 use probe::{CurrentServiceProbe, classify_service_health, probe_outcome};
 
-/// The process-wide Run State, observing the real machine.
 pub static RUN_STATE: LazyLock<RunStateStore<RealEnv>> = LazyLock::new(|| RunStateStore::new(RealEnv));
 
-/// Distinguishes silence from a reply that updated Service health with a rejection.
 #[derive(Debug)]
 pub enum ReadyWaitError {
     /// No readable reply within the attempts budget.
@@ -71,7 +69,6 @@ impl VersionedService {
     }
 }
 
-/// Holds the Run State and the effects needed to keep it current.
 #[derive(Debug)]
 pub struct RunStateStore<E: RunStateEnv> {
     env: E,
@@ -214,7 +211,6 @@ impl<E: RunStateEnv> RunStateStore<E> {
         self.service.lock().next_observation()
     }
 
-    /// Commits only the latest reserved observation.
     fn commit_reserved_observation(&self, health: ServiceHealth, reservation: u64) -> ServiceHealth {
         let mut state = self.service.lock();
         if state.observation != reservation {
@@ -266,7 +262,6 @@ impl<E: RunStateEnv> RunStateStore<E> {
         displaced
     }
 
-    /// Accepts Sidecar when it is the predetermined outcome rather than a fallback.
     pub fn accept_sidecar(&self) {
         let mut state = self.service.lock();
         if state.service.sidecar_allowed && state.service.pending.is_none() {
@@ -390,7 +385,6 @@ impl<E: RunStateEnv> RunStateStore<E> {
         outcome
     }
 
-    /// The Running Mode, shared so hot callers such as the tray do not allocate.
     pub fn mode_arc(&self) -> Arc<RunningMode> {
         Arc::clone(&self.mode.load())
     }
@@ -415,7 +409,6 @@ impl<E: RunStateEnv> RunStateStore<E> {
         self.env.set_pac_available(running);
     }
 
-    /// Moves to `mode`, closing PAC before the transition and reopening it only afterward.
     fn enter_mode(&self, mode: RunningMode) {
         let running = !matches!(mode, RunningMode::NotRunning);
         if !running {
@@ -429,8 +422,6 @@ impl<E: RunStateEnv> RunStateStore<E> {
     }
 
     /// Claim the privileged-operation slot, releasing it when the guard drops.
-    ///
-    /// Only one privileged operation may be in flight; [`Self::settled`] waits on this.
     pub fn begin_operation(&self) -> Result<OperationGuard<'_, E>> {
         let mut state = self.service.lock();
         if state.operation_running {
@@ -509,7 +500,6 @@ mod tests {
 
     #[test]
     fn a_reading_overtaken_by_a_changed_observation_is_discarded() {
-        // A slower earlier probe must not overwrite a newer Ready observation.
         let store = with_env(FakeEnv::new());
         let reservation = store.reserve_health_observation();
         store.observe(ServiceHealth::Ready);
@@ -522,7 +512,6 @@ mod tests {
 
     #[test]
     fn a_reading_overtaken_by_an_unchanged_observation_is_also_discarded() {
-        // Even an unchanged "still Ready" observation must invalidate an older probe.
         let store = with_env(FakeEnv::new());
         store.observe(ServiceHealth::Ready);
         let reservation = store.reserve_health_observation();
@@ -539,7 +528,6 @@ mod tests {
 
     #[test]
     fn a_reading_overtaken_by_an_already_satisfied_sidecar_restore_is_discarded() {
-        // Reasserting an existing allowance must stop an older probe from clearing it.
         let store = with_env(FakeEnv::new());
         store.observe(ServiceHealth::VersionMismatch);
         store.accept_sidecar();
@@ -555,7 +543,6 @@ mod tests {
 
     #[test]
     fn re_requesting_the_same_action_changes_nothing_visible_but_still_orders() {
-        // The same request leaves `generation` unchanged but must invalidate an older probe.
         let store = with_env(FakeEnv::new());
         store.observe(ServiceHealth::NotInstalled);
         store.require_install_for_session().expect("absent service");
@@ -575,7 +562,6 @@ mod tests {
 
     #[test]
     fn a_reading_overtaken_by_an_already_pending_install_is_discarded() {
-        // Requiring an existing install request must stop an older probe from clearing it.
         let store = with_env(FakeEnv::new());
         store.observe(ServiceHealth::NotInstalled);
         store.require_install_for_session().expect("absent service");
@@ -591,7 +577,6 @@ mod tests {
 
     #[test]
     fn a_later_reading_supersedes_one_that_is_still_running() {
-        // The last probe started wins regardless of completion order.
         let store = with_env(FakeEnv::new());
         store.observe(ServiceHealth::Ready);
         let first = store.reserve_health_observation();
@@ -611,7 +596,6 @@ mod tests {
 
     #[test]
     fn withdrawing_a_sidecar_allowance_says_nothing_about_the_service() {
-        // A failed Sidecar startup must not change Service health.
         let store = with_env(FakeEnv::new());
         store.observe(ServiceHealth::NotInstalled);
         store.accept_sidecar();
@@ -790,7 +774,6 @@ mod tests {
             tokio::spawn(async move { store.settled().await })
         };
 
-        // The waiter cannot have finished while the operation is in flight.
         tokio::task::yield_now().await;
         assert!(!waiter.is_finished());
 
@@ -802,11 +785,6 @@ mod tests {
         assert!(!settled.op_in_flight);
     }
 
-    // Multi-threaded on purpose, so operations really do start and finish underneath the reader.
-    // This is a guard, not a reproducer: the window it protects against was narrow enough that
-    // reverting the fix did not fail this test in six runs. What makes the invariant hold is
-    // that `settled` reads the slot once, inside the snapshot it returns; this fails if someone
-    // reintroduces a separate check before it.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_settled_snapshot_never_describes_an_operation_in_flight() {
         let store = Arc::new(with_env(FakeEnv::new()));
@@ -886,7 +864,6 @@ mod tests {
 
     #[tokio::test]
     async fn awaiting_readiness_stops_at_the_first_readable_reply() {
-        // Retrying an incompatible version would only delay telling the user to reinstall.
         let store = with_env(FakeEnv::new().service_version_mismatch());
 
         let error = store
@@ -914,8 +891,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_transport_failure_does_not_overwrite_confirmed_health() {
-        // A Service that is restarting must not be downgraded to "unavailable" on one
-        // missed probe — the last confirmed observation stands until we hear otherwise.
         let store = with_env(FakeEnv::new().service_unreachable());
         store.observe(ServiceHealth::Ready);
 
@@ -1016,8 +991,6 @@ mod tests {
 
     #[test]
     fn a_start_attempt_closes_pac_without_disturbing_the_mode() {
-        // A handover must not hand out a PAC script for a proxy port between owners, but the
-        // Core we are replacing is still the one that is running.
         let store = with_env(FakeEnv::new());
         store.core_started(RunningMode::Sidecar);
 
@@ -1034,9 +1007,6 @@ mod tests {
 
     #[test]
     fn an_abandoned_start_attempt_reopens_pac_for_the_core_that_kept_running() {
-        // The regression this pins: a proxy-port candidate rejected before anything was
-        // stopped. `core_starting` closed PAC, the Running Mode never moved, and so nothing
-        // would ever re-derive PAC — the Core kept serving while its PAC endpoint stayed shut.
         for mode in [RunningMode::Service, RunningMode::Sidecar] {
             let store = with_env(FakeEnv::new());
             store.core_started(mode);
@@ -1062,8 +1032,6 @@ mod tests {
 
     #[test]
     fn settling_a_start_is_idempotent_and_never_contradicts_the_mode() {
-        // Callers pair this with `core_starting` via a guard that runs on every path, so it
-        // also runs after a start that already opened PAC itself.
         let store = with_env(FakeEnv::new());
         store.core_starting();
         store.core_started(RunningMode::Service);
@@ -1094,8 +1062,6 @@ mod tests {
 
     #[test]
     fn every_change_is_published_not_just_mode_changes() {
-        // The frontend is pushed to rather than polling, so a health change it would otherwise
-        // wait up to a poll interval to notice has to be announced too.
         let store = with_env(FakeEnv::new());
 
         store.observe(ServiceHealth::NotInstalled);
@@ -1122,7 +1088,6 @@ mod tests {
 
     #[test]
     fn starting_and_finishing_an_operation_are_both_published() {
-        // op_in_flight is part of the snapshot, so the frontend must learn when it clears.
         let store = with_env(FakeEnv::new());
         store.observe(ServiceHealth::Ready);
         let baseline = store.env.published().len();
@@ -1138,7 +1103,6 @@ mod tests {
 
     #[test]
     fn service_health_survives_the_core_stopping() {
-        // Stopping the Core says nothing about whether the Service is installed.
         let store = with_env(FakeEnv::new());
         store.observe(ServiceHealth::Ready);
         store.core_started(RunningMode::Service);

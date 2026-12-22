@@ -26,7 +26,6 @@ mod policy;
 #[serde(default)]
 pub struct PrfItem {
     pub uid: Option<String>,
-    /// enum value: remote | local | script | merge
     #[serde(rename = "type")]
     pub itype: Option<String>,
     pub name: Option<String>,
@@ -83,11 +82,8 @@ pub struct PrfOption {
     pub self_proxy: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_interval: Option<u64>,
-    /// HTTP request timeout in seconds
-    /// default is 60 seconds
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timeout_seconds: Option<u64>,
-    /// default is `false`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub danger_accept_invalid_certs: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -149,7 +145,6 @@ impl PrfItem {
     }
 }
 
-/// Define the `profiles.yaml` schema
 #[derive(Default, Debug, Clone, Deserialize, Serialize, specta::Type)]
 #[serde(default)]
 pub struct IProfiles {

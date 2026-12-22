@@ -61,7 +61,6 @@ export const ProxyHead = ({
   const [autoFocus, setAutoFocus] = useState(false)
 
   useEffect(() => {
-    // fix the focus conflict
     const timer = setTimeout(() => setAutoFocus(true), 100)
     return () => clearTimeout(timer)
   }, [])
@@ -97,7 +96,6 @@ export const ProxyHead = ({
         title={t('proxies.page.tooltips.delayCheck')}
         onClick={() => {
           debugLog(`[ProxyHead] 点击延迟测试按钮，组: ${groupName}`)
-          // Remind the user that it is custom test url
           if (testUrl?.trim() && textState !== 'filter') {
             debugLog(`[ProxyHead] 使用自定义测试URL: ${testUrl}`)
             onHeadState(groupName, { textState: 'url' })

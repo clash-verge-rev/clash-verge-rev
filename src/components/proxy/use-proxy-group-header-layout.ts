@@ -25,7 +25,6 @@ export const useProxyGroupHeaderLayout = () => {
 
   const onDragEnd = useCallback(
     async (event: DragEndEvent) => {
-      // Blocks only accept their counterpart, so any drop target means a swap.
       const { operation, canceled } = event
       if (canceled || !operation.source || !operation.target) return
 

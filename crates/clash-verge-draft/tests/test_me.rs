@@ -115,7 +115,6 @@ fn parked_async_update_is_woken_after_optimistic_conflict() {
     let mut waiter_context = Context::from_waker(&waker);
     let mut waiter = pin!(draft.with_data_modify(|value| async move { Ok::<_, DraftConflict>((value + 1, value)) }));
 
-    // The fast retry wakes once before the waiter parks on Notify.
     assert!(waiter.as_mut().poll(&mut waiter_context).is_pending());
     assert!(wake_flag.0.swap(false, Ordering::Relaxed), "fast retry did not wake");
     assert!(waiter.as_mut().poll(&mut waiter_context).is_pending());

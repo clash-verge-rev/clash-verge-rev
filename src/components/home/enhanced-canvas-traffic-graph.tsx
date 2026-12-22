@@ -70,10 +70,8 @@ const GRAPH_CONFIG = {
   },
 }
 
-const STALE_DATA_THRESHOLD = 2500 // ms without fresh data => drop FPS
+const STALE_DATA_THRESHOLD = 2500
 
-// Static sx/style identities keep the emotion cache effective; the remaining
-// dynamic props (tooltip position, legend colors) stay inline or memoized.
 const rootSx = {
   width: '100%',
   height: '100%',
@@ -252,8 +250,6 @@ const pushTimeAxisPoint = (x: number, label: string) => {
   slot.label = label
 }
 
-// Gradient stop strings are pure functions of the theme color; the colors
-// memo builds them once per theme.
 const GRADIENT_ALPHA_HEX = Math.round(GRAPH_CONFIG.alpha.gradient * 255)
   .toString(16)
   .padStart(2, '0')
@@ -309,8 +305,6 @@ export const EnhancedCanvasTrafficGraph = memo(
     const lastDataTimestampRef = useRef<number>(0)
     const dataStaleRef = useRef<boolean>(false)
 
-    // Live snapshot data for the rAF draw path; React state only tracks the
-    // diagnostics badge inputs so steady-state snapshots stop re-rendering.
     const displayDataRef = useRef<ITrafficDataPoint[]>([])
     const yScaleRef = useRef<{ topValue: number; bottomValue: number }>({
       topValue: 1024,
@@ -999,10 +993,6 @@ export const EnhancedCanvasTrafficGraph = memo(
         }
 
         scheduleDrawGraph()
-        // The badge is the only snapshot content that still renders; keeping
-        // its state here confines re-renders to actual badge changes, and the
-        // visibility gate skips hidden-phase renders — the re-prime snapshot
-        // on regaining visibility refreshes it.
         if (!isDocumentVisibleRef.current) return
         setBadgeStats((prev) =>
           prev.points === data.length &&

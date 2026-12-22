@@ -71,7 +71,6 @@ export const preloadHomePageCards = () =>
     preloadSystemInfoCard().catch(() => {}),
   ])
 
-// 定义首页卡片设置接口
 interface HomeCardsSettings {
   profile: boolean
   proxy: boolean
@@ -105,13 +104,11 @@ const serializeCardFlags = (cards: HomeCardsSettings) =>
     .map((key) => `${key}:${cards[key] ? 1 : 0}`)
     .join('|')
 
-// 首页设置对话框组件接口
 interface HomeSettingsDialogProps {
   onClose: () => void
   homeCards: HomeCardsSettings
 }
 
-// 首页设置对话框组件
 const HomeSettingsDialog = ({
   onClose,
   homeCards,
@@ -235,21 +232,17 @@ const HomePage = () => {
   const { verge } = useVerge()
   const { current, mutateProfiles } = useProfiles()
 
-  // 设置弹窗的状态
   const [settingsOpen, setSettingsOpen] = useState(false)
 
-  // 卡片显示状态
   const homeCards =
     (verge?.home_cards as HomeCardsSettings | undefined) ?? DEFAULT_HOME_CARDS
 
-  // 文档链接函数
   const toGithubDoc = useLockFn(() =>
     openExternalUrl('https://clash-verge-rev.github.io/index.html').catch(
       showNotice.error,
     ),
   )
 
-  // 新增：打开设置弹窗
   const openSettings = useCallback(() => {
     setSettingsOpen(true)
   }, [])
@@ -359,7 +352,6 @@ const HomePage = () => {
         {nonCriticalCards}
       </Grid>
 
-      {/* 首页设置弹窗 */}
       {settingsOpen && (
         <HomeSettingsDialog
           key={serializeCardFlags(homeCards)}
@@ -371,7 +363,6 @@ const HomePage = () => {
   )
 }
 
-// 增强版网络设置卡片组件
 const NetworkSettingsCard = () => {
   const { t } = useTranslation()
   return (
@@ -386,7 +377,6 @@ const NetworkSettingsCard = () => {
   )
 }
 
-// 增强版 Clash 模式卡片组件
 const ClashModeEnhancedCard = () => {
   const { t } = useTranslation()
   return (

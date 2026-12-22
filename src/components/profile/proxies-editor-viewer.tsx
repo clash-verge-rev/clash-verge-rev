@@ -62,11 +62,6 @@ const findRealIndex = (
   return list.findIndex((proxy) => proxy.name === item.name)
 }
 
-// 节点的 name 会被用作 sortable item id、React key 以及拖拽排序的
-// 依据。当 name 为空/null（例如高级模式下粘贴了缺少 name 的节点）时，
-// 无效 name 不能作为 sortable item id，否则会导致拖拽注册失败。
-// 这里统一过滤掉没有有效 name 的节点，避免可视化编辑页崩溃；原始 YAML
-// 数据仍然保留，用户可在高级(文本)模式中查看并修正这些节点。
 const hasValidName = (proxy: IProxyConfig) =>
   typeof proxy?.name === 'string' && proxy.name.length > 0
 
@@ -161,7 +156,6 @@ export const ProxiesEditorViewer = (props: Props) => {
     overIndex: number,
   ) => {
     const setList = category === 'prepend' ? setPrependSeq : setAppendSeq
-    // Recompute inside the updater: two writes in one batch must not read the same pre-batch array.
     setList((prev) => {
       const filtered = prev.filter((v) => hasValidName(v) && match(v.name))
       const activeRealIndex = findRealIndex(prev, filtered, activeIndex)
@@ -178,7 +172,6 @@ export const ProxiesEditorViewer = (props: Props) => {
     })
   }
 
-  // 优化：异步分片解析，避免主线程阻塞，解析完成后批量setState
   const handleParseAsync = (cb: (proxies: IProxyConfig[]) => void) => {
     const proxies: IProxyConfig[] = []
     const names = new Set<string>()
@@ -209,7 +202,6 @@ export const ProxiesEditorViewer = (props: Props) => {
             uri,
             err,
           )
-          // 不阻塞主流程
         }
       }
       if (idx < lines.length) {
@@ -296,7 +288,6 @@ export const ProxiesEditorViewer = (props: Props) => {
         )
       } catch (e) {
         console.warn('[ProxiesEditorViewer] yaml.dump failed:', e)
-        // 防止异常导致UI卡死
       }
     }
     let idleId: number | undefined
@@ -460,22 +451,22 @@ export const ProxiesEditorViewer = (props: Props) => {
               editorRef.current = editorInstance
             }}
             options={{
-              tabSize: 2, // 根据语言类型设置缩进大小
+              tabSize: 2,
               minimap: {
-                enabled: document.documentElement.clientWidth >= 1500, // 超过一定宽度显示minimap滚动条
+                enabled: document.documentElement.clientWidth >= 1500,
               },
-              mouseWheelZoom: true, // 按住Ctrl滚轮调节缩放比例
+              mouseWheelZoom: true,
               quickSuggestions: {
-                strings: true, // 字符串类型的建议
-                comments: true, // 注释类型的建议
-                other: true, // 其他类型的建议
+                strings: true,
+                comments: true,
+                other: true,
               },
               padding: {
-                top: 33, // 顶部padding防止遮挡snippets
+                top: 33,
               },
               fontFamily: MONACO_FONT_FAMILY,
-              fontLigatures: false, // 连字符
-              smoothScrolling: true, // 平滑滚动
+              fontLigatures: false,
+              smoothScrolling: true,
             }}
             onChange={(value) => setCurrData(value ?? '')}
           />

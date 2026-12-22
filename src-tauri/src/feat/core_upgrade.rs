@@ -30,7 +30,6 @@ const ALPHA_BASE_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/downl
 const RELEASE_DOWNLOAD_URL: &str = "https://github.com/MetaCubeX/mihomo/releases/download";
 const VERSION_TIMEOUT_SECS: u64 = 20;
 const PACKAGE_STALL_SECS: u64 = 30;
-/// Well above any real core package, low enough that a wrong response cannot exhaust memory.
 const MAX_PACKAGE_BYTES: usize = 64 * 1024 * 1024;
 
 static STAGING_GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -70,11 +69,8 @@ pub async fn upgrade_core(force: bool) -> Result<CoreUpgradeReport> {
     let package = download_package(proxy, alpha, &latest, &|_| {}).await?;
     let staged = stage_core(&target, &package, &latest)?;
 
-    // A hard link keeps the previous core reachable without touching the inode the running
-    // core executes from, so publishing below stays one atomic rename.
     let rollback = target.with_file_name(format!(".{core}.rollback"));
     let _ = std::fs::remove_file(&rollback);
-    // Nothing to roll back to when the core we are replacing could not report a version.
     let restorable = !installed.is_empty() && std::fs::hard_link(&target, &rollback).is_ok();
 
     // Decided before anything can crash: after a failed restart the mode reads NotRunning, which
@@ -82,10 +78,6 @@ pub async fn upgrade_core(force: bool) -> Result<CoreUpgradeReport> {
     let service_mode = matches!(*CoreManager::global().get_running_mode(), RunningMode::Service);
 
     let mut result = staged.publish(&target);
-    // The Service executes its own administrator-approved copy, never this file; hand the new
-    // bytes over before the restart below asks for them, or a service-mode restart would keep
-    // running the previous core while the app reports the new version. Sidecar mode runs the
-    // file directly and gets no elevation prompt.
     let service_staging = if result.is_ok() && service_mode {
         result =
             crate::core::service::stage_approved_core(&target).context("core replaced but not accepted by the service");
@@ -115,12 +107,6 @@ pub async fn upgrade_core(force: bool) -> Result<CoreUpgradeReport> {
             && std::fs::rename(&rollback, &target).is_ok()
         {
             logging!(warn, Type::Core, "core upgrade: rolled back to {installed:?}");
-            // Only a staging that SUCCEEDED left the failing bytes in the approved copy, and only
-            // then must the restore reach it too — otherwise the restart below would spawn the
-            // very core that just failed. Refused or never-attempted staging left the approved
-            // copy untouched, and re-staging would raise an elevation prompt for a no-op. This is
-            // deliberately not gated on the current running mode, which reads NotRunning after
-            // the very crash being rolled back.
             if matches!(service_staging, ServiceStaging::Succeeded)
                 && let Err(stage_error) = crate::core::service::stage_approved_core(&target)
             {
@@ -151,13 +137,6 @@ pub async fn upgrade_core(force: bool) -> Result<CoreUpgradeReport> {
     Ok(CoreUpgradeReport { upgraded: true })
 }
 
-/// Whether this upgrade handed bytes to the Service's approved core directory.
-///
-/// Three states matter, not two: a staging that never ran (publish failed, or sidecar mode) left
-/// the approved copy alone just like a refused one, but only a SUCCEEDED staging obliges the
-/// rollback path to restore that copy as well. A user who upgrades in sidecar mode and later
-/// switches to service mode runs the previously approved core until the next elevated
-/// (re)install or upgrade; the Service logs that drift on every spawn.
 #[derive(Clone, Copy)]
 enum ServiceStaging {
     NotAttempted,
@@ -209,7 +188,6 @@ async fn install_core(core: &str, target: &Path, on_event: &(dyn Fn(DownloadEven
     stage_core(target, &package, &latest)?.publish(target)
 }
 
-/// Pins the package to the resolved version, so a release moving on mid-upgrade cannot 404.
 fn package_url(alpha: bool, version: &str) -> Result<std::string::String> {
     let asset = asset_base_name(alpha)?;
     let extension = if cfg!(windows) { "zip" } else { "gz" };
@@ -254,7 +232,6 @@ fn asset_base_name(alpha: bool) -> Result<&'static str> {
     Ok(name)
 }
 
-/// Returns the proxy that reached GitHub so the package download reuses it.
 #[tracing::instrument(skip_all, level = "debug", fields(alpha))]
 async fn resolve_latest_version(alpha: bool) -> Result<(ProxyType, std::string::String)> {
     let url = if alpha {
@@ -307,7 +284,6 @@ async fn resolve_latest_version(alpha: bool) -> Result<(ProxyType, std::string::
     Err(last_error.unwrap_or_else(|| anyhow!("failed to read the latest core version from {url}")))
 }
 
-/// Keeps error pages, and anything that could steer the package URL, out of the version.
 fn is_usable_version(version: &str) -> bool {
     version.starts_with(|c: char| c.is_ascii_alphanumeric())
         && version.len() <= 64
@@ -345,7 +321,6 @@ async fn download_package(
     Ok(package)
 }
 
-/// A staged core that is removed unless publishing renamed it away.
 struct StagedCore {
     path: PathBuf,
 }
@@ -365,8 +340,6 @@ impl Drop for StagedCore {
     }
 }
 
-/// Unpacks, permits, signs and runs the new core before it is allowed anywhere near the
-/// live path, so a bad download can never replace a working core.
 fn stage_core(target: &Path, package: &[u8], version: &str) -> Result<StagedCore> {
     let directory = target
         .parent()
@@ -468,7 +441,6 @@ impl StagedCore {
             .with_context(|| format!("failed to move the running core aside from {}", target.display()))?;
 
         if let Err(error) = std::fs::rename(&self.path, target) {
-            // Say where the old core went when it cannot be put back either.
             return match std::fs::rename(&displaced, target) {
                 Ok(()) => Err(error).with_context(|| format!("failed to publish the core to {}", target.display())),
                 Err(restore) => Err(error).with_context(|| {
@@ -502,7 +474,6 @@ fn new_command(program: impl AsRef<OsStr>) -> Command {
     Command::new(program)
 }
 
-/// Parses the version out of `Mihomo Meta v1.19.30 darwin arm64 with go1.22.12 ...`.
 fn read_core_version(path: &Path) -> Result<std::string::String> {
     let output = new_command(path)
         .arg("-v")

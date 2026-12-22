@@ -1,5 +1,3 @@
-// get the system os
-// according to UA
 export default function getSystem() {
   const ua = navigator.userAgent
   const platform = OS_PLATFORM

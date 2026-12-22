@@ -71,9 +71,6 @@ pub(crate) fn open_or_create_current_user_lock(path: &Path) -> Result<std::fs::F
 }
 
 /// Repairs an application data root Windows no longer reports as owned by the current user.
-///
-/// The Service authenticates by comparing this directory's owner SID against the caller's, so a
-/// root left behind by another account locks Service mode out for good.
 #[cfg(windows)]
 pub(crate) fn repair_app_data_root_owner(app_data_root: &Path) -> Result<()> {
     windows_owner::repair_root_owner(app_data_root)
@@ -534,10 +531,6 @@ mod windows_owner {
             == Some(code as i32)
     }
 
-    /// Rebuilds the root as a directory the current user owns, carrying the contents over.
-    ///
-    /// Nothing checks the children's owner, so they move as they are. Any failure puts the data
-    /// back: a half-moved root would read as a fresh install and be filled with defaults.
     fn rebuild_root(root: &Path, expected: PSID) -> Result<()> {
         let parent = root.parent().context("application data root has no parent")?;
         let mut stale = root
@@ -549,17 +542,14 @@ mod windows_owner {
 
         std::fs::rename(root, &stale).context("failed to set the application data root aside")?;
         if let Err(error) = std::fs::create_dir(root) {
-            // Something else took the name; it is not ours to walk into, so restore blind.
             let _ = std::fs::rename(&stale, root);
             return Err(error).context("failed to recreate the application data root");
         }
         if let Err(error) = repopulate_root(root, &stale, expected) {
-            // The root is the directory just created, so draining it follows no one else's link.
             restore_root(root, &stale)?;
             return Err(error);
         }
 
-        // Only the reserved files remain behind.
         if let Err(error) = std::fs::remove_dir_all(&stale) {
             logging!(warn, Type::Setup, "旧数据目录 {stale:?} 未能清理: {error}");
         }

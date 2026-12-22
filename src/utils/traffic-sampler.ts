@@ -7,8 +7,6 @@ interface ICompressedDataPoint {
 
 const pad2 = (value: number) => value.toString().padStart(2, '0')
 
-// Time labels are derived once per 1Hz timestamp and redrawn several times per
-// second; the bounded cache keeps axis drawing allocation-free in steady state.
 const TIME_LABEL_CACHE_LIMIT = 1024
 const hourMinuteLabels = new Map<number, string>()
 const minuteSecondLabels = new Map<number, string>()
@@ -81,7 +79,6 @@ export class TrafficDataSampler {
     this.rawBuffer.push(point)
 
     const rawCutoff = Date.now() - this.config.rawDataMinutes * 60 * 1000
-    // O(1) amortized trimming using moving head; compact occasionally
     while (
       this.rawHead < this.rawBuffer.length &&
       this.rawBuffer[this.rawHead]?.timestamp <= rawCutoff
@@ -169,7 +166,6 @@ export class TrafficDataSampler {
       compressedEnd++
     }
 
-    // Single preallocated result; raw entries keep their stored identity.
     const compressedCount = compressedEnd - compressedStart
     const result: ITrafficDataPoint[] = new Array(compressedCount + rawCount)
     for (let i = 0; i < compressedCount; i++) {
@@ -209,7 +205,6 @@ export class TrafficDataSampler {
     }
   }
 
-  /** Bumped by every mutation (added points, compression, aging trims, clear). */
   getVersion(): number {
     return this.version
   }

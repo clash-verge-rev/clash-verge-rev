@@ -16,33 +16,22 @@ import { requestService } from '@/services/service-request'
 type NavigateFunction = (path: string, options?: any) => void
 
 let shownStartupError: string | null = null
-// Reads can settle out of order; only the newest may act, and a reset counts as one.
 let startupErrorReads = 0
 let settledStartupErrorRead = 0
 let shownOwnerNotice: number | null = null
 
-/** A running core has resolved every failure shown before it. */
 export const forgetShownStartupError = () => {
   shownStartupError = null
   settledStartupErrorRead = ++startupErrorReads
 }
 
-/** Polled by the window only: startup settles it before any event can be delivered. */
 type PolledNoticeStatus = 'config_core::fallback'
 
-/**
- * Exhaustive notice table: one entry per contract `NoticeStatus`. The Record
- * type makes a backend status without a frontend entry a compile error (and
- * contract regeneration keeps the union in sync).
- */
 const handlers: Record<
   NoticeStatus | PolledNoticeStatus,
   (msg: string, navigate: NavigateFunction) => void
 > = {
   'import_sub_url::ok': (_msg, navigate) => {
-    // 空 msg 传入，我们不希望导致 后端-前端-后端 死循环，这里只做提醒。
-    // 未来细分事件通知时，可以考虑传入订阅 ID 或其他标识符
-    // navigate("/profile", { state: { current: msg } });
     navigate('/profile')
     showNotice.success(
       'shared.feedback.notifications.importSubscriptionSuccess',

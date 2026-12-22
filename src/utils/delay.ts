@@ -1,5 +1,3 @@
-/** Normalizes latency values and the core's non-measurement sentinels. */
-
 export const DEFAULT_DELAY_TIMEOUT = 10000
 
 const TESTING = -2

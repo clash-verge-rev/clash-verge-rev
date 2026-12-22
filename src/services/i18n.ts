@@ -25,7 +25,6 @@ const LANGUAGE_STORAGE_KEY = 'verge-language'
 const normalizeLanguage = (language?: string) =>
   language?.toLowerCase().replace(/_/g, '-')
 
-// Aliases whose catalog differs from the base tag, as in clash-verge-i18n.
 const languageAliases = new Map([
   ['ja', 'jp'],
   ['zh-tw', 'zhtw'],
@@ -44,7 +43,6 @@ export const resolveSupportedLanguage = (language?: string) => {
   const normalized = normalizeLanguage(language)
   if (!normalized) return undefined
 
-  // Longer prefixes cannot match a catalog or alias.
   let end =
     normalized.length <= maxLanguageTagLength
       ? normalized.length

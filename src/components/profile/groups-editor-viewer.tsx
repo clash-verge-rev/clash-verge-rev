@@ -255,7 +255,6 @@ export const GroupsEditorViewer = (props: Props) => {
     overIndex: number,
   ) => {
     const setList = category === 'prepend' ? setPrependSeq : setAppendSeq
-    // Recompute inside the updater: two writes in one batch must not read the same pre-batch array.
     setList((prev) => {
       const filtered = prev.filter((v) => match(v.name))
       const activeRealIndex = findRealIndex(prev, filtered, activeIndex)
@@ -330,7 +329,6 @@ export const GroupsEditorViewer = (props: Props) => {
     setVisualization(true)
   }
 
-  // 优化：异步处理大数据yaml.dump，避免UI卡死
   useEffect(() => {
     if (hasLoadedSeqConfigRef.current && prependSeq && appendSeq && deleteSeq) {
       const serialize = () => {
@@ -342,7 +340,6 @@ export const GroupsEditorViewer = (props: Props) => {
           setCurrData(buildGroupsYaml(prependSeq, appendSeq, deleteSeq))
         } catch (e) {
           console.warn('[GroupsEditorViewer] yaml.dump failed:', e)
-          // 防止异常导致UI卡死
         }
       }
 
@@ -355,9 +352,6 @@ export const GroupsEditorViewer = (props: Props) => {
     }
   }, [prependSeq, appendSeq, deleteSeq])
 
-  // Origin policy names come from profile files that this dialog never
-  // rewrites while open, so they are read once per open; the live seq states
-  // are folded in by the derived proxyPolicyList below.
   const fetchProxyPolicy = useCallback(async () => {
     const data = await readProfileFile(profileUid)
     const proxiesData = await readProfileFile(proxiesUid)
@@ -1038,7 +1032,6 @@ export const GroupsEditorViewer = (props: Props) => {
                           )
                         }
                       }
-                      // Recheck inside the updater so a same-batch second click cannot duplicate the entry.
                       setPrependSeq((prev) =>
                         prev.some((v) => v.name === values.name)
                           ? prev
@@ -1068,7 +1061,6 @@ export const GroupsEditorViewer = (props: Props) => {
                           )
                         }
                       }
-                      // Recheck inside the updater so a same-batch second click cannot duplicate the entry.
                       setAppendSeq((prev) =>
                         prev.some((v) => v.name === values.name)
                           ? prev
@@ -1109,22 +1101,22 @@ export const GroupsEditorViewer = (props: Props) => {
               editorRef.current = editorInstance
             }}
             options={{
-              tabSize: 2, // 根据语言类型设置缩进大小
+              tabSize: 2,
               minimap: {
-                enabled: document.documentElement.clientWidth >= 1500, // 超过一定宽度显示minimap滚动条
+                enabled: document.documentElement.clientWidth >= 1500,
               },
-              mouseWheelZoom: true, // 按住Ctrl滚轮调节缩放比例
+              mouseWheelZoom: true,
               quickSuggestions: {
-                strings: true, // 字符串类型的建议
-                comments: true, // 注释类型的建议
-                other: true, // 其他类型的建议
+                strings: true,
+                comments: true,
+                other: true,
               },
               padding: {
-                top: 33, // 顶部padding防止遮挡snippets
+                top: 33,
               },
               fontFamily: MONACO_FONT_FAMILY,
-              fontLigatures: false, // 连字符
-              smoothScrolling: true, // 平滑滚动
+              fontLigatures: false,
+              smoothScrolling: true,
             }}
             onChange={(value) => setCurrData(value ?? '')}
           />

@@ -16,7 +16,6 @@ use std::collections::{HashMap, HashSet};
 use tauri_plugin_mihomo::models::{Proxy, ProxyType, Rule};
 use tristr::alias::String;
 
-/// Toggle proxy profile
 pub async fn toggle_proxy_profile(profile_index: String) {
     if let Err(err) = cmd::patch_profiles_config_by_profile_index(profile_index.clone()).await {
         logging!(
@@ -43,8 +42,6 @@ fn rules_reach(groups: &[Proxy], rules: &[Rule], group_name: &str) -> bool {
     })
 }
 
-/// A pick in a group no rule reaches only carries traffic once the first `select` group listing that group
-/// points at it. Returns that `select` group, whose connections are then stale.
 async fn selector_to_follow(group_name: &str) -> Option<std::string::String> {
     if !Config::verge()
         .await

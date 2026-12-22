@@ -273,7 +273,6 @@ async fn move_file(from: PathBuf, to: PathBuf) -> Result<()> {
     match fs::rename(&from, &to).await {
         Ok(_) => Ok(()),
         Err(rename_err) => {
-            // Rename can fail across filesystems; fall back to copy then remove.
             logging!(
                 warn,
                 Type::Backup,

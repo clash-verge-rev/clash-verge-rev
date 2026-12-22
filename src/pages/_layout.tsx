@@ -43,18 +43,12 @@ import 'dayjs/locale/zh-tw'
 
 dayjs.extend(relativeTime)
 
-/**
- * App locale codes that differ from the Day.js bundle names. `dayjs.locale()`
- * keeps the previous locale when the name is unknown, so passing `jp` or
- * `zhtw` silently left relative timestamps in English.
- */
 const DAYJS_LOCALE_ALIASES: Record<string, string> = {
   jp: 'ja',
   zh: 'zh-cn',
   zhtw: 'zh-tw',
 }
 
-/** Bundles imported above; languages without one (Tatar) fall back to English. */
 const DAYJS_LOCALES = new Set([
   'ar',
   'de',
@@ -150,7 +144,6 @@ const Layout = () => {
 
   return (
     <ThemeProvider theme={theme}>
-      {/* 左侧底部窗口控制按钮 */}
       <NoticeManager position={verge?.notice_position} />
       <ServiceMigrationDialog />
       <SysproxyPrivilegeDialog />
@@ -186,7 +179,6 @@ const Layout = () => {
       >
         {decorated === false && <WindowResizeHandles />}
 
-        {/* Custom titlebar - rendered only when decorated is false, memoized for performance */}
         {customTitlebar}
 
         <div className="layout-content">

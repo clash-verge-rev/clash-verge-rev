@@ -17,7 +17,6 @@ pub struct CommandFailure {
 }
 
 impl CommandFailure {
-    /// A failure with a stable code.
     pub fn coded(code: &str, detail: impl std::fmt::Display) -> Self {
         Self {
             code: Some(code.to_owned()),
@@ -26,7 +25,6 @@ impl CommandFailure {
         }
     }
 
-    /// A failure with nothing to classify it by.
     pub fn plain(detail: impl std::fmt::Display) -> Self {
         Self {
             code: None,
@@ -35,7 +33,6 @@ impl CommandFailure {
         }
     }
 
-    /// Attach the requested operation when known.
     #[must_use]
     pub const fn asking_for(mut self, operation: Option<crate::core::notification::FailedOperation>) -> Self {
         self.operation = operation;
@@ -43,7 +40,6 @@ impl CommandFailure {
     }
 }
 
-/// Preserve plain-string failures without inventing a code.
 impl From<&str> for CommandFailure {
     fn from(detail: &str) -> Self {
         Self::plain(detail)
@@ -91,7 +87,6 @@ pub fn proxy_aware_error(error: &anyhow::Error) -> CommandFailure {
     }
 }
 
-// Command modules
 pub mod app;
 pub mod backup;
 pub mod clash;
@@ -110,7 +105,6 @@ pub mod validate;
 pub mod verge;
 pub mod webdav;
 
-// Re-export all command functions for backwards compatibility
 pub use app::*;
 pub use backup::*;
 pub use clash::*;

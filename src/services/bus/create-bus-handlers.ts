@@ -17,20 +17,12 @@ type BusHandlers = {
 
 export interface BusHandlerDeps {
   dispatch: (action: AppStoreAction) => void
-  /** Notice-table entry point; layout owns t/navigate wiring. */
   handleNotice: (payload: [string, string]) => void
   revalidateKeys: (keys: readonly string[]) => void
-  /** Re-read the backend pending-failure snapshot into the store. */
   readPendingFailures: () => void
-  /** Re-read the run-state snapshot into the store. */
   readRunState: () => void
 }
 
-/**
- * Pure per-event handler table for the bus. Handlers may trigger documented
- * side effects (SWR revalidation, notice toasts) but write store state only
- * through dispatched pure actions. Created exactly once per bus mount.
- */
 export const createEventBus = (deps: BusHandlerDeps) => {
   let lastProfileId: string | null = null
   let lastProfileChangeTime = 0
@@ -77,7 +69,6 @@ export const createEventBus = (deps: BusHandlerDeps) => {
     },
     'verge://run-state-changed': (payload) => {
       deps.dispatch({ type: 'runState/loaded', runState: payload })
-      // A running core resolves every failure shown before it.
       if (payload.mode !== 'NotRunning') forgetShownStartupError()
     },
     'verge://pending-failures-changed': () => deps.readPendingFailures(),

@@ -48,10 +48,8 @@ function parseVmessShadowrocketParams(raw: string): Record<string, any> {
 
 function parseVmessParams(decoded: string, raw: string): Record<string, any> {
   try {
-    // V2rayN URI format
     return JSON.parse(decoded)
   } catch (e) {
-    // Shadowrocket URI format
     console.warn(
       '[URI_VMESS] JSON.parse(content) failed, falling back to Shadowrocket parsing:',
       e,

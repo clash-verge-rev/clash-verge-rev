@@ -32,11 +32,9 @@ use tauri_plugin_deep_link::DeepLinkExt as _;
 
 pub static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 
-/// Application initialization helper functions
 mod app_init {
     use super::*;
 
-    /// Initialize singleton monitoring for other instances
     pub fn init_singleton_check() -> Result<server::SingletonDisposition> {
         AsyncHandler::block_on(async move {
             logging!(debug, Type::Setup, "开始检查单例实例...");
@@ -44,7 +42,6 @@ mod app_init {
         })
     }
 
-    /// Setup plugins for the Tauri builder
     pub fn setup_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         #[allow(unused_mut)]
         let mut builder = builder
@@ -73,8 +70,6 @@ mod app_init {
                     .build(),
             );
 
-        // Devtools plugin only in debug mode with feature tauri-dev
-        // to avoid duplicated registering of logger since the devtools plugin also registers a logger
         #[cfg(all(debug_assertions, not(feature = "tokio-trace"), feature = "tauri-dev"))]
         {
             builder = builder.plugin(tauri_plugin_devtools::init());
@@ -82,7 +77,6 @@ mod app_init {
         builder
     }
 
-    /// Setup deep link handling
     pub fn setup_deep_links(app: &tauri::App) {
         #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
         {
@@ -100,7 +94,6 @@ mod app_init {
         });
     }
 
-    /// Setup autostart plugin
     pub fn setup_autostart(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         #[cfg(target_os = "macos")]
         let mut auto_start_plugin_builder = tauri_plugin_autostart::Builder::new();
@@ -117,7 +110,6 @@ mod app_init {
         Ok(())
     }
 
-    /// Setup window state management
     pub fn setup_window_state(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         logging!(debug, Type::Setup, "初始化窗口状态管理...");
         let window_state_plugin = tauri_plugin_window_state::Builder::new()
@@ -244,9 +236,6 @@ pub fn run() -> std::process::ExitCode {
         })
         .invoke_handler(app_init::generate_handlers());
 
-    // macOS 内存压力下 WKWebView 渲染进程可能被系统终止（表现为白屏），
-    // 注册恢复钩子：清理孤儿 WebSocket 订阅防止内存泄漏；窗口可见时立即 reload
-    // 恢复页面，不可见时延迟到用户下次打开窗口再 reload。
     #[cfg(target_os = "macos")]
     let builder = builder.on_web_content_process_terminate(resolve::window::on_web_content_process_terminated);
 
@@ -417,7 +406,6 @@ pub fn run() -> std::process::ExitCode {
                 event_handlers::handle_window_close(&event);
             }
             tauri::WindowEvent::Focused(focused) => {
-                // 兜底：原生取消最小化只触发 Focused、不走 activate_window（macOS）
                 #[cfg(target_os = "macos")]
                 if focused {
                     crate::utils::resolve::window::reload_main_window_if_needed();

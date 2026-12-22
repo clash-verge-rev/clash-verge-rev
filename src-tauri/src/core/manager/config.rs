@@ -26,7 +26,6 @@ use std::{
 };
 use tristr::alias::String;
 
-/// A staging result separated from the policy that acts on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum StageAttempt {
     Unsupported,
@@ -54,8 +53,6 @@ impl Drop for ConfigUpdateGuard<'_> {
     }
 }
 
-/// Avoids replacing a working core only when the service staged successfully or rejected the
-/// bundle itself; session-level failures may be repaired by replacement.
 fn plan_config_application(attempt: &StageAttempt) -> ConfigApplication {
     match attempt {
         StageAttempt::Answered(StageRuntimeOutcome::Staged { config_path }) => {
@@ -390,7 +387,6 @@ impl CoreManager {
         }
     }
 
-    /// Applies a generated configuration through the active core owner.
     async fn apply_config(&self, path: PathBuf, network: Option<&TailscaleSettings>) -> Result<()> {
         let enrollment = network.filter(|settings| settings.enrollment_key().is_some());
         if matches!(*self.get_running_mode(), RunningMode::Service) {
@@ -405,7 +401,6 @@ impl CoreManager {
         self.reload_or_restart(path, enrollment).await
     }
 
-    /// Applies through the service, replacing the core when in-place staging is unavailable.
     /// Caller must hold `lifecycle_lock`.
     #[tracing::instrument(skip_all, level = "info", fields(path = %path.display(), outcome = tracing::field::Empty))]
     async fn apply_config_by_service(
@@ -415,7 +410,6 @@ impl CoreManager {
     ) -> Result<()> {
         match plan_config_application(&self.attempt_staging(path).await) {
             ConfigApplication::Fail(message) => {
-                // Replacement would hand the service the same rejected bundle.
                 logging!(
                     warn,
                     Type::Core,
@@ -453,7 +447,6 @@ impl CoreManager {
         stage_with_confirmation(timing::STAGE_CONFIRM_TIMEOUT, || ask_to_stage(path)).await
     }
 
-    /// Reload the Core from `path`, and replace the Core if it will not take it.
     #[tracing::instrument(skip_all, level = "info", fields(outcome = tracing::field::Empty))]
     async fn reload_or_restart(&self, path: &str, enrollment: Option<&TailscaleSettings>) -> Result<()> {
         let Err(err) = self.reload_config(path, enrollment).await else {
@@ -579,7 +572,6 @@ mod tests {
         })
     }
 
-    /// Exhaustively maps every service rejection into the policy under test.
     fn declined(reason: StageRejection) -> StageAttempt {
         match &reason {
             StageRejection::CoreNotRunning
@@ -620,7 +612,6 @@ mod tests {
 
     #[test]
     fn a_refusal_about_the_bundle_leaves_the_core_alone() {
-        // Keep the working core when replacement would present the same rejected bundle.
         assert_eq!(
             plan_config_application(&StageAttempt::RefusedTheBundle("runtime asset is unavailable".into())),
             ConfigApplication::Fail("runtime asset is unavailable".into())
@@ -629,7 +620,6 @@ mod tests {
 
     #[test]
     fn a_refusal_about_anything_else_still_replaces_the_core() {
-        // A new session can repair stale ownership and clear the inherited system proxy.
         assert_eq!(
             plan_config_application(&StageAttempt::RefusedForAnotherReason("owner session is stale".into())),
             ConfigApplication::ReplaceCore
@@ -661,7 +651,6 @@ mod tests {
 
     #[tokio::test]
     async fn an_answer_is_taken_at_its_word_and_not_asked_for_twice() {
-        // Do not pay for a confirmation after a conclusive answer.
         for answer in [
             staged(),
             StageAttempt::Answered(StageRuntimeOutcome::RestartRequired {
@@ -684,7 +673,6 @@ mod tests {
 
     #[tokio::test]
     async fn silence_is_resolved_by_asking_again_rather_than_assumed() {
-        // Confirm a committed generation whose first reply was lost.
         let asks = Cell::new(0);
         let outcome = stage_with_confirmation(CONFIRM_WITHIN, || {
             asks.set(asks.get() + 1);
@@ -728,7 +716,6 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_second_ask_that_keeps_working_is_not_waited_out() {
-        // Do not wait indefinitely for a service still copying assets.
         let asks = Cell::new(0);
         let started = tokio::time::Instant::now();
         let outcome = stage_with_confirmation(CONFIRM_WITHIN, || async {

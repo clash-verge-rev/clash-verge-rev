@@ -21,7 +21,6 @@ import {
   type SearchDialog,
 } from './settings-search-context'
 
-// Constant for the runtime; module-level like the other getSystem() callers.
 const OS = getSystem()
 
 export function SettingsSearch({
@@ -43,8 +42,6 @@ export function SettingsSearch({
   const originalScrollRef = useRef(0)
   const resultScrollRef = useRef(0)
   const cancelLocateRef = useRef<() => void>(() => {})
-  // The catalog scan touches every entry with translations; memoizing keeps
-  // unrelated state (arrow-key selection) from re-running it.
   const results = useMemo(
     () =>
       searchSettings(

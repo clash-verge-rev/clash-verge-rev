@@ -264,8 +264,8 @@ const ProfileItemBase = (props: ProfileItemProps) => {
   }, [completedUpdateRevision, fetchNextUpdateTime])
 
   const hasUrl = !!itemData.url
-  const hasExtra = !!extra // only subscription url has extra info
-  const hasHome = !!itemData.home // only subscription url has home page
+  const hasExtra = !!extra
+  const hasHome = !!itemData.home
 
   const { upload = 0, download = 0, total = 0 } = extra ?? {}
   const from = parseUrl(itemData.url!)
@@ -398,9 +398,6 @@ const ProfileItemBase = (props: ProfileItemProps) => {
     })
   })
 
-  /// 0 不使用任何代理
-  /// 1 使用订阅好的代理
-  /// 2 至少使用一个代理，根据订阅，如果没订阅，默认使用系统代理
   const onUpdate = useLockFn(async (type: 0 | 1 | 2): Promise<void> => {
     setAnchorEl(null)
     setLoading(true)
@@ -428,14 +425,11 @@ const ProfileItemBase = (props: ProfileItemProps) => {
 
       mutateProfiles().catch(console.error)
     } catch {
-      // Manual update failures are reported by the backend notice.
     } finally {
       setLoading(false)
     }
   })
 
-  // The context menu is closed on almost every render; building its items
-  // only while open keeps the idle path allocation-free.
   const menuItems: ContextMenuItem[] =
     anchorEl === null
       ? EMPTY_CONTEXT_MENU

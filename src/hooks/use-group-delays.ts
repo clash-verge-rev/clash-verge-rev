@@ -3,7 +3,6 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import delayManager, { type DelaySnapshot } from '@/services/delay'
 import type { ResolvedProxyMember } from '@/types/proxy-view'
 
-/** A closed menu observes only its current member, not every settled group delay. */
 export const useGroupDelays = (
   group: string | null,
   member: ResolvedProxyMember | undefined,
@@ -27,7 +26,6 @@ export const useGroupDelays = (
   return useSyncExternalStore(subscribe, read, read)
 }
 
-/** Preserves unchanged group snapshot identities when another group settles. */
 export const useGroupsDelays = (
   groups: readonly string[],
 ): ReadonlyMap<string, DelaySnapshot> => {

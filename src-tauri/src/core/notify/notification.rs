@@ -58,7 +58,6 @@ impl FailedOperation {
         matches!(self, Self::SystemProxyEnable | Self::SystemProxyDisable) && matches!(other, Self::SystemProxyRestore)
     }
 
-    /// Whether a successful apply of `asked` resolves this operation's failure.
     const fn retired_by_success_of(self, asked: Self) -> bool {
         match (self, asked) {
             // Only replacing or stopping the guard resolves its failure.
@@ -78,7 +77,6 @@ impl FailedOperation {
 pub struct PendingFailure {
     /// Stable code used as the table key.
     pub code: String,
-    /// Full diagnostic context chain.
     pub detail: String,
     pub operation: FailedOperation,
     /// Monotonic identity for repeated failures under the same code.
@@ -123,7 +121,6 @@ impl FailureTable {
         failures
     }
 
-    /// Return whether a guard failure was retired.
     fn retire_guard(&self) -> bool {
         let mut entries = self.entries.lock();
         let before = entries.map.len();
@@ -133,7 +130,6 @@ impl FailureTable {
         before != entries.map.len()
     }
 
-    /// Return whether any proxy failure was retired.
     fn retire_system_proxy(&self, asked: FailedOperation) -> bool {
         let mut entries = self.entries.lock();
         let before = entries.map.len();
@@ -295,14 +291,12 @@ pub fn pending_failures() -> Vec<PendingFailure> {
     PENDING_FAILURES.snapshot()
 }
 
-/// Retire guard failures after replacement or shutdown.
 pub fn retire_guard_failures() {
     if PENDING_FAILURES.retire_guard() {
         notify_pending_failures_changed();
     }
 }
 
-/// Retire failures resolved by a successful apply of what was asked.
 pub fn retire_system_proxy_failures(asked: FailedOperation) {
     if PENDING_FAILURES.retire_system_proxy(asked) {
         notify_pending_failures_changed();
@@ -364,7 +358,6 @@ mod wire_tests {
     }
 }
 
-/// One sample per `FrontendEvent` variant, paired with its wire name and payload.
 #[cfg(test)]
 fn sample_frontend_events(uid: &str) -> Vec<(FrontendEvent<'_>, &'static str, serde_json::Value)> {
     let state = crate::core::runstate::RunState {

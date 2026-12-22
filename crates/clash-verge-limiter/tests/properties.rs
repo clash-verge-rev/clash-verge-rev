@@ -12,8 +12,6 @@ const MAX_PERIOD_MS: u64 = 100_000;
 const MAX_START_MS: u64 = 1_000_000;
 const MAX_DELTA_MS: u64 = 10_000;
 
-/// Returns one clock value per call, in order. The test supplies exactly as
-/// many values as the limiter will read.
 struct SequenceClock {
     values: Vec<u64>,
     next: AtomicUsize,
@@ -56,8 +54,6 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// For positive periods and nondecreasing time, admission is equivalent to
-    /// reaching the next allowed timestamp after the previous admission.
     #[test]
     fn sequential_results_match_the_next_allowed_time_contract(
         period in 1u64..=MAX_PERIOD_MS,
@@ -88,8 +84,6 @@ proptest! {
         }
     }
 
-    /// An admission at the period boundary is accepted, while a repeated or
-    /// pre-boundary check is rejected.
     #[test]
     fn period_boundary_and_repeated_checks_follow_the_period(
         period in 1u64..=MAX_PERIOD_MS,
@@ -105,8 +99,6 @@ proptest! {
         prop_assert!(limiter.check(), "boundary check at {}", boundary);
     }
 
-    /// Any two admitted timestamps in a monotonic sequence are separated by at
-    /// least one configured period.
     #[test]
     fn admitted_timestamps_are_at_least_one_period_apart(
         period in 1u64..=MAX_PERIOD_MS,
@@ -134,8 +126,6 @@ proptest! {
         }
     }
 
-    /// A rejected duplicate at the current admission timestamp must not change
-    /// the outcomes of later checks.
     #[test]
     fn rejected_checks_do_not_change_future_admissions(
         period in 1u64..=MAX_PERIOD_MS,
@@ -186,7 +176,6 @@ proptest! {
         }
     }
 
-    /// Regression: timestamp arithmetic must not overflow near `u64::MAX`.
     #[test]
     fn extreme_timestamp_and_period_do_not_overflow(
         period in 1u64..=1_000,

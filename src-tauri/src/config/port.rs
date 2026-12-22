@@ -53,8 +53,6 @@ impl Config {
         let outcome = AsyncHandler::spawn_blocking(move || selected_scope.probe_mixed_port(selected_port))
             .await
             .context("mixed proxy port probe task failed")?;
-        // Only a proven conflict may move the port; an answer the probe could not reach is not
-        // evidence. A `Conflict` here also means the probe confirmed something is serving.
         match outcome {
             ListenerProbeOutcome::Conflict { .. } => {}
             ListenerProbeOutcome::Available => return Ok(false),
@@ -84,11 +82,6 @@ impl Config {
         Ok(true)
     }
 
-    /// Move this session onto `new_port` without touching what is on disk.
-    ///
-    /// Only the Runtime Configuration changes — the Core is its only reader and it is rebuilt
-    /// every launch. `config.yaml` and `verge.yaml` keep naming `old_port` so the next launch
-    /// asks for it again.
     async fn apply_startup_mixed_port_fallback(old_port: u16, new_port: u16) -> Result<()> {
         let runtime = Self::runtime().await;
         let transaction = DraftTransaction::begin(vec![&runtime])?;
@@ -189,8 +182,6 @@ fn report_fallback_error(message: String) {
     });
 }
 
-// Only a service-managed core can still be running during startup. Every exit here decides
-// whether the app may renumber a port the user chose, so each one logs why.
 async fn owned_service_core_uses_port(port: u16) -> bool {
     let service_status = SERVICE_MANAGER.current().await;
     if !matches!(service_status, ServiceStatus::Ready) {
@@ -264,7 +255,6 @@ async fn owned_service_core_uses_port(port: u16) -> bool {
 
 fn configured_listener_ports(clash: &IClashTemp, verge: &IVerge) -> HashSet<u16> {
     let mut ports = HashSet::new();
-    // Exclude the Mixed Port because it is being reassigned.
     for key in proxy_listener_keys().filter(|key| *key != MIXED_PORT_KEY) {
         if let Some(port) = mapping_port(&clash.0, key) {
             ports.insert(port);

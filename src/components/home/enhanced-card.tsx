@@ -1,7 +1,6 @@
 import { Box, Typography, alpha, useTheme } from '@mui/material'
 import { forwardRef, ReactNode } from 'react'
 
-// 自定义卡片组件接口
 interface EnhancedCardProps {
   title: ReactNode
   icon: ReactNode
@@ -12,7 +11,6 @@ interface EnhancedCardProps {
   noContentPadding?: boolean
 }
 
-// 自定义卡片组件
 export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
   (
     {
@@ -29,7 +27,6 @@ export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
     const theme = useTheme()
     const isDark = theme.palette.mode === 'dark'
 
-    // 统一的标题截断样式
     const titleTruncateStyle = {
       minWidth: 0,
       maxWidth: '100%',

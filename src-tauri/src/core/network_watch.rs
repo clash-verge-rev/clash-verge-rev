@@ -26,8 +26,6 @@ pub fn is_armed() -> bool {
     MONITOR.lock().is_some()
 }
 
-/// Subscribe to the primary IPv4 service on the main run loop. Armed on return, so a service
-/// appearing from here on is never missed.
 pub fn start() {
     match NetworkServiceMonitor::start(|| {
         REAPPLY.request();

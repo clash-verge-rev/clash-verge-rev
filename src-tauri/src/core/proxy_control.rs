@@ -41,17 +41,11 @@ const CLEAR_RETRY_DELAY: Duration = Duration::from_millis(100);
 /// Classification remains downcastable while the original error stays available for diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SysproxyFailure {
-    /// A local `networksetup` write lacked privileges.
     PrivilegeRequired,
-    /// The service failed to apply the proxy and attempted direct fallback.
     DirectFallback { detail: String },
-    /// A ready service can replace the refused sidecar write.
     SidecarWhileServiceReady,
-    /// The proxy guard stopped after repeated failures.
     GuardStopped { detail: String },
-    /// The Core was not ready, so enabling the system proxy was refused.
     CoreNotReady,
-    /// A Windows system call refused the write, usually a transient RPC hiccup.
     SystemCallFailed,
 }
 
@@ -95,7 +89,6 @@ impl std::fmt::Display for SysproxyFailure {
 
 impl std::error::Error for SysproxyFailure {}
 
-/// Marker for a partially applied system proxy write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SystemProxyStateUnknown;
 
@@ -170,11 +163,6 @@ fn was_refused_locally(error: &anyhow::Error) -> bool {
         })
 }
 
-/// Whether macOS has no network service to write the proxy on.
-///
-/// Offline, mid network switch, or the primary interface is not a configured service. A read
-/// reports "no proxy" and a disable has nothing left to do; an enable still fails, since a proxy
-/// the OS never received must not be recorded as applied.
 #[cfg(target_os = "macos")]
 pub const fn is_missing_network_service(error: &sysproxy::Error) -> bool {
     matches!(
@@ -196,7 +184,6 @@ pub fn is_missing_network_service_failure(error: &anyhow::Error) -> bool {
             .is_some_and(is_missing_network_service)
 }
 
-/// Distinguish a misplaced sidecar from a missing privileged service.
 async fn classify_local_apply_failure(error: anyhow::Error) -> anyhow::Error {
     if SysproxyFailure::from_chain(&error).is_some() || !was_refused_locally(&error) {
         return error;
@@ -384,10 +371,6 @@ fn service_proxy_config(verge: &IVerge, mixed_port: u16, pac_port: u16) -> Resul
     }
 }
 
-/// Judge the outcome the service reported.
-///
-/// A write it could not roll back arrives as a plain error whose cause is the rollback's, not
-/// the write's, so it stays a failure.
 fn service_apply_result(requested: &MacosProxyConfig, outcome: ProxyApplyOutcome) -> Result<()> {
     match outcome {
         ProxyApplyOutcome::Applied | ProxyApplyOutcome::NotRequested => Ok(()),
@@ -417,7 +400,6 @@ async fn current_service_proxy_config(verge: &IVerge) -> Result<MacosProxyConfig
     service_proxy_config(verge, mixed_port, 0)
 }
 
-/// Whether macOS has a network service to write the proxy on right now.
 #[cfg(target_os = "macos")]
 pub async fn has_network_service() -> bool {
     tokio::task::spawn_blocking(|| sysproxy::Sysproxy::has_network_service().unwrap_or(true))
@@ -529,7 +511,6 @@ pub async fn apply() -> Result<()> {
             .await
         }
     };
-    // Settle failures where every proxy-apply path converges.
     settle_table(
         table_effect(&result),
         notification::retire_system_proxy_failures,
@@ -553,7 +534,6 @@ pub async fn clear() -> Result<()> {
     result
 }
 
-/// A failed system call is usually a transient RPC hiccup, so give it a few tries.
 async fn clear_with_retry() -> Result<()> {
     use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
     retry(

@@ -28,7 +28,6 @@ export const ProxyEmptyState = ({ reason }: Props) => {
       await mutate(() => restartCore(), { id: 'restart-core' })
       await Promise.all([refreshProxy(), mutateSystemState()])
     } catch {
-      // the funnel already notified
     } finally {
       setIsRestarting(false)
     }

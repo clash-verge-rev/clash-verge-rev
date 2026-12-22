@@ -14,7 +14,6 @@ use clash_verge_logging::{Type, logging};
 use tokio::fs;
 use tristr::alias::String;
 
-/// 保存profiles的配置
 #[tauri::command]
 #[specta::specta]
 pub async fn save_profile_file(
@@ -34,7 +33,6 @@ pub async fn save_profile_file(
         _ => None,
     };
 
-    // 在异步操作前获取必要元数据并释放锁
     let (rel_path, is_merge_file, is_script_file, affects_runtime) = {
         let profiles = Config::profiles().await;
         let profiles_guard = profiles.latest_arc();
@@ -50,7 +48,6 @@ pub async fn save_profile_file(
     let file_path = profiles_dir.join(rel_path.as_str());
     let file_path_str = file_path.to_string_lossy().to_string();
 
-    // 读取原始内容（在释放profiles_guard后进行）
     let original_existed = fs::try_exists(&file_path).await.map_err(|err| {
         String::from(format!(
             "failed to check profile file \"{}\": {err}",
@@ -63,7 +60,6 @@ pub async fn save_profile_file(
         String::new()
     };
 
-    // 保存新的配置文件
     fs::write(&file_path, &file_data).await.stringify_err()?;
 
     let changes_applied = handle_saved_profile_file(

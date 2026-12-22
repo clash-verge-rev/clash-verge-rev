@@ -11,8 +11,6 @@ interface WorkerScope {
 
 const ctx: WorkerScope = self as unknown as WorkerScope
 
-// 'init' is the first message posted by the client, so these are always
-// assigned before first use.
 let config!: ITrafficWorkerInitMessage['config']
 let sampler!: TrafficDataSampler
 let currentRangeMinutes!: number
@@ -59,8 +57,6 @@ ctx.onmessage = (event: MessageEvent<TrafficWorkerRequestMessage>) => {
       config = { ...message.config }
       sampler = new TrafficDataSampler(config)
       currentRangeMinutes = message.config.defaultRangeMinutes
-      // Re-broadcast when points age out of the range, not on every tick;
-      // no handle needed, worker teardown (terminate) drops pending timers
       ctx.setInterval(() => {
         if (throttleTimer !== null) return
         const version = sampler.getVersion()

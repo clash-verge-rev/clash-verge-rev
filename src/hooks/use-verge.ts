@@ -24,11 +24,6 @@ export const useVerge = () => {
     staleTime: 5000,
   })
 
-  // Stable identity: many consumers list mutateVerge in their own callback
-  // deps, so a per-render closure here would churn their memoization too.
-  // The updater receives the live cache value (preload snapshot when the
-  // cache is still empty) instead of a render-time snapshot, so an older
-  // render cannot clobber a newer cache write.
   const mutateVerge = useCallback(
     (
       updater?: (prev: IVergeConfig | undefined) => IVergeConfig | undefined,
@@ -44,8 +39,6 @@ export const useVerge = () => {
     [],
   )
 
-  // Callers own the error toast (GuardState onCatch / page onError), so the
-  // funnel must not add a second one.
   const patchVerge = useCallback(async (value: Partial<IVergeConfig>) => {
     await mutate(() => patchVergeConfig(value), {
       id: 'patch-verge-config',

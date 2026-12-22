@@ -1,10 +1,3 @@
-/**
- * Debug logging is enabled when:
- * - dev build (`import.meta.env.DEV`)
- * - env flag `VITE_ENABLE_DEBUG_LOGS` is truthy (1/true/yes)
- * - page sets `window.__VERGE_ENABLE_DEBUG_LOGS__ = true`
- * - localStorage item `VERGE_DEBUG_LOGS` is truthy (1/true/yes)
- */
 let cachedDebugEnabled: boolean | undefined
 
 const parseStringFlag = (value: unknown) => {

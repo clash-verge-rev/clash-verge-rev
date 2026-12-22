@@ -117,7 +117,6 @@ function parseNoticeExtras(extras: NoticeExtra[]): ParsedNoticeExtras {
   let raw: unknown
   let duration: number | undefined
 
-  // Prioritize objects as translation params, then as raw payloads, while the first number wins as duration.
   for (const extra of extras) {
     if (extra === undefined) continue
 
@@ -126,7 +125,6 @@ function parseNoticeExtras(extras: NoticeExtra[]): ParsedNoticeExtras {
       continue
     }
 
-    // Parse command failures before generic translation params.
     if (isCommandFailure(extra)) {
       if (!raw) {
         raw = extra
@@ -403,7 +401,6 @@ function normalizeNoticeMessage(
           },
         }
       }
-      // Prefer showing the original string while still surfacing the raw details below.
       return {
         i18n: {
           key: 'shared.feedback.notices.prefixedRaw',
@@ -446,7 +443,6 @@ const baseShowNotice = (
 ): number => {
   const id = nextId++
   const { params, raw, duration, nestedCode } = parseNoticeExtras(extras)
-  // Accept codes from raw, direct, or interpolated failures.
   const code = failureCode(raw) ?? failureCode(message) ?? nestedCode
   const operation = failureOperation(raw) ?? failureOperation(message)
   // Suppress duplicate toasts while preserving the caller's id contract.
@@ -467,7 +463,6 @@ const baseShowNotice = (
     timerId,
   )
 
-  // Replace older notices for the same failure code.
   if (code) {
     notices
       .filter((existing) => existing.code === code)
@@ -490,10 +485,6 @@ function failureOperation(input: unknown): FailedOperation | undefined {
   return isCommandFailure(input) ? input.operation! : undefined
 }
 
-/**
- * Shows a global notice. Extras are parsed as i18n params, raw payload, then duration;
- * returns an ID accepted by `hideNotice`.
- */
 export const showNotice: ShowNotice = Object.assign(baseShowNotice, {
   success: (message: NoticeContent, ...extras: NoticeExtra[]) =>
     baseShowNotice('success', message, ...extras),
@@ -515,8 +506,6 @@ export function hideNotice(id: number) {
 }
 
 function hideNoticesByCode(code: string) {
-  // One subscriber notification for the whole batch; per-notice removal
-  // would notify once per item.
   const remaining: NoticeItem[] = []
   let removed = false
   for (const notice of notices) {

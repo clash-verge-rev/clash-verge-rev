@@ -26,7 +26,6 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [copySuccess, setCopySuccess] = useState<null | string>(null)
-  // A second copy within the window must not be hidden by the first timer.
   const copySuccessTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   )
@@ -40,7 +39,6 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
     verge?.enable_external_controller ?? false,
   )
 
-  // A reopen within the window must not replay the previous session's toast.
   const closeDialog = () => {
     clearTimeout(copySuccessTimerRef.current)
     copySuccessTimerRef.current = undefined
@@ -48,7 +46,6 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
     setOpen(false)
   }
 
-  // 对话框打开时初始化配置
   useSettingDialog(ref, 'controller-viewer', open, () => ({
     open: () => {
       setOpen(true)
@@ -59,15 +56,12 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
     close: closeDialog,
   }))
 
-  // 保存配置
   const onSave = useLockFn(async () => {
     try {
       setIsSaving(true)
 
-      // 先保存 enable_external_controller 设置
       await patchVerge({ enable_external_controller: enableController })
 
-      // 如果启用了外部控制器，则保存控制器地址和密钥
       if (enableController) {
         if (!controller.trim()) {
           showNotice.error(
@@ -85,7 +79,6 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
 
         await patchInfo({ 'external-controller': controller, secret })
       } else {
-        // 如果禁用了外部控制器，则清空控制器地址
         await patchInfo({ 'external-controller': '' })
       }
 
@@ -102,7 +95,6 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
     }
   })
 
-  // 复制到剪贴板
   const handleCopyToClipboard = useLockFn(
     async (text: string, type: string) => {
       try {

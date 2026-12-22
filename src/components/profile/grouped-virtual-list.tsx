@@ -58,9 +58,6 @@ interface GroupedVirtualListProps<T> {
 
 const GROUPED_LIST_SENSORS = [PointerSensor, KeyboardSensor]
 
-/**
- * 用于编辑规则/节点/代理组功能的 prepend/original/append 分组虚拟化列表
- */
 export function GroupedVirtualList<T>(props: GroupedVirtualListProps<T>) {
   const {
     items: itemsProp,

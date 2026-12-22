@@ -19,7 +19,6 @@ interface Props {
   onClick?: (member: ResolvedProxyMember) => void
 }
 
-// 多列布局
 export const ProxyItemMini = (props: Props) => {
   const { group, member, selected, showType = true, onClick } = props
   const details = memberDetails(member)
@@ -30,7 +29,6 @@ export const ProxyItemMini = (props: Props) => {
 
   const { t } = useTranslation()
 
-  // -1/<=0 为不显示，-2 为 loading
   const { delayValue, isPreset, timeout, onDelay } = useProxyDelayState(
     member,
     group.name,
@@ -171,7 +169,7 @@ export const ProxyItemMini = (props: Props) => {
               void onDelay()
             }}
             sx={({ palette }) => ({
-              display: 'none', // hover 时显示
+              display: 'none',
               ':hover': { bgcolor: alpha(palette.primary.main, 0.15) },
             })}
           >
@@ -180,7 +178,6 @@ export const ProxyItemMini = (props: Props) => {
         )}
 
         {!unresolved && delayValue >= 0 && (
-          // 显示延迟
           <Widget
             className="the-delay"
             onClick={(e) => {
@@ -201,7 +198,6 @@ export const ProxyItemMini = (props: Props) => {
           delayValue !== -2 &&
           delayValue < 0 &&
           selected && (
-            // 展示已选择的 icon
             <CheckCircleOutlineRounded
               className="the-icon"
               sx={{ fontSize: 16, mr: 0.5, display: 'block' }}
@@ -209,7 +205,6 @@ export const ProxyItemMini = (props: Props) => {
           )}
       </Box>
       {!unresolved && group.fixed && group.fixed === name && (
-        // 展示 fixed 状态
         <span
           className={name === group.now ? 'the-pin' : 'the-unpin'}
           title={

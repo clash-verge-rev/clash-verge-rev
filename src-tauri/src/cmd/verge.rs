@@ -7,14 +7,12 @@ use crate::{
 };
 use clash_verge_draft::SharedDraft;
 
-/// 获取Verge配置
 #[tauri::command]
 #[specta::specta]
 pub async fn get_verge_config() -> CmdResult<SharedDraft<IVerge>> {
     feat::fetch_verge_config().await.stringify_err()
 }
 
-/// 修改Verge配置
 #[tauri::command]
 #[specta::specta]
 pub async fn patch_verge_config(payload: IVerge) -> CmdResult {
@@ -26,7 +24,6 @@ pub async fn patch_verge_config(payload: IVerge) -> CmdResult {
     result.map_err(|error| proxy_aware_error(&error).asking_for(operation))
 }
 
-/// Extract a system proxy operation from a Verge patch.
 const fn system_proxy_operation(payload: &IVerge) -> Option<FailedOperation> {
     match payload.enable_system_proxy {
         Some(true) => Some(FailedOperation::SystemProxyEnable),

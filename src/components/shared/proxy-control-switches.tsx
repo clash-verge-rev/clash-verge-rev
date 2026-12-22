@@ -39,10 +39,6 @@ interface SwitchRowProps {
   highlight?: boolean
 }
 
-/**
- * 抽取的子组件：统一的开关 UI
- * active = 真实状态OS/配置 乐观更新
- */
 const SwitchRow = ({
   label,
   active,
@@ -138,7 +134,6 @@ const ProxyControlSwitches = ({
   const { indicator: systemProxyIndicator, toggleSystemProxy } =
     useSystemProxyState()
   const { runState, isTunModeAvailable, isLoading } = useSystemState()
-  // Offer to uninstall only a service that is actually there and working.
   const isServiceInstallReady = runState.serviceUsable
 
   const sysproxyRef = useRef<DialogRef>(null)
@@ -146,7 +141,6 @@ const ProxyControlSwitches = ({
 
   const { enable_tun_mode } = verge ?? {}
 
-  // Enabling needs a running core; disabling only writes OS state and must stay available.
   const handleSystemProxyToggle = async (value: boolean) => {
     if (value && !isLoading && runState.mode === 'NotRunning') {
       showNotice.error('settings.feedback.errors.sysproxy.coreNotReady')

@@ -37,7 +37,6 @@ export function ThemeViewer(props: { ref?: React.Ref<DialogRef> }) {
   const { verge, patchVerge } = useVerge()
   const { theme_setting } = verge ?? {}
   const [theme, setTheme] = useState(theme_setting || {})
-  // Latest theme ref to avoid stale closures when saving CSS
   const themeRef = useRef(theme)
   useEffect(() => {
     themeRef.current = theme

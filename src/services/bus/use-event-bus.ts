@@ -7,11 +7,6 @@ import { useAppDispatch, useAppReads } from '@/store/app-store-context'
 
 import { createEventBus } from './create-bus-handlers'
 
-/**
- * Mounts the event bus exactly once (layout root): one `listen` per contract
- * event plus the frontend-internal test-all event. Replaces every scattered
- * subscription; teardown disposes late-resolving registrations.
- */
 export const useEventBus = (
   handleNotice: (payload: [string, string]) => void,
 ) => {
@@ -51,7 +46,6 @@ export const useEventBus = (
       }),
     )
 
-    // Re-read event-only state after subscribing to close the initial race window.
     void Promise.all(registrations).then(() => {
       if (disposed) return
       bus.onSubscribed()

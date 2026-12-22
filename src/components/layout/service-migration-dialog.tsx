@@ -22,11 +22,8 @@ export const ServiceMigrationDialog = () => {
   const [workflowIncomplete, setWorkflowIncomplete] = useState(false)
   const { readRunState } = useAppReads()
   const runState = useRunState()
-  // Whether the service needs a decision is derived once, in Rust, and travels with the
-  // snapshot; a failed refresh is treated as needing one, since we cannot tell otherwise.
   const needsDecision =
     stateRefreshFailed || Boolean(runState?.serviceNeedsAttention)
-  // Treat refresh failures as unreachable; an absent Service still needs install after a failed Sidecar attempt.
   const remedy: 'install' | 'repair' | 'reinstall' =
     runState?.pendingAction === 'install'
       ? 'install'
@@ -55,7 +52,6 @@ export const ServiceMigrationDialog = () => {
             runState.service === 'unavailable')),
   )
 
-  // One store entry to refresh, so there is nothing left to keep coherent by hand.
   const refreshRunState = async () => {
     try {
       const data = await readRunState()

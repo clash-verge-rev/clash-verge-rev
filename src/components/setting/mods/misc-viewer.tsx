@@ -359,7 +359,6 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
               }))
             }
           >
-            {/* 1: 1天, 2: 7天, 3: 30天, 4: 90天*/}
             {autoLogCleanOptions.map((i) => (
               <MenuItem key={i.value} value={i.value}>
                 {i.key}

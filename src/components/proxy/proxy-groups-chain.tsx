@@ -48,8 +48,6 @@ import {
 } from './use-proxy-group-header-layout'
 import type { IRenderItem } from './use-render-list'
 
-// ---- Types ----
-
 type VirtualListItem = {
   key: Key
   index: number
@@ -58,8 +56,6 @@ type VirtualListItem = {
 }
 
 type ProxyGroupOption = ProxyGroupView
-
-// ---- Props ----
 
 interface ChainRuleHeaderProps {
   title: string
@@ -88,7 +84,6 @@ interface ProxyGroupsChainProps {
   activeSelectedGroup: string
   showScrollTop: boolean
 
-  // Virtual list data (from parent's virtualizer)
   parentRef: RefObject<HTMLDivElement | null>
   totalSize: number
   virtualItems: VirtualListItem[]
@@ -96,15 +91,12 @@ interface ProxyGroupsChainProps {
   activeStickyIndex: number | null
   measureElement: (node: Element | null) => void
 
-  // Shared callbacks
   onCheckAll: (groupName: string) => void
   onHeadState: (groupName: string, patch: Partial<HeadState>) => void
   onLocation: (groupName: string) => void
   onGroupSelect: (groupName: string) => void
   onScrollToTop: () => void
 }
-
-// ---- Sub-components ----
 
 function ChainRuleHeader({
   title,
@@ -305,8 +297,6 @@ function ProxyVirtualList({
   )
 }
 
-// ---- Main Chain Component ----
-
 export function ProxyGroupsChain(props: ProxyGroupsChainProps) {
   const { t } = useTranslation()
   const {
@@ -420,7 +410,6 @@ export function ProxyGroupsChain(props: ProxyGroupsChainProps) {
   const handleCloseDuplicateWarning = () => setDuplicateWarning(false)
   const handleGroupMenuClose = () => setRuleMenuAnchor(null)
 
-  // Render virtual list for chain mode
   const renderProxyList = (height: string) => (
     <DragDropProvider
       sensors={PROXY_GROUP_HEADER_SENSORS}

@@ -2,28 +2,20 @@
 
 use clash_verge_service_ipc::ServiceLifecycleState;
 
-/// Tolerates transient service restarts and slow status calls.
 const SUSTAINED_SAMPLES: u8 = 3;
 
-/// Why the app stopped trusting the Service that was running its Core.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnerRecoveryReason {
-    /// Another owner took the Service over.
     Displaced,
-    /// Still ours, but the Core it was running is gone.
     SameOwnerFailure,
-    /// We could not reach the Service at all for long enough to give up.
     TransportFailure,
 }
 
-/// One reading of Service owner status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnerSample {
     /// No usable answer: transport failed, an error code came back, or the payload was empty.
     Unreadable,
-    /// The Service reports it is no longer running for us.
     NotActive,
-    /// A complete answer.
     Status {
         is_active: bool,
         desired_core_should_be_running: bool,
@@ -32,18 +24,14 @@ pub enum OwnerSample {
     },
 }
 
-/// What the caller should do about a sample.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnerStep {
-    /// Nothing is wrong, or not wrong for long enough yet.
     Continue,
     /// Check the Core endpoint before treating a sustained status-channel failure as lost ownership.
     VerifyTransport,
-    /// Stop trusting the Service and recover.
     Recover(OwnerRecoveryReason),
 }
 
-/// Counts consecutive bad samples so that a blip is not mistaken for a failure.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct OwnerWatch {
     unreadable_samples: u8,
@@ -65,7 +53,6 @@ impl OwnerWatch {
         self.unreadable_samples == SUSTAINED_SAMPLES
     }
 
-    /// Fold one reading into the decision.
     pub const fn observe(&mut self, sample: OwnerSample) -> OwnerStep {
         match sample {
             OwnerSample::Unreadable => {
@@ -113,7 +100,6 @@ impl OwnerWatch {
     }
 }
 
-/// States in which a missing Core PID is expected rather than alarming.
 const fn is_settling(service_state: ServiceLifecycleState) -> bool {
     matches!(
         service_state,
@@ -206,7 +192,6 @@ mod tests {
 
         assert_eq!(watch.resolve_transport(true), OwnerStep::Continue);
 
-        // The run restarted: the next stretch of silence must earn its own verdict.
         assert_eq!(watch.observe(OwnerSample::Unreadable), OwnerStep::Continue);
         assert_eq!(watch.observe(OwnerSample::Unreadable), OwnerStep::Continue);
         assert_eq!(watch.observe(OwnerSample::Unreadable), OwnerStep::VerifyTransport);
@@ -338,7 +323,6 @@ mod tests {
 
     #[test]
     fn an_unreadable_run_does_not_count_towards_a_missing_core() {
-        // The two counters are independent: silence says nothing about the Core's PID.
         let mut watch = OwnerWatch::new();
         watch.observe(OwnerSample::Unreadable);
         watch.observe(OwnerSample::Unreadable);

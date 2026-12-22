@@ -68,7 +68,6 @@ impl RunState {
         self.is_admin || self.service_usable()
     }
 
-    /// In-flight, absent, and accepted-Sidecar states require no user decision.
     #[must_use]
     pub const fn service_needs_attention(&self) -> bool {
         if self.op_in_flight {
@@ -133,7 +132,6 @@ pub struct RunStateView {
     pub service_needs_attention: bool,
 }
 
-/// Service state protected by one lock.
 /// `pending` and `sidecar_allowed` are mutually exclusive.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct StoredService {

@@ -484,7 +484,6 @@ async fn initialize_config_files() -> Result<()> {
     Ok(())
 }
 
-/// Initializes configuration required before Tauri setup.
 pub async fn init_config() -> Result<()> {
     #[cfg(target_os = "macos")]
     migrate_legacy_macos_logs().await?;
@@ -503,12 +502,10 @@ pub async fn init_config() -> Result<()> {
     Ok(())
 }
 
-/// Initializes application resources after Tauri setup.
 pub async fn init_resources() -> Result<()> {
     let app_dir = dirs::app_home_dir()?;
     let res_dir = dirs::app_resources_dir()?;
 
-    // app_home is created by `ensure_directories` in `init_config`, which always runs first.
     if !res_dir.exists() {
         fs::create_dir_all(&res_dir).await?;
     }

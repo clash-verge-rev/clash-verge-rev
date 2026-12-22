@@ -33,7 +33,6 @@ impl IClashTemp {
                     }
                 }
 
-                // 确保 secret 字段存在且不为空
                 if let Some(val) = map.get_mut("secret")
                     && let Value::String(s) = val
                     && s.is_empty()
@@ -99,7 +98,6 @@ impl IClashTemp {
             vec![
                 "tauri://localhost",
                 "http://tauri.localhost",
-                // Only enable this in dev mode
                 #[cfg(debug_assertions)]
                 "http://localhost:3000",
                 "https://yacd.metacubex.one",
@@ -177,10 +175,6 @@ impl IClashTemp {
         }
     }
 
-    /// 容错读取当前代理模式。
-    ///
-    /// 仅从已保存的 clash 配置 Mapping 中提取 `mode` 字段，不依赖 mihomo `/configs`
-    /// 的严格 `BaseConfig` 反序列化，因此即使核心返回的字段与插件结构体不匹配也能取到。
     pub fn get_mode(&self) -> Option<String> {
         self.0.get("mode").and_then(|value| match value {
             Value::String(val_str) => Some(val_str.clone()),
@@ -257,7 +251,6 @@ impl IClashTemp {
     }
 
     pub(crate) fn guard_external_controller_ipc() -> String {
-        // 总是使用当前的 IPC 路径，确保配置文件与运行时路径一致
         sidecar_ipc_path()
             .ok()
             .and_then(|path| path_to_str(&path).ok().map(|s| s.into()))
@@ -270,13 +263,10 @@ impl IClashTemp {
 
 #[derive(Default, Debug, Clone, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
 pub struct ClashInfo {
-    /// clash core port
     pub mixed_port: u16,
     pub socks_port: u16,
     pub port: u16,
-    /// same as `external-controller`
     pub server: String,
-    /// clash secret
     pub secret: Option<String>,
 }
 

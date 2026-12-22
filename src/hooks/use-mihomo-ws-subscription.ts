@@ -133,10 +133,6 @@ const createSharedSubscriptionEntry = (
 
 type Updater<T> = (current?: T) => T
 
-/**
- * Pass either a plain value or a functional updater; the updater is resolved
- * against the current subscription snapshot before the cache is written.
- */
 type NextFn<T> = (data: T | Updater<T>) => void
 
 interface HandlerContext<T> {
@@ -155,14 +151,6 @@ interface UseMihomoWsSubscriptionOptions<T, Frame extends object> {
   subscriptionKey: string | null
   fallbackData: T
   connect: () => Promise<MihomoWebSocket<Frame>>
-  /**
-   * When > 0, coalesce rapid WebSocket messages by wrapping the `next`
-   * function passed to `setupHandlers`.  Only the most recent value is
-   * flushed, at most once per `throttleMs` milliseconds.
-   *
-   * Uses `setTimeout` (not `requestAnimationFrame`) so it keeps working
-   * when the window is backgrounded or minimized.
-   */
   throttleMs?: number
   setupHandlers: (ctx: HandlerContext<T>) => HandlerResult<Frame>
 }
@@ -183,8 +171,6 @@ export const useMihomoWsSubscription = <T, Frame extends object>(
   const responseCacheKey =
     subscriptionCacheKey ?? lastSubscriptionCacheKeyRef.current
 
-  // Bumping the epoch re-runs the subscription effect, rebuilding the shared
-  // entry (and its captured `connect`/handler closures) under the same key.
   const [refreshEpoch, setRefreshEpoch] = useState(0)
 
   const response = useQuery<T>({

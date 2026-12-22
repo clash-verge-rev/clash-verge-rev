@@ -52,9 +52,6 @@ const Item = styled(ListItem)(() => ({
   },
 }))
 
-// Static editor settings; a per-render object would re-trigger Monaco's
-// updateOptions and listener resubscription on every keystroke. The minimap
-// depends on the live window width and is applied at editor mount instead.
 const MONACO_OPTIONS = {
   tabSize: 2,
   mouseWheelZoom: true,
@@ -229,7 +226,7 @@ type DnsFormValues = {
   fallbackIpcidr: string
   fallbackDomain: string
   nameserverPolicy: string
-  hosts: string // hosts设置，独立于dns
+  hosts: string
 }
 
 const DEFAULT_FORM_VALUES: DnsFormValues = {

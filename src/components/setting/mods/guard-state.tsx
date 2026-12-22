@@ -20,7 +20,7 @@ export function GuardState<T>(props: Props<T>) {
     children,
     valueProps = 'value',
     onChangeProps = 'onChange',
-    waitTime = 0, // debounce wait time default 0
+    waitTime = 0,
     onGuard = noop,
     onCatch = noop,
     onChange = noop,

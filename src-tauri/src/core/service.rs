@@ -60,7 +60,6 @@ pub enum ServiceFallbackNotice {
     NotAutoStarted,
 }
 
-/// The release installer registers AutoStart.
 const SERVICE_NOT_AUTO_STARTED: &str = "the Windows service is stopped and no longer starts with Windows";
 
 pub(crate) fn is_not_auto_started(reason: &str) -> bool {
@@ -89,7 +88,6 @@ pub(crate) fn take_service_repair_notice() -> bool {
     PENDING_SERVICE_REPAIR_NOTICE.swap(false, Ordering::Relaxed)
 }
 
-/// Returns the command that gives the app data root back to this account.
 pub(crate) fn take_service_owner_notice() -> Option<String> {
     PENDING_SERVICE_OWNER_NOTICE.lock().take()
 }
@@ -369,7 +367,6 @@ pub(crate) fn trusted_service_evidence() -> Result<bool> {
     macos_service_install_marker_exists().context("failed to inspect launchd service registration")
 }
 
-/// Stateless legacy façade over [`RUN_STATE`] retained for existing call sites.
 pub struct ServiceManager;
 
 #[cfg(target_os = "macos")]
@@ -456,7 +453,6 @@ fn uninstall_service() -> Result<()> {
             .arg(&uninstall_path)
             .status()?;
 
-        // 如果 pkexec 执行失败，回退到 sudo
         if !result.success() && elevator.contains("pkexec") {
             logging!(
                 warn,
@@ -496,15 +492,11 @@ fn uninstall_service() -> Result<()> {
 
     let uninstall_shell: String = uninstall_path.to_string_lossy().into_owned();
 
-    // clash_verge_i18n::sync_locale(Config::verge().await.latest_arc().language.as_deref());
-
     let prompt = clash_verge_i18n::t!("service.adminUninstallPrompt");
     let uninstall_quoted = shell_single_quote(&uninstall_shell);
     let shell = format!("cd /; {uninstall_quoted}");
     let shell = escape_osascript_double_quoted_string(&shell);
     let command = format!(r#"do shell script "{shell}" with administrator privileges with prompt "{prompt}""#);
-
-    // logging!(debug, Type::Service, "uninstall command: {}", command);
 
     let status = StdCommand::new("osascript").args(["-e", command.as_str()]).status()?;
 
@@ -517,7 +509,6 @@ fn install_service() -> Result<()> {
     let mut cores = Vec::new();
     for core in IVerge::VALID_CLASH_CORES {
         let path = dirs::clash_core_path(core)?;
-        // A core that was never downloaded has nothing to approve.
         if *core == IVerge::BUNDLED_CLASH_CORE || path.is_file() {
             cores.push(clash_verge_service_ipc::management::CoreSource {
                 name: format!("{core}{}", std::env::consts::EXE_SUFFIX),
@@ -553,7 +544,6 @@ fn reinstall_service() -> Result<()> {
     install_service()
 }
 
-/// 强制重装服务（UI修复按钮）
 fn force_reinstall_service() -> Result<()> {
     logging!(info, Type::Service, "用户请求强制重装服务");
     install_service().map_err(|err| {
@@ -563,12 +553,6 @@ fn force_reinstall_service() -> Result<()> {
 }
 
 /// Publishes a core into the Service's approved directory through the elevated installer.
-///
-/// The Service only executes administrator-approved copies from its own directory, never the file
-/// beside the app, so a freshly replaced core has to be handed over before a service-mode restart
-/// asks for it. The digest pins the exact bytes being attested: it rides the elevated process's
-/// command line, which no other local account can alter, so a file swapped on disk after this
-/// hash was computed is refused by the installer instead of published.
 pub fn stage_approved_core(core_path: &Path) -> Result<()> {
     tokio::task::block_in_place(|| {
         invoke_service_install(
@@ -608,7 +592,6 @@ pub async fn ensure_approved_core(core_path: &Path) -> Result<()> {
     stage_approved_core(core_path)
 }
 
-/// Dispatches a privileged platform operation on a blocking thread.
 pub(crate) fn run_privileged_service_action(action: PendingAction) -> Result<()> {
     let (operation, label): (fn() -> Result<()>, &'static str) = match action {
         PendingAction::Install => (install_service, "install service"),
@@ -619,7 +602,6 @@ pub(crate) fn run_privileged_service_action(action: PendingAction) -> Result<()>
     tokio::task::block_in_place(operation).with_context(|| format!("{label} failed"))
 }
 
-/// Builds the same runtime bundle description for both service start and staging.
 async fn collect_service_runtime_bundle(config_file: &Path) -> Result<RuntimeBundle> {
     let verge_config = Config::verge().await;
     let clash_core = verge_config.latest_arc().get_valid_clash_core();
@@ -649,7 +631,6 @@ async fn collect_service_runtime_bundle(config_file: &Path) -> Result<RuntimeBun
     })
 }
 
-/// A staging response whose refusal code tells callers whether a fresh start can help.
 pub(super) enum StageRequest {
     Refused { code: u16, message: String },
     Answered(StageRuntimeOutcome),
@@ -722,7 +703,6 @@ pub(super) fn record_residual_service(error: &anyhow::Error) {
     }
 }
 
-/// 尝试使用服务启动core
 #[tracing::instrument(skip_all, level = "info", fields(generation = tracing::field::Empty, staging = tracing::field::Empty, code = tracing::field::Empty, outcome = tracing::field::Empty))]
 pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()> {
     clear_active_service_session();
@@ -804,7 +784,6 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
     Ok(())
 }
 
-// 以服务启动core
 pub(super) async fn run_core_by_service(config_file: &Path) -> Result<()> {
     SERVICE_MANAGER.refresh().await?;
 
@@ -827,7 +806,6 @@ where
 }
 
 pub(super) async fn get_clash_logs_by_service() -> Result<Vec<String>> {
-    // Frontend-polled: no per-call logging here.
     let credentials = current_owner_credentials()?;
     let (generation, response) = capture_generation_before(&OWNER_MONITOR_GENERATION, || {
         clash_verge_service_ipc::get_clash_logs(&credentials)
@@ -1367,7 +1345,6 @@ async fn discard_fetched(fetched: Vec<FetchedCache>) {
     }
 }
 
-/// 通过服务停止core
 #[tracing::instrument(skip_all, level = "info", fields(code = tracing::field::Empty, outcome = tracing::field::Empty))]
 pub(super) async fn stop_core_by_service() -> Result<()> {
     cancel_owner_monitors();
@@ -1489,7 +1466,6 @@ fn mark_service_unavailable_after_owner_loss<E: RunStateEnv>(store: &RunStateSto
     }
 }
 
-/// How often the owner monitor samples Service status.
 const OWNER_MONITOR_INTERVAL: Duration = Duration::from_secs(5);
 /// Mirrors `OwnerWatch`'s tolerance, for the log line only.
 const SUSTAINED_OWNER_SAMPLES: u8 = 3;
@@ -1564,7 +1540,6 @@ async fn probe_owner(
     (step, status)
 }
 
-/// The Service logs its watchdog restarts where the app cannot read them.
 fn log_core_restarts(seen: &mut Option<u32>, status: &ServiceStatusSnapshot) {
     if seen.is_some_and(|seen| status.restart_count > seen) {
         logging!(
@@ -1590,7 +1565,6 @@ fn report_service_core_stopped(status: &ServiceStatusSnapshot) {
     Handle::notice(NoticeStatus::CoreStartError, "");
 }
 
-/// Samples ownership, treating every unusable reply as unreadable.
 async fn read_owner_sample() -> (OwnerSample, Option<ServiceStatusSnapshot>) {
     let response = match current_owner_credentials() {
         Ok(credentials) => clash_verge_service_ipc::get_status(&credentials).await,
@@ -1655,7 +1629,6 @@ pub(crate) fn owner_monitor_generation() -> u64 {
     OWNER_MONITOR_GENERATION.load(Ordering::Acquire)
 }
 
-/// `status` is the sample that led to the recovery, if any; a failed core is reported from it.
 async fn recover_after_owner_loss(
     generation: u64,
     reason: OwnerRecoveryReason,
@@ -1739,7 +1712,6 @@ async fn clear_proxy_after_owner_loss() {
     )
     .await;
     if let Err(error) = result {
-        // The existing recovery path also waits after its final failed clear.
         tokio::time::sleep(Duration::from_millis(100)).await;
         logging!(
             error,
@@ -1833,7 +1805,6 @@ impl ServiceManager {
     }
 
     pub async fn handle_service_status(&self, status: ServiceStatus) -> Result<()> {
-        // Box the large operation future once instead of carrying it in every calling command.
         self.run_operation(Box::pin(self.apply_service_status(status))).await
     }
 
@@ -1876,7 +1847,6 @@ async fn run_action_restoring_sidecar<E: RunStateEnv>(
     outcome
 }
 
-/// Explain a status that asks for no privileged action, refusing the ones we cannot act on.
 fn report_non_actionable_status(status: &ServiceStatus) -> Result<()> {
     match status {
         ServiceStatus::Checking => bail!("service status is still being checked"),
@@ -1981,12 +1951,10 @@ mod tests {
     use clash_verge_service_ipc::OwnerSessionProof;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    /// A Run State backed by a scripted environment, so these tests never touch the global.
     fn fake_store() -> RunStateStore<FakeEnv> {
         RunStateStore::new(FakeEnv::new())
     }
 
-    /// The legacy single-slot view of a store, for assertions carried over from before the split.
     fn status_of(store: &RunStateStore<FakeEnv>) -> ServiceStatus {
         ServiceStatus::from_run_state(&store.state())
     }
@@ -2008,8 +1976,6 @@ mod tests {
 
     #[test]
     fn a_stale_monitor_cannot_displace_a_newer_session() {
-        // Sample classification now lives in `core::runstate::owner`; what stays here is the
-        // guard that stops a monitor from a previous Core from tearing down the current one.
         let generation = AtomicU64::new(8);
         let newer_proof = OwnerSessionProof {
             generation: 8,
@@ -2017,7 +1983,6 @@ mod tests {
         };
         let session = parking_lot::Mutex::new(Some(newer_proof.clone()));
 
-        // A monitor started at generation 7 decides it has been displaced and tries to recover.
         if claim_owner_recovery_generation(&generation, 7).is_some() {
             session.lock().take();
         }
@@ -2130,7 +2095,6 @@ mod tests {
         let _operation = store.begin_operation().expect("slot should be free");
 
         assert!(!store.state().service_usable());
-        // The confirmed observation survives — only usability is withheld.
         assert_eq!(status_of(&store), ServiceStatus::Ready);
     }
 
@@ -2251,7 +2215,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_uninstall_asks_the_machine_rather_than_condemning_the_service() {
-        // A cancelled uninstall may leave the Service healthy; use the fresh probe result.
         let store = RunStateStore::new(
             FakeEnv::new()
                 .service_ready()
@@ -2271,7 +2234,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_uninstall_still_reports_a_service_the_uninstaller_broke() {
-        // A failed uninstaller can still leave the Service registered but unreachable.
         let store = RunStateStore::new(
             FakeEnv::new()
                 .service_unreachable()
@@ -2304,7 +2266,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_cancelled_install_leaves_no_question_for_the_user() {
-        // A cancelled action must retire its request or the attention dialog reopens.
         let store = RunStateStore::new(FakeEnv::new().privileged_operations_fail("User canceled. (-128)"));
         store.observe(ServiceHealth::NotInstalled);
         super::record_status(&store, ServiceStatus::InstallRequired);
@@ -2323,7 +2284,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_install_still_reports_a_service_that_really_is_broken() {
-        // A fresh probe must preserve a real fault left by a failed installer.
         let store = RunStateStore::new(
             FakeEnv::new()
                 .service_unreachable()
@@ -2340,7 +2300,6 @@ mod tests {
         assert!(store.state().service_needs_attention());
     }
 
-    /// Build a session where the user already accepted Sidecar for an unhealthy Service.
     fn store_settled_on_sidecar(env: FakeEnv) -> RunStateStore<FakeEnv> {
         let store = RunStateStore::new(env);
         store.observe(ServiceHealth::VersionMismatch);
@@ -2351,13 +2310,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_cancelled_action_gives_back_the_sidecar_the_session_had_settled_on() {
-        // A failed action must restore the Sidecar decision displaced by its request.
         let store = store_settled_on_sidecar(
             FakeEnv::new()
                 .service_version_mismatch()
                 .privileged_operations_fail("User canceled. (-128)"),
         );
-        // Recording the request returns the allowance it displaced.
         let was_allowed = store.request_action(PendingAction::Install);
         assert!(was_allowed, "the request displaced the session's answer");
         assert!(!store.state().sidecar_allowed);
@@ -2374,13 +2331,11 @@ mod tests {
 
     #[tokio::test]
     async fn an_authorised_action_that_never_became_ready_also_gives_the_sidecar_back() {
-        // Roll back the full workflow, including readiness failures after the action succeeds.
         let store = store_settled_on_sidecar(FakeEnv::new().service_version_mismatch());
         let was_allowed = store.request_action(PendingAction::Install);
 
         let outcome = super::run_action_restoring_sidecar(&store, was_allowed, async {
             store.perform(PendingAction::Install).await?;
-            // Simulate `wait_for_service_ipc` recording health before it fails.
             store.observe(ServiceHealth::Unavailable("service never answered".to_owned()));
             bail!("service IPC did not become available")
         })
@@ -2427,7 +2382,6 @@ mod tests {
 
     #[test]
     fn a_service_that_came_back_ready_is_never_shadowed_by_a_restored_sidecar() {
-        // The atomic ready check prevents Sidecar from shadowing a ready Service.
         let store = RunStateStore::new(FakeEnv::new().service_ready());
         store.observe(ServiceHealth::Ready);
 

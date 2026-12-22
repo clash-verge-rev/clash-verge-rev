@@ -42,8 +42,6 @@ const TrafficUnavailableFallback = () => {
   )
 }
 
-// Stable identities keep the emotion sx cache effective across the ~1Hz
-// traffic-driven re-renders of LayoutTraffic.
 const boxStyle = {
   sx: {
     display: 'flex',

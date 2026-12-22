@@ -149,12 +149,10 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
           }),
         { id: 'download-clash-core' },
       )
-      // false means the download was cancelled
       if (!result.value) return
       setDownloadOpen(false)
       await switchCore(core)
     } catch {
-      // the funnel already notified
     } finally {
       setDownloading(false)
     }
@@ -199,7 +197,6 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
         },
       })
     } catch {
-      // the funnel already notified
     } finally {
       setUpgrading(false)
     }

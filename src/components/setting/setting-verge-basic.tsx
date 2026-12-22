@@ -87,9 +87,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
             1000,
           ),
       })
-    } catch {
-      // The shared mutation boundary reports the failure.
-    }
+    } catch {}
   }, [])
 
   return (

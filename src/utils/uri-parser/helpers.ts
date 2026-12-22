@@ -241,7 +241,6 @@ export function parseUrlLike(
     : result
 }
 
-// Both predicates run per parsed proxy URI.
 const IPV4_REGEX = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/
 const IPV6_REGEX =
   /^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$|^::$|^::1$|^([0-9a-fA-F]{1,4}:)*::([0-9a-fA-F]{1,4}:)*[0-9a-fA-F]{1,4}$/

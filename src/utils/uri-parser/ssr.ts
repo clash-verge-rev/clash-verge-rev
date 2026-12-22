@@ -15,7 +15,6 @@ export function URI_SSR(uri: string): IProxyshadowsocksRConfig {
   }
   const line = decodeBase64OrOriginal(afterScheme)
 
-  // handle IPV6 & IPV4 format
   let splitIdx = line.indexOf(':origin')
   if (splitIdx === -1) {
     splitIdx = line.indexOf(':auth_')
@@ -49,7 +48,6 @@ export function URI_SSR(uri: string): IProxyshadowsocksRConfig {
     password: decodeBase64OrOriginal(params[3]),
   }
 
-  // get other params
   const otherParams: Record<string, string> = {}
   const rawOtherParams = parseQueryString(line.split('/?')[1])
   for (const [key, value] of Object.entries(rawOtherParams)) {

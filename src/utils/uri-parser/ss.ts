@@ -53,7 +53,6 @@ export function URI_SS(line: string): IProxyShadowsocksConfig {
     password: userInfo?.[2],
   }
 
-  // plugin from `plugin=...`
   const pluginParam = queryParams.plugin
   if (pluginParam) {
     const pluginParts = pluginParam.split(';')
@@ -89,7 +88,6 @@ export function URI_SS(line: string): IProxyShadowsocksConfig {
     }
   }
 
-  // plugin from `v2ray-plugin=...` (base64 JSON)
   const v2rayPluginParam = queryParams['v2ray-plugin']
   if (!proxy.plugin && v2rayPluginParam) {
     proxy.plugin = 'v2ray-plugin'

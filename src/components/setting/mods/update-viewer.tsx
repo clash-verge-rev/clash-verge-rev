@@ -118,8 +118,6 @@ const openUrlWithNotice = (url: string) => {
   void openExternalUrl(url).catch(showNotice.error)
 }
 
-// Renderer map is static; a per-render identity would remount every link and
-// blockquote subtree while download progress re-renders the dialog.
 const MARKDOWN_COMPONENTS: ReactMarkdownOptions['components'] = {
   a: ({ href, children, ...props }) => {
     const isFragment = href?.startsWith('#') ?? false

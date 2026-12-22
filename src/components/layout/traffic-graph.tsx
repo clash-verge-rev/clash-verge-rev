@@ -32,9 +32,6 @@ export interface TrafficRef {
 
 type TrafficValueKey = 'up' | 'down'
 
-/**
- * draw the traffic graph
- */
 export function TrafficGraph({ ref }: { ref?: Ref<TrafficRef> }) {
   const animationStartRef = useRef<number | null>(null)
   const styleRef = useRef(true)
@@ -155,7 +152,6 @@ export function TrafficGraph({ ref }: { ref?: Ref<TrafficRef> }) {
 
       context.clearRect(0, 0, width, height)
 
-      // Reference lines
       context.beginPath()
       context.globalAlpha = refLineAlpha
       context.lineWidth = refLineWidth

@@ -25,7 +25,6 @@ const RulesPage = () => {
   const [showScrollTop, setShowScrollTop] = useState(false)
   const pageVisible = useVisibility()
 
-  // 页面可见时刷新规则数据：挂载时可见或从隐藏恢复可见各触发一次
   useEffect(() => {
     if (pageVisible) {
       Promise.all([refreshRules(), refreshRuleProviders()]).catch(console.error)

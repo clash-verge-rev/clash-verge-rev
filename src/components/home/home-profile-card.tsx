@@ -34,13 +34,11 @@ import parseTraffic from '@/utils/parse-traffic'
 
 import { EnhancedCard } from './enhanced-card'
 
-// 定义旋转动画
 const round = keyframes`
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 `
 
-// 辅助函数解析URL和过期时间
 const parseUrl = (url?: string) => {
   if (!url) return '-'
   if (isValidUrl(url)) return new URL(url).host
@@ -63,7 +61,6 @@ interface HomeProfileCardProps {
   onProfileUpdated?: () => void
 }
 
-// 提取独立组件减少主组件复杂度
 const ProfileDetails = ({
   current,
   onUpdateProfile,
@@ -232,7 +229,6 @@ const ProfileDetails = ({
   )
 }
 
-// 提取空配置组件
 const EmptyProfile = ({ onClick }: { onClick: () => void }) => {
   const { t } = useTranslation()
 
@@ -271,7 +267,6 @@ export const HomeProfileCard = ({
   const navigate = useNavigate()
   const { refreshAll } = useAppRefreshers()
 
-  // 更新当前订阅
   const [updating, setUpdating] = useState(false)
 
   const onUpdateProfile = useLockFn(async () => {
@@ -288,7 +283,6 @@ export const HomeProfileCard = ({
       )
       onProfileUpdated?.()
 
-      // 刷新首页数据
       refreshAll().catch(console.error)
     } catch (err) {
       showNotice.error(err, 3000)
@@ -297,12 +291,10 @@ export const HomeProfileCard = ({
     }
   })
 
-  // 导航到订阅页面
   const goToProfiles = useCallback(() => {
     Promise.resolve(navigate('/profile')).catch(console.error)
   }, [navigate])
 
-  // 卡片标题
   const cardTitle = useMemo(() => {
     if (!current) return t('profiles.page.title')
 
@@ -345,7 +337,6 @@ export const HomeProfileCard = ({
     )
   }, [current, t])
 
-  // 卡片操作按钮
   const cardAction = useMemo(() => {
     if (!current) return null
 

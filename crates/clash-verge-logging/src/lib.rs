@@ -202,7 +202,6 @@ impl Logger {
         self.ensure_sidecar_writer(self.generate_sidecar_builder())?;
 
         std::panic::set_hook(Box::new(move |info| {
-            // Capture both common panic payload types instead of logging String payloads as unknown.
             // This global hook covers panics after logger init; early setup panics are handled separately.
             let payload = info
                 .payload()
@@ -289,7 +288,6 @@ impl Logger {
         )
     }
 
-    /// Drains the pipeline and the sidecar writer, whose flusher only runs every 500ms.
     pub fn flush_logs(&self) {
         if let Some(pipeline) = self.pipeline.get() {
             pipeline.flush_all();

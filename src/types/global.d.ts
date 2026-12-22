@@ -97,8 +97,8 @@ interface IProxyItem {
   now?: string
   hidden?: boolean
   icon?: string
-  provider?: string // 记录是否来自provider
-  fixed?: string // 记录固定(优先)的节点
+  provider?: string
+  fixed?: string
 }
 
 type IProxyGroupItem = Omit<IProxyItem, 'all'> & {
@@ -167,8 +167,8 @@ interface IConnectionsItem {
   chains: string[]
   rule: string
   rulePayload: string
-  curUpload?: number // upload speed, calculate at runtime
-  curDownload?: number // download speed, calculate at runtime
+  curUpload?: number
+  curDownload?: number
 }
 
 interface IConnections {
@@ -316,7 +316,6 @@ type SudokuAeadMethod = 'chacha20-poly1305' | 'aes-128-gcm' | 'none'
 type SudokuTableType = 'prefer_ascii' | 'prefer_entropy'
 type SudokuHttpMaskMode = 'legacy' | 'stream' | 'poll' | 'auto'
 type SudokuHttpMaskStrategy = 'random' | 'post' | 'websocket'
-// base
 interface IProxyBaseConfig {
   tfo?: boolean
   mptcp?: boolean
@@ -325,17 +324,14 @@ interface IProxyBaseConfig {
   'ip-version'?: 'dual' | 'ipv4' | 'ipv6' | 'ipv4-prefer' | 'ipv6-prefer'
   'dialer-proxy'?: string
 }
-// direct
 interface IProxyDirectConfig extends IProxyBaseConfig {
   name: string
   type: 'direct'
 }
-// dns
 interface IProxyDnsConfig extends IProxyBaseConfig {
   name: string
   type: 'dns'
 }
-// http
 interface IProxyHttpConfig extends IProxyBaseConfig {
   name: string
   type: 'http'
@@ -351,7 +347,6 @@ interface IProxyHttpConfig extends IProxyBaseConfig {
     [key: string]: string
   }
 }
-// socks5
 interface IProxySocks5Config extends IProxyBaseConfig {
   name: string
   type: 'socks5'
@@ -364,7 +359,6 @@ interface IProxySocks5Config extends IProxyBaseConfig {
   'skip-cert-verify'?: boolean
   fingerprint?: string
 }
-// ssh
 interface IProxySshConfig extends IProxyBaseConfig {
   name: string
   type: 'ssh'
@@ -377,7 +371,6 @@ interface IProxySshConfig extends IProxyBaseConfig {
   'host-key'?: string
   'host-key-algorithms'?: string
 }
-// trojan
 interface IProxyTrojanConfig extends IProxyBaseConfig {
   name: string
   type: 'trojan'
@@ -400,7 +393,6 @@ interface IProxyTrojanConfig extends IProxyBaseConfig {
   }
   'client-fingerprint'?: ClientFingerprint
 }
-// anytls
 interface IProxyAnyTLSConfig extends IProxyBaseConfig {
   name: string
   type: 'anytls'
@@ -423,7 +415,6 @@ interface IProxyAnyTLSConfig extends IProxyBaseConfig {
   'idle-session-timeout'?: number
   'min-idle-session'?: number
 }
-// tuic
 interface IProxyTuicConfig extends IProxyBaseConfig {
   name: string
   type: 'tuic'
@@ -456,7 +447,6 @@ interface IProxyTuicConfig extends IProxyBaseConfig {
   'udp-over-stream'?: boolean
   'udp-over-stream-version'?: number
 }
-// mieru
 interface IProxyMieruConfig extends IProxyBaseConfig {
   name: string
   type: 'mieru'
@@ -470,7 +460,6 @@ interface IProxyMieruConfig extends IProxyBaseConfig {
   multiplexing?: MieruMultiplexing
   'handshake-mode'?: string
 }
-// masque
 interface IProxyMasqueConfig extends IProxyBaseConfig {
   name: string
   type: 'masque'
@@ -485,7 +474,6 @@ interface IProxyMasqueConfig extends IProxyBaseConfig {
   'remote-dns-resolve'?: boolean
   dns?: string[]
 }
-// vless
 interface IProxyVlessConfig extends IProxyBaseConfig {
   name: string
   type: 'vless'
@@ -517,7 +505,6 @@ interface IProxyVlessConfig extends IProxyBaseConfig {
   smux?: boolean
   encryption?: string
 }
-// vmess
 interface IProxyVmessConfig extends IProxyBaseConfig {
   name: string
   type: 'vmess'
@@ -554,7 +541,6 @@ interface WireGuardPeerOptions {
   reserved?: number[]
   'allowed-ips'?: string[]
 }
-// wireguard
 interface IProxyWireguardConfig extends IProxyBaseConfig, WireGuardPeerOptions {
   name: string
   type: 'wireguard'
@@ -570,7 +556,6 @@ interface IProxyWireguardConfig extends IProxyBaseConfig, WireGuardPeerOptions {
   dns?: string[]
   'refresh-server-ip-interval'?: number
 }
-// hysteria
 interface IProxyHysteriaConfig extends IProxyBaseConfig {
   name: string
   type: 'hysteria'
@@ -598,7 +583,6 @@ interface IProxyHysteriaConfig extends IProxyBaseConfig {
   'fast-open'?: boolean
   'hop-interval'?: number
 }
-// hysteria2
 interface IProxyHysteria2Config extends IProxyBaseConfig {
   name: string
   type: 'hysteria2'
@@ -622,7 +606,6 @@ interface IProxyHysteria2Config extends IProxyBaseConfig {
   cwnd?: number
   'udp-mtu'?: number
 }
-// shadowsocks
 interface IProxyShadowsocksConfig extends IProxyBaseConfig {
   name: string
   type: 'ss'
@@ -655,7 +638,6 @@ interface IProxyShadowsocksConfig extends IProxyBaseConfig {
   'client-fingerprint'?: ClientFingerprint
   smux?: boolean
 }
-// sudoku
 interface IProxySudokuConfig extends IProxyBaseConfig {
   name: string
   type: 'sudoku'
@@ -675,7 +657,6 @@ interface IProxySudokuConfig extends IProxyBaseConfig {
   'custom-table'?: string
   'custom-tables'?: string[]
 }
-// shadowsocksR
 interface IProxyshadowsocksRConfig extends IProxyBaseConfig {
   name: string
   type: 'ssr'
@@ -689,7 +670,6 @@ interface IProxyshadowsocksRConfig extends IProxyBaseConfig {
   'protocol-param'?: string
   udp?: boolean
 }
-// sing-mux
 interface IProxySmuxConfig {
   smux?: {
     enabled?: boolean
@@ -707,7 +687,6 @@ interface IProxySmuxConfig {
     }
   }
 }
-// snell
 interface IProxySnellConfig extends IProxyBaseConfig {
   name: string
   type: 'snell'

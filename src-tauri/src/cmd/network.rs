@@ -10,7 +10,6 @@ use tauri_plugin_clash_verge_sysinfo;
 #[specta::specta]
 pub async fn get_sys_proxy() -> CmdResult<SystemProxy> {
     Sysopt::global().wait_idle().await;
-    // With no network service there is no proxy configured anywhere, which reads as disabled.
     let sys_proxy = match Sysproxy::get_system_proxy() {
         Err(error) if proxy_control::is_missing_network_service(&error) => Sysproxy::default(),
         other => other.stringify_err()?,

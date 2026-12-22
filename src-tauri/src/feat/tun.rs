@@ -1,5 +1,3 @@
-//! Reconciles TUN with current Core and Service availability.
-
 use crate::core::notify::NoticeStatus;
 
 use std::{
@@ -19,7 +17,6 @@ use crate::{
     process::AsyncHandler,
 };
 
-/// Prevents recursive runtime disable writes.
 static DISABLING_TUN: AtomicBool = AtomicBool::new(false);
 
 static TUN_RECONCILE: LazyLock<CoalescingJob> = LazyLock::new(|| {
@@ -35,11 +32,7 @@ pub(crate) fn request_tun_reconciliation() {
     }
 }
 
-/// Turn TUN off when startup confirms the Service is absent, so the Core can start on Sidecar.
-///
-/// Runs before the runtime config is generated.
 pub async fn reconcile_startup_tun_availability() {
-    // Read fresh state after prior config writes complete.
     let _config_write = Config::lock_config_write().await;
     let tun_enabled = Config::verge().await.data_arc().enable_tun_mode.unwrap_or(false);
     if !RUN_STATE.state().startup_tun_should_be_disabled(tun_enabled) {
@@ -58,13 +51,11 @@ pub async fn reconcile_startup_tun_availability() {
     }
 }
 
-/// Disable TUN when the current settled Run State cannot support it.
 pub async fn reconcile_tun_availability() {
     if DISABLING_TUN.load(Ordering::Acquire) {
         return;
     }
 
-    // Re-read state and committed config after prior writes complete.
     let config_write = Config::lock_config_write().await;
     let state = RUN_STATE.state();
 
@@ -79,7 +70,6 @@ pub async fn reconcile_tun_availability() {
         return;
     }
 
-    // Suppress recursive requests while the config lock serializes writers.
     DISABLING_TUN.store(true, Ordering::Release);
     let _disabling_tun = DropGuard::new((), |()| {
         DISABLING_TUN.store(false, Ordering::Release);
@@ -95,7 +85,6 @@ pub async fn reconcile_tun_availability() {
         ..IVerge::default()
     };
 
-    // Skip recursive reconciliation for this internal patch.
     match super::apply_verge_patch_locked(&config_write, &patch, false).await {
         Ok(()) => Handle::notice(NoticeStatus::TunModeAutoDisabled, ""),
         Err(error) => {

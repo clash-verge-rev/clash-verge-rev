@@ -15,7 +15,6 @@ interface Props {
 
 export const EnhanceHint = ({ stage }: Props) => {
   const { t } = useTranslation()
-  // The component map identity changes only when the active stage changes.
   const orderComponents = useMemo(
     () =>
       Object.fromEntries(

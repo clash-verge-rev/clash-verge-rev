@@ -22,7 +22,6 @@ export interface TestViewerRef {
   edit: (item: IVergeTestItem) => void
 }
 
-// create or edit the test item
 export const TestViewer = forwardRef<TestViewerRef, Props>(
   ({ onChange }, ref) => {
     const { t } = useTranslation()

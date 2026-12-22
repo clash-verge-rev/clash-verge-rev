@@ -148,7 +148,6 @@ pub fn is_build_to_stable(current: &str, remote: &str) -> bool {
     !build.is_empty() && !base.contains('-') && base == remote.trim_start_matches('v')
 }
 
-/// Maps UI language to one of the three NSIS translations, defaulting to English.
 #[cfg(target_os = "windows")]
 fn nsis_language_id(app_language: &str) -> &'static str {
     match app_language {
@@ -185,7 +184,6 @@ const INSTALL_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(not(target_os = "windows"))]
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// The manifest's URL, then the other mirror, then GitHub itself.
 fn download_sources(url: &tauri::Url) -> Vec<tauri::Url> {
     let origin = MIRRORS
         .iter()
@@ -205,8 +203,6 @@ fn download_sources(url: &tauri::Url) -> Vec<tauri::Url> {
     sources
 }
 
-/// Tries every source with a throughput floor, then again stopping only on a stall, so a link
-/// that is slow everywhere still finishes.
 async fn download(update: &Update, on_event: impl Fn(DownloadEvent) + Sync) -> Result<Vec<u8>> {
     let sources = download_sources(&update.download_url);
     let mut last_error = None;
@@ -440,7 +436,6 @@ impl SilentUpdater {
     }
 
     pub async fn start_background_check(&self, app_handle: tauri::AppHandle) {
-        // Permanent watcher: daily update cycles for the lifetime of the app.
         logging!(info, Type::System, "Silent updater: background task started");
 
         tokio::time::sleep(std::time::Duration::from_secs(10)).await;

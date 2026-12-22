@@ -63,8 +63,6 @@ const SCROLL_POSITIONS_KEY = 'proxy-scroll-positions'
 type ScrollPositions = Record<string, number>
 let scrollPositionsCache: ScrollPositions | undefined
 
-// Scroll handling runs per frame and is throttled to 500ms writes; keep the
-// parsed object so saves do not re-read and re-parse localStorage each time.
 const readScrollPositions = (): ScrollPositions | undefined => {
   if (scrollPositionsCache) return scrollPositionsCache
   try {
@@ -337,7 +335,6 @@ function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
   }, [])
 
   const handleLocation = useStableCallback((groupName: string) => {
-    // Flat (type 1) headers such as GLOBAL carry the same live group.
     const headerIndex = renderList.findIndex(
       (e) => (e.type === 0 || e.type === 1) && e.group?.name === groupName,
     )
@@ -407,7 +404,6 @@ function NormalProxyGroups(props: {
   const { onDragEnd: onHeaderDragEnd } = useProxyGroupHeaderLayout()
   const { proxyView } = useProxiesData()
   const globalGroupName = proxyView?.global?.name
-  // The revealed group sits below GLOBAL's rows, so a click must bring it into view.
   const pendingRevealRef = useRef<string | null>(null)
   const renderFirstRef = useRef(true)
   // Do not persist intermediate positions produced while restoring virtual scroll.
@@ -425,7 +421,6 @@ function NormalProxyGroups(props: {
       return
     }
 
-    // Retry across frames until virtual-list measurements can reach the saved offset.
     isRestoringRef.current = true
     let rafId = 0
     let attempts = 0
@@ -505,7 +500,6 @@ function NormalProxyGroups(props: {
       if (group.name === globalGroupName) {
         pendingRevealRef.current =
           member.kind === 'group' ? member.ref.name : null
-        // The backend selection event refreshes the view.
         if (member.kind === 'group') {
           setHeadState(member.ref.name, { open: true })
         }
@@ -516,7 +510,6 @@ function NormalProxyGroups(props: {
   )
 
   const handleLocation = useStableCallback((groupName: string) => {
-    // Flat (type 1) headers such as GLOBAL carry the same live group.
     const headerIndex = renderList.findIndex(
       (e) => (e.type === 0 || e.type === 1) && e.group?.name === groupName,
     )
@@ -539,8 +532,6 @@ function NormalProxyGroups(props: {
     }
   })
 
-  // Stable identity: this feeds the sticky-header render callback; a
-  // [renderList] dep would re-create it on every list rebuild.
   const handleGroupLocationByName = useStableCallback((groupName: string) => {
     const index = renderList.findIndex(
       (item) => item.type === 0 && item.group?.name === groupName,

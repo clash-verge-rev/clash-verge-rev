@@ -191,7 +191,6 @@ proxy-groups:
 
         config = use_seq(seq, config, "proxies");
 
-        // Check if proxy1 is removed from proxies
         let proxies = config
             .get("proxies")
             .expect("proxies field should exist")
@@ -209,7 +208,6 @@ proxy-groups:
             "proxy2"
         );
 
-        // Check if proxy1 is removed from all groups
         let groups = config
             .get("proxy-groups")
             .expect("proxy-groups field should exist")

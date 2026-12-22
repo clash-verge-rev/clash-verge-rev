@@ -32,12 +32,10 @@ impl MixedPort {
     /// Returns the configured port. Paths staging it must close PAC until the Core catches up.
     pub async fn desired() -> u16 {
         let selected = Config::verge().await.latest_arc().verge_mixed_port;
-        // `get_mixed_port` already falls back to the default when the Merge Config is silent.
         let merged = Config::clash().await.latest_arc().get_mixed_port();
         resolve_desired(Self::session_fallback(), selected, merged)
     }
 
-    /// Returns the Core's live port; reserve this round-trip for user-triggered paths.
     pub async fn effective() -> u16 {
         let desired = Self::desired().await;
         resolve_effective(
@@ -48,7 +46,6 @@ impl MixedPort {
     }
 }
 
-/// The session-only fallback outranks persisted choices.
 const fn resolve_desired(session_fallback: Option<u16>, selected: Option<u16>, merged: u16) -> u16 {
     match (session_fallback, selected) {
         (Some(port), _) | (None, Some(port)) => port,
@@ -63,7 +60,6 @@ where
     LiveFuture: Future<Output = Result<u16>>,
 {
     match live().await {
-        // A Core reporting port 0 is a Core that has not bound anything yet.
         Ok(port) if port != 0 => port,
         _ => desired,
     }

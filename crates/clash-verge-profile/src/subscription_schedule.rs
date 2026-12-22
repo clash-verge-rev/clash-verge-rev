@@ -17,7 +17,6 @@ impl SubscriptionSchedule {
         }
 
         let mut schedule = Self::new(interval, item.updated, now);
-        // Startup historically treats an explicit zero timestamp as overdue.
         if initializing && item.updated == Some(0) {
             schedule.first_delay = Duration::ZERO;
         }

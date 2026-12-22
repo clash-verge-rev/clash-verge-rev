@@ -27,8 +27,6 @@ pub mod timing {
     pub const CONFIG_UPDATE_DEBOUNCE: Duration = Duration::from_millis(300);
     pub const STARTUP_ERROR_DELAY: Duration = Duration::from_secs(2);
 
-    // How long a re-asked staging request is worth waiting for. One that already landed answers in
-    // milliseconds; anything slower means the Service is still working, so ReplaceCore beats waiting.
     pub const STAGE_CONFIRM_TIMEOUT: Duration = Duration::from_secs(5);
 
     pub const RUNTIME_PROVIDER_SYNC_DELAY: Duration = Duration::from_secs(15);

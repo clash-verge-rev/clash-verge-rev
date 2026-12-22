@@ -77,7 +77,7 @@ export const HeaderConfiguration = forwardRef<ClashHeaderConfigingRef>(
     const { clash, mutateClash, patchClash } = useClash()
     const [open, setOpen] = useState(false)
 
-    const lastKeyRef = useRef(0) // 用于生成唯一的key
+    const lastKeyRef = useRef(0)
 
     const [corsConfig, setCorsConfig] = useState<{
       allowPrivateNetwork: boolean

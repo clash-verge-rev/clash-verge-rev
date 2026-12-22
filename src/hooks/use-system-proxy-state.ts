@@ -45,7 +45,6 @@ export const useSystemProxyState = () => {
     }
   })()
 
-  // Coalesce rapid clicks so only the latest requested state is applied.
   const pendingRef = useRef<boolean | null>(null)
   const busyRef = useRef(false)
   // The drain loop outlives the render it started in; reading the config
@@ -54,7 +53,6 @@ export const useSystemProxyState = () => {
   vergeRef.current = verge
 
   const toggleSystemProxy = async (enabled: boolean) => {
-    // Roll failed optimistic writes back to the latest confirmed state.
     let confirmed = vergeRef.current?.enable_system_proxy ?? false
     mutateVerge((prev) =>
       prev ? { ...prev, enable_system_proxy: enabled } : prev,
@@ -84,7 +82,6 @@ export const useSystemProxyState = () => {
       mutateVerge((prev) =>
         prev ? { ...prev, enable_system_proxy: confirmed } : prev,
       )
-      // Queued requests were based on a state that never landed.
       pendingRef.current = null
       throw error
     } finally {

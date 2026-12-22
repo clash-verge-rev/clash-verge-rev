@@ -91,7 +91,6 @@ where
                 }
             }
             Next::Run(work) => {
-                // Pending inputs merge while the job runs. They cannot interrupt its effects.
                 let run = &mut execute;
                 let result = AssertUnwindSafe(async move { run(work).await }).catch_unwind().await;
                 policy.finished(work, result, Instant::now());

@@ -4,7 +4,6 @@ import type {
   SidecarFailureSnapshot,
 } from '@/services/cmds'
 
-/** Event-derived per-profile update tracking, shared by the profiles page and items. */
 export interface ProfileUpdatesState {
   readonly loading: ReadonlySet<string>
   readonly updateRevisions: ReadonlyMap<string, number>
@@ -12,13 +11,10 @@ export interface ProfileUpdatesState {
 }
 
 export interface AppStoreState {
-  /** Written by `run-state-changed` events and the store's safety-net poll. */
   readonly runState: RunState | null
-  /** Latest backend pending-failure snapshot; toasts/dialogs dedupe on sequence. */
   readonly pendingFailures: readonly PendingFailure[]
   readonly sidecarFailure: SidecarFailureSnapshot | null
   readonly profileUpdates: ProfileUpdatesState
-  /** Bumped once per test-all request; test items run their delay test per bump. */
   readonly testAllCounter: number
 }
 

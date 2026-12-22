@@ -1,16 +1,9 @@
-//! Turning raw Service probes into [`ServiceHealth`].
-//!
-//! Everything here is a pure function of its arguments: the probing itself is an effect
-//! on [`super::env::RunStateEnv`], so these classifications are testable without IPC,
-//! systemd, SCM or launchd.
-
 use clash_verge_service_ipc::{
     MIN_REQUIRED_SERVICE_REVISION, ProtocolInfo, ProtocolVersion, VERSION as SERVICE_VERSION,
 };
 
 use super::health::ServiceHealth;
 
-/// What the Service replied to a protocol-version query.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceVersionReply {
     pub code: u16,
@@ -19,7 +12,6 @@ pub struct ServiceVersionReply {
     pub core: Option<clash_verge_service_ipc::CoreAvailability>,
 }
 
-/// The verdict on a [`ServiceVersionReply`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServiceVersionCheck {
     Ready,
@@ -30,7 +22,6 @@ pub enum ServiceVersionCheck {
 /// Leads the Unavailable reason when the Service refused the approved core itself.
 pub const CORE_REJECTED_PREFIX: &str = "approved core was rejected: ";
 
-/// What a live probe of the currently-installed Service told us.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CurrentServiceProbe {
     Missing,
@@ -82,7 +73,6 @@ pub fn classify_service_version_reply(reply: &ServiceVersionReply) -> ServiceVer
     ))
 }
 
-/// Classify a version reply into the probe outcome used by [`classify_service_health`].
 pub fn probe_outcome(reply: &ServiceVersionReply) -> CurrentServiceProbe {
     match classify_service_version_reply(reply) {
         ServiceVersionCheck::Ready => CurrentServiceProbe::Ready,

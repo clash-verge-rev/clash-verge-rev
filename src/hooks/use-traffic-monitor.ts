@@ -4,7 +4,6 @@ import { Traffic } from 'tauri-plugin-mihomo-api'
 import { useVisibility } from '@/hooks/use-visibility'
 import { debugLog } from '@/utils/debug'
 
-// 引用计数管理器
 class ReferenceCounter {
   private count = 0
 
@@ -152,9 +151,6 @@ const EMPTY_STATS: ISamplerStats = {
 
 const EMPTY_DATA: ITrafficDataPoint[] = []
 
-/**
- * 增强的流量监控Hook - Web Worker驱动的数据采样与压缩
- */
 export const useTrafficMonitorEnhanced = (options?: {
   subscribe?: boolean
   enabled?: boolean
@@ -180,7 +176,6 @@ export const useTrafficMonitorEnhanced = (options?: {
   const onSnapshotRef = useRef(onSnapshot)
   onSnapshotRef.current = onSnapshot
 
-  // 注册引用计数与Worker生命周期
   useEffect(() => {
     if (!enabled) return
 
@@ -193,8 +188,6 @@ export const useTrafficMonitorEnhanced = (options?: {
     let unsubscribe: (() => void) | undefined
     if (subscribeToSnapshots || hasOnSnapshot) {
       unsubscribe = client.onSnapshot((message) => {
-        // onSnapshot is the always-live channel (ignores visibility); the
-        // state mirror below keeps its original always-latest contract.
         onSnapshotRef.current?.(message)
         if (!subscribeToSnapshots || !isVisibleRef.current) return
         setLatestSnapshot({
@@ -213,14 +206,12 @@ export const useTrafficMonitorEnhanced = (options?: {
     }
   }, [enabled, subscribeToSnapshots, hasOnSnapshot])
 
-  // Re-prime snapshot ingestion after every visible transition
   useEffect(() => {
     if (enabled && isVisible && (subscribeToSnapshots || hasOnSnapshot)) {
       clientRef.current?.requestSnapshot()
     }
   }, [enabled, subscribeToSnapshots, hasOnSnapshot, isVisible])
 
-  // 添加流量数据
   const appendData = useCallback(
     (traffic: Traffic) => {
       if (!enabled) return
@@ -229,7 +220,6 @@ export const useTrafficMonitorEnhanced = (options?: {
     [enabled],
   )
 
-  // 请求不同时间范围的数据
   const requestRange = useCallback(
     (minutes: number) => {
       if (!enabled) return
@@ -249,9 +239,6 @@ export const useTrafficMonitorEnhanced = (options?: {
   }
 }
 
-/**
- * 图表数据Hook
- */
 export const useTrafficGraphDataEnhanced = (options?: {
   subscribe?: boolean
   enabled?: boolean

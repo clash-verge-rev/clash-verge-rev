@@ -63,9 +63,6 @@ ${css}
   return scopedBlock
 }
 
-/**
- * custom theme
- */
 export const useCustomTheme = () => {
   const appWindow: WebviewWindow = useMemo(() => getCurrentWebviewWindow(), [])
   const { verge } = useVerge()

@@ -13,9 +13,6 @@ import {
   trimStr,
 } from './helpers'
 
-/**
- * VLess URL Decode.
- */
 export function URI_VLESS(line: string): IProxyVlessConfig {
   const afterScheme = stripUriScheme(line, 'vless', 'Invalid vless uri')
   if (!afterScheme) {

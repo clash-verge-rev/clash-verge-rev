@@ -618,7 +618,6 @@ mod tests {
         );
         assert!(bundle.assets.iter().any(|asset| asset.destination == "Country.mmdb"));
         assert!(!bundle.assets.iter().any(|asset| asset.destination.contains("remote")));
-        // Remote declarations preserve service-side cache reuse.
         assert_eq!(
             bundle
                 .remote_providers
@@ -641,7 +640,6 @@ mod tests {
     #[tokio::test]
     async fn two_names_for_one_remote_file_are_folded_rather_than_refused()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
-        // Identical repeats are one service-side file and are safe to fold.
         let root = std::env::temp_dir().join(format!("clash-verge-bundle-dup-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root)?;
@@ -682,7 +680,6 @@ mod tests {
     #[tokio::test]
     async fn an_odd_provider_is_left_alone_instead_of_failing_the_whole_bundle()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
-        // Odd providers accepted by mihomo must not block the rest of the bundle.
         let root = std::env::temp_dir().join(format!("clash-verge-bundle-odd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root)?;

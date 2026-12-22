@@ -72,7 +72,6 @@ async fn resolve_setup() {
     }
     Config::verify_config_initialization().await;
 
-    // Live before the core starts, so a service appearing mid-start is not missed.
     #[cfg(target_os = "macos")]
     crate::core::network_watch::start();
 
@@ -114,7 +113,7 @@ fn watch_linux_theme_changed() {
                 let theme = match mode {
                     dark_light::Mode::Light => tauri::Theme::Light,
                     dark_light::Mode::Dark => tauri::Theme::Dark,
-                    dark_light::Mode::Unspecified => tauri::Theme::Light, // fallback to light
+                    dark_light::Mode::Unspecified => tauri::Theme::Light,
                 };
                 notification::NotificationSystem::send_event(
                     Handle::app_handle().clone(),

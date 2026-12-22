@@ -1,8 +1,3 @@
-//! Best-effort platform workarounds for known upstream issues.
-//!
-//! NOTE:
-//! These helpers are not fixes and may stop working as environments change.
-
 use clash_verge_logging::{Type, logging};
 use std::{env, fs, path::Path, process::Command};
 
@@ -23,7 +18,6 @@ pub fn apply_nvidia_dmabuf_renderer_workaround() {
     }
 }
 
-/// !Might cause more memory footpoint
 pub fn apply_wayland_webkit_fix() {
     let is_wayland = env::var("XDG_SESSION_TYPE").unwrap_or_default() == "wayland";
 

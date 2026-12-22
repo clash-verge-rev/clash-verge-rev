@@ -9,13 +9,11 @@ import {
   useSidecarFailure,
 } from '@/store/app-store-context'
 
-/** Failures handled by the recovery dialog instead of a toast. */
 const CODES_SHOWN_AS_A_DIALOG = new Set<string>([
   'SYSPROXY_PRIVILEGE_REQUIRED',
   'SYSPROXY_SIDECAR_WHILE_SERVICE_READY',
 ])
 
-/** Return whether a native window is visible and not minimized; fail closed. */
 const windowIsWatched = async () => {
   const window = getCurrentWindow()
   try {
@@ -30,7 +28,6 @@ const windowIsWatched = async () => {
   }
 }
 
-/** Show each pending failure sequence once when the window can be read. */
 export const usePendingFailures = () => {
   const reads = useAppReads()
   const sidecarFailure = useSidecarFailure()
@@ -68,7 +65,6 @@ export const usePendingFailures = () => {
   }, [reads])
 }
 
-/** Return the oldest undismissed failure owned by the dialog. */
 export const useDialogFailure = () => {
   const failures = usePendingFailureList()
   const [dismissedSequence, setDismissedSequence] = useState<number | null>(

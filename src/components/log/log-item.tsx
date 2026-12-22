@@ -48,8 +48,6 @@ interface Props {
   searchState?: SearchState
 }
 
-// Compiling per row multiplied by high-frequency log appends; searchState is
-// React state, so identity reuse is safe until the search inputs change.
 let highlightRegexCache: { state: SearchState; regex: RegExp | null } | null =
   null
 

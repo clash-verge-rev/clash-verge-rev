@@ -64,10 +64,7 @@ async fn import_subscription(url: &str, name: Option<&String>) {
         return;
     }
     logging_error!(Type::Timer, Timer::global().refresh().await);
-    handle::Handle::notice(
-        NoticeStatus::ImportSubUrlOk,
-        "", // 空 msg 传入，我们不希望导致 后端-前端-后端 死循环，这里只做提醒。
-    );
+    handle::Handle::notice(NoticeStatus::ImportSubUrlOk, "");
 
     post_import_updates(&uid, had_current_profile).await;
 }

@@ -399,8 +399,6 @@ impl CoreManager {
             if !matches!(status, ServiceStatus::SidecarAllowed) {
                 SERVICE_MANAGER.allow_sidecar_for_session()?;
             }
-            // Settling on Sidecar is what makes the verdict final, so ask only once it is recorded.
-            // Elevation alone carries TUN on Sidecar; a Sidecar that cannot must write it off.
             let prepared = async {
                 let tun_enabled = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
                 if crate::core::runstate::RUN_STATE
@@ -471,7 +469,6 @@ impl CoreManager {
                     .await
             },
             || async {
-                // Must be asked after the uninstall: until then the Service still makes TUN capable.
                 let tun_enabled = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
                 if crate::core::runstate::RUN_STATE
                     .state()
@@ -611,7 +608,6 @@ impl CoreManager {
                     .context(SysproxyFailure::CoreNotReady),
             );
         }
-        // tell the window when a background apply lands
         Handle::refresh_verge();
         crate::core::notification::retire_sidecar_failure();
         Ok(())

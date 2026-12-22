@@ -46,13 +46,11 @@ pub async fn save_proxy_ports(settings: ProxyPortSettings) -> Result<SaveProxyPo
     let clash = Config::clash().await;
     let verge = Config::verge().await;
     let runtime = Config::runtime().await;
-    // Roll back all three drafts if the candidate is rejected or fails.
     let transaction = DraftTransaction::begin(vec![&clash, &verge, &runtime])?;
 
     stage_proxy_ports(&settings).await;
     // Hide PAC while the staged ports are not yet serving traffic.
     manager.core_starting();
-    // Recompute PAC state after every exit path.
     let _core_start = DropGuard::new((), |()| {
         manager.core_start_settled();
     });
@@ -125,7 +123,6 @@ pub async fn save_proxy_ports(settings: ProxyPortSettings) -> Result<SaveProxyPo
     }
 
     transaction.commit();
-    // The save landed, so the port the app had borrowed is now irrelevant.
     let _ = DropGuard::dismiss(borrowed_port);
     announce(Refresh::Clash);
     announce(Refresh::Verge);
@@ -133,7 +130,6 @@ pub async fn save_proxy_ports(settings: ProxyPortSettings) -> Result<SaveProxyPo
     Ok(SaveProxyPortsOutcome::Saved)
 }
 
-/// Put back the port a startup fallback had borrowed, after a save failed to replace it.
 fn restore_borrowed_port(previous: Option<u16>) {
     match previous {
         Some(port) => MixedPort::set_session_fallback(port),

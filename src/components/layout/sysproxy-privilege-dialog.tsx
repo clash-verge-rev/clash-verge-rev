@@ -91,7 +91,6 @@ export const SysproxyPrivilegeDialog = () => {
   const [step, setStep] = useState<Step>('idle')
   const loading = step !== 'idle'
 
-  // Prefer the request the user just made over a pending failure.
   const request = asked ?? (failure ? asServiceRequest(failure) : null)
 
   const reason = request?.reason ?? 'sysproxyRefused'
@@ -186,7 +185,6 @@ export const SysproxyPrivilegeDialog = () => {
             : 'settings.sections.proxyControl.actions.switchToServiceMode',
       )}
       cancelBtn={t('layout.components.sysproxyPrivilege.later')}
-      // Keep the primary spinner visible; only cancellation is unavailable.
       disableCancel={loading}
       loading={loading}
       onOk={() => void handleFix()}

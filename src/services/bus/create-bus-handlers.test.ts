@@ -39,8 +39,6 @@ vi.mock('@/services/query-client', () => ({
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-// Everything (bus + notice handlers) comes from one fresh module registry per
-// test: startup-error dedup state is module-scoped in notice-handlers.
 const mountBus = async () => {
   vi.resetModules()
   const [{ createEventBus }, { handleNoticeMessage: notice }] =
@@ -77,8 +75,6 @@ it('does not replay a recovered startup error after WebView recreation', async (
   await flush()
   expect(showNotice.error).toHaveBeenCalledOnce()
 
-  // Mocked modules share one instance across resetModules; the notice-handlers
-  // module state is what a WebView recreation actually resets.
   vi.mocked(getCoreStartupError).mockResolvedValue(null)
   vi.resetModules()
   const recreated = await import('@/services/notice-handlers')

@@ -58,10 +58,6 @@ impl Handle {
         super::announce(super::Refresh::Verge);
     }
 
-    /// Push a Run State snapshot to the frontend.
-    ///
-    /// Sent on every transition, so the frontend does not have to poll to notice that the Core
-    /// stopped or that the Service came back.
     pub fn notify_run_state(state: &crate::core::runstate::RunStateView) {
         Self::send_event(FrontendEvent::RunStateChanged { state: state.clone() });
     }

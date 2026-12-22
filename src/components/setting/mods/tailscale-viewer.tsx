@@ -308,7 +308,6 @@ export function TailscaleViewer({ onClose }: { onClose: () => void }) {
                   label={t('settings.modals.tailscale.routes')}
                   placeholder="100.90.8.20/32, 192.168.50.0/24"
                   sx={{
-                    // Remove the notch from layout while the label is inside the field.
                     '& label[data-shrink="false"] + .MuiOutlinedInput-root fieldset':
                       {
                         top: 0,

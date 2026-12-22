@@ -13,7 +13,6 @@ interface SortableItemProps {
   index: number
   group?: string
   disabled?: boolean
-  // 用于给 tanstack virtual 列表测量当前拖动元素尺寸
   measureElement?: (element: HTMLDivElement | null) => void
   dataIndex?: number
   style?: CSSProperties
@@ -56,7 +55,6 @@ export const SortableItem = (props: SortableItemProps) => {
     }),
     ...(isDragging && {
       zIndex: 100,
-      // 拖拽中的元素置为不透明背景，避免半透明卡片透出下层内容。 投影由全局 [data-dnd-dragging] 规则统一施加。
       backgroundColor: theme.palette.background.paper,
     }),
   }

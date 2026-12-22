@@ -34,7 +34,6 @@ export const useClashModeController = () => {
         },
       })
     } catch {
-      // mutate already reported the failed command.
       return
     } finally {
       setOptimistic((current) => (current === intent ? undefined : current))

@@ -752,7 +752,6 @@ export const CurrentProxyCard = () => {
           ? [{ group, ruleCount, isDefault: group.name === matchTarget }]
           : []
       })
-    // Rules that failed to load, or that name no selectable group, leave nothing to anchor on.
     return ruleEntries.length > 0
       ? ruleEntries
       : proxyView.groups.filter(isSelectable).map((group) => ({
@@ -825,7 +824,6 @@ export const CurrentProxyCard = () => {
     }
     return selectedGroup ? resolveChain(proxyView, selectedGroup) : []
   }, [isDirectMode, proxyView, selectedGroup])
-  // A chain deeper than two groups shares one row above the node list so the card stays three rows tall.
   const levelRows =
     levels.length > 2
       ? [levels.slice(0, -1), levels.slice(-1)]
@@ -936,7 +934,6 @@ export const CurrentProxyCard = () => {
     localStorage.setItem(STORAGE_KEY_SORT_TYPE, newSortType.toString())
   }, [sortType])
 
-  // The button keeps an open list open, so it tests the list being looked at.
   const delayLevel =
     levels.find(({ group }) => openSelect === levelSelect(group.name)) ??
     leafLevel

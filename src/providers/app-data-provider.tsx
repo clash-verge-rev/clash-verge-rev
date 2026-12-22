@@ -27,8 +27,6 @@ const TQ_MIHOMO = {
   refetchOnReconnect: false,
   staleTime: 1500,
   retry: 3,
-  // SWR's default retry waits about 2^retryCount * errorRetryInterval with
-  // jitter, so 100 reproduces the previous 200 * 2^attempt backoff.
   retryDelay: 100,
 } as const
 
@@ -45,7 +43,6 @@ function useStableFn<T extends (...args: any[]) => any>(fn: T): T {
   return useCallback((...args: Parameters<T>) => ref.current(...args), []) as T
 }
 
-// 全局数据提供者组件
 export const AppDataProvider = ({
   children,
 }: {
@@ -102,7 +99,6 @@ export const AppDataProvider = ({
     ...TQ_DEFAULTS,
   })
 
-  // Store-owned run state; the event bus and the store's safety net write it.
   const runState = useRunState()
   const isRunningModePending = runState == null
   const runningMode = runState?.mode
@@ -185,11 +181,9 @@ export const AppDataProvider = ({
       const isPacMode = verge.proxy_auto_config ?? false
 
       if (isPacMode) {
-        // PAC模式：显示我们期望设置的代理地址
         const proxyHost = verge.proxy_host || '127.0.0.1'
         return `${proxyHost}:${displayedMixedPort}`
       } else {
-        // HTTP代理模式：优先使用系统地址，但如果格式不正确则使用期望地址
         const systemServer = sysproxy?.server
         if (
           systemServer &&
@@ -198,7 +192,6 @@ export const AppDataProvider = ({
         ) {
           return systemServer
         } else {
-          // 系统地址无效，返回期望的代理地址
           const proxyHost = verge.proxy_host || '127.0.0.1'
           return `${proxyHost}:${displayedMixedPort}`
         }

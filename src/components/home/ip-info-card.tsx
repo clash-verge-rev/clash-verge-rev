@@ -112,7 +112,6 @@ export const IpInfoCard = () => {
   const appWindow = useMemo(() => getCurrentWebviewWindow(), [])
 
   const [hasIntersected, setHasIntersected] = useState(false)
-  // Once intersected, the card stays eligible for refresh until unmount.
   const containerRef = useCallback((element: HTMLElement | null) => {
     if (!element) return
     const observer = new IntersectionObserver((entries) => {
@@ -174,7 +173,6 @@ export const IpInfoCard = () => {
 
     let timer: number | null = null
 
-    // Prefer DOM intersection state; Tauri visibility is unreliable on some platforms.
     if (hasIntersected) {
       console.debug(
         'IP info card has entered the viewport, starting the countdown interval.',
@@ -253,7 +251,7 @@ export const IpInfoCard = () => {
         </Box>
       )
       break
-    default: // Normal render
+    default:
       mainElement = (
         <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
           <Box

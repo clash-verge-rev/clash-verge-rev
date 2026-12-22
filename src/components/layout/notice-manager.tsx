@@ -177,7 +177,6 @@ const resolveNoticeMessage = (
   }
 
   const source = (i18n.params ?? {}) as Record<string, unknown>
-  // Bound both parameters and their final interpolation.
   const params =
     options?.bounded === false
       ? source

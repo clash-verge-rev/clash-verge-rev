@@ -61,7 +61,6 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
       },
     })
 
-  // The handle only closes over stable form/state setters.
   useImperativeHandle(
     ref,
     () => ({

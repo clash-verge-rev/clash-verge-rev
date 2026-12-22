@@ -43,12 +43,10 @@ interface StatCardProps {
   onClick?: () => void
 }
 
-// 统计卡片组件 - 使用memo优化
 const CompactStatCard = memo(
   ({ icon, title, value, unit, color, onClick }: StatCardProps) => {
     const theme = useTheme()
 
-    // 获取调色板颜色 - 使用useMemo避免重复计算
     const colorValue = useMemo(() => {
       const palette = theme.palette
       if (
@@ -83,7 +81,6 @@ const CompactStatCard = memo(
         }}
         onClick={onClick}
       >
-        {/* 图标容器 */}
         <Grid
           component="div"
           sx={{
@@ -102,7 +99,6 @@ const CompactStatCard = memo(
           {icon}
         </Grid>
 
-        {/* 文本内容 */}
         <Grid component="div" sx={{ flexGrow: 1, minWidth: 0 }}>
           <Typography variant="caption" color="text.secondary" noWrap>
             {title}
@@ -128,11 +124,8 @@ const CompactStatCard = memo(
   },
 )
 
-// 添加显示名称
 CompactStatCard.displayName = 'CompactStatCard'
 
-// Element identity is stable, so CompactStatCard's memo comparison holds
-// across per-second parsedData updates.
 const uploadSpeedIcon = <ArrowUpwardRounded fontSize="small" />
 const downloadSpeedIcon = <ArrowDownwardRounded fontSize="small" />
 const activeConnectionsIcon = <LinkRounded fontSize="small" />
@@ -191,7 +184,6 @@ export const EnhancedTrafficStats = () => {
   const trafficRef = useRef<EnhancedCanvasTrafficGraphRef>(null)
   const pageVisible = useVisibility()
 
-  // 是否显示流量图表
   const trafficGraph = verge?.traffic_graph ?? true
   const displayMemory = verge?.enable_memory_usage ?? true
 
@@ -207,9 +199,6 @@ export const EnhancedTrafficStats = () => {
     response: { data: connectionSummary },
   } = useConnectionSummaryData({ enabled: pageVisible })
 
-  // Canvas组件现在直接从全局Hook获取数据，无需手动添加数据点
-
-  // 使用useMemo计算解析后的流量数据
   const parsedData = useMemo(() => {
     const [up, upUnit] = parseTraffic(traffic?.up || 0)
     const [down, downUnit] = parseTraffic(traffic?.down || 0)
@@ -234,7 +223,6 @@ export const EnhancedTrafficStats = () => {
     }
   }, [traffic, memory, connectionSummary])
 
-  // 渲染流量图表 - 使用useMemo缓存渲染结果
   const trafficGraphComponent = useMemo(() => {
     if (!trafficGraph || !pageVisible) return null
 
@@ -257,7 +245,6 @@ export const EnhancedTrafficStats = () => {
     )
   }, [trafficGraph, pageVisible, theme.palette.divider])
 
-  // 使用useMemo计算统计卡片配置
   const statCards = useMemo(() => {
     const cards: StatCardProps[] = [
       {
@@ -318,13 +305,7 @@ export const EnhancedTrafficStats = () => {
       }
     >
       <Grid container spacing={1} columns={{ xs: 8, sm: 8, md: 12 }}>
-        {trafficGraph && (
-          <Grid size={12}>
-            {/* 流量图表区域 */}
-            {trafficGraphComponent}
-          </Grid>
-        )}
-        {/* 统计卡片区域 */}
+        {trafficGraph && <Grid size={12}>{trafficGraphComponent}</Grid>}
         {statCards.map((card) => (
           <Grid key={card.title} size={4}>
             <CompactStatCard {...card} />

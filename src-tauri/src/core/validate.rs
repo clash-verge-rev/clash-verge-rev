@@ -392,7 +392,6 @@ impl CoreConfigValidator {
         }
     }
 
-    /// Skips the subprocess when these bytes were already accepted by the same core build.
     pub async fn validate_config_outcome_with(&self, yaml: &str) -> Result<ValidationOutcome> {
         if !self.try_start() {
             logging!(info, Type::Validate, "验证已在进行中，跳过新的验证请求");
@@ -403,7 +402,6 @@ impl CoreConfigValidator {
         });
         logging!(info, Type::Validate, "生成临时配置文件用于验证");
 
-        // The test run reads the app dir, which never sees updates made by a service core.
         crate::core::service::sync_runtime_geo_by_service().await;
         let fingerprint = validation_fingerprint(yaml).await;
         if *LAST_VALIDATED.lock() == Some(fingerprint) {

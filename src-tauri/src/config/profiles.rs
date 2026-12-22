@@ -42,9 +42,7 @@ static SELECTED_ACTIVATION: OnceLock<watch::Sender<SelectedActivation>> = OnceLo
 // lock acquisition, connection-pool waiting, and local-socket connection establishment.
 const MIHOMO_OPERATION_TIMEOUT: Duration = Duration::from_secs(10);
 const SELECTED_NODES_RECHECK_DELAY: Duration = Duration::from_secs(1);
-/// Bounds retries while provider-backed groups finish loading.
 const SELECTED_NODES_SETTLE_DEADLINE: Duration = Duration::from_secs(30);
-/// How often a restore looks again while waiting for those groups.
 const SELECTED_NODES_SETTLE_INTERVAL: Duration = Duration::from_secs(1);
 /// Bounds startup waiting; remaining selections continue restoring in the background.
 const SELECTED_NODES_FIRST_PASS_BUDGET: Duration = Duration::from_secs(3);
@@ -143,7 +141,6 @@ pub(crate) async fn current_mapping(profiles: &IProfiles) -> Result<Mapping> {
     }
 }
 
-// These helpers serialize asynchronous operations against committed profile data.
 use crate::config::Config;
 
 pub(crate) async fn create_profile(item: &PrfItem, file_data: Option<String>) -> Result<()> {
@@ -272,7 +269,6 @@ async fn select_node_with_timeout(group_name: &str, node: &str) -> Result<()> {
     .with_context(|| format!("failed to select node [{node}] for group [{group_name}]"))
 }
 
-// mihomo lists these first in GLOBAL, so an unpicked GLOBAL starts on DIRECT.
 const GLOBAL_BUILTINS: [&str; 2] = ["DIRECT", "REJECT"];
 
 /// GLOBAL's first visible group, else its first node, while GLOBAL is still on a built-in.
@@ -503,7 +499,6 @@ async fn persist_reconciled_selected(
     .await
 }
 
-/// Retries selections while provider-backed groups finish loading.
 async fn settle_pending_selections(selected: &[PrfSelected], completed: &mut HashMap<String, String>, generation: u64) {
     let deadline = Instant::now() + SELECTED_NODES_SETTLE_DEADLINE;
     let attempts = NonZeroUsize::MIN.saturating_add(
@@ -624,7 +619,6 @@ async fn activate_selected_nodes_worker(
     }
 
     if let ActivationRequest::Restore(first_pass) = request {
-        // Remaining selections depend on provider loading and continue in the background.
         let _ = first_pass.send(());
         settle_pending_selections(&selected, &mut completed_activations, generation).await;
         return Ok(());
@@ -667,7 +661,6 @@ pub(crate) fn activate_selected_nodes() {
     submit_selected_activation(ActivationRequest::Prune);
 }
 
-/// Restores available selections before the system proxy points at the core, then retries the rest.
 pub(crate) async fn restore_selected_nodes() {
     let (first_pass, done) = oneshot::channel();
     submit_selected_activation(ActivationRequest::Restore(first_pass));
@@ -811,10 +804,6 @@ mod tests {
 
     #[test]
     fn a_group_the_core_has_not_loaded_is_still_unsettled() {
-        // The regression this pins. A provider-backed group is present but empty until its
-        // provider loads, which on a cold start is exactly when restoring runs. Reconciling
-        // produces no activation for it, so a restore that stopped after one re-check reported
-        // success having left the group on the first entry of its `proxies:` list.
         let saved = vec![selected("provider-group", "saved")];
         let unloaded = proxies(vec![("provider-group", &[], None)]);
 
@@ -844,8 +833,6 @@ mod tests {
 
     #[test]
     fn a_group_on_the_wrong_node_is_unsettled() {
-        // Covers a `select` that failed transiently: the group is loaded, the node exists, and
-        // the core is simply not on it. Retrying is the only thing that fixes that.
         let saved = vec![selected("Proxy", "Node A")];
         let wrong = proxies(vec![("Proxy", &["Node A", "Node B"], Some("Node B"))]);
 
@@ -857,8 +844,6 @@ mod tests {
 
     #[test]
     fn a_record_without_a_group_or_node_is_not_waited_on() {
-        // A malformed record cannot be satisfied by waiting, and holding the settle loop open
-        // for it would delay giving up on everything else.
         let malformed = vec![
             PrfSelected {
                 name: Some("Proxy".into()),
@@ -875,10 +860,6 @@ mod tests {
 
     #[test]
     fn a_group_missing_from_both_snapshots_is_dropped_from_the_records() {
-        // This is the pruning a profile switch wants and a core start must not do: the record is
-        // gone from the plan, and `persist_reconciled_selected` writes the plan back. Pinned here
-        // because it is why `ActivationRequest` distinguishes these cases — the predicate is right, the question is
-        // only who is entitled to act on it.
         let saved = vec![selected("provider-group", "saved")];
         let empty = proxies(vec![]);
 
@@ -893,8 +874,6 @@ mod tests {
 
     #[test]
     fn a_group_missing_from_only_the_second_snapshot_is_kept() {
-        // Absent once is not evidence: only a group that was already absent when the first
-        // snapshot was taken is treated as gone.
         let saved = vec![selected("provider-group", "saved")];
         let had_it = proxies(vec![("provider-group", &["saved"], Some("saved"))]);
         let lost_it = proxies(vec![]);

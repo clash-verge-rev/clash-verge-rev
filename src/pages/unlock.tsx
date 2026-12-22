@@ -139,7 +139,6 @@ const UnlockPage = () => {
     })()
   }, [])
 
-  // 执行全部项目检测
   const checkAllMedia = useLockFn(async () => {
     const onComplete = new Channel<UnlockItem>((result) => {
       const updatedItems = unlockItemsRef.current.map((item) =>
@@ -168,7 +167,6 @@ const UnlockPage = () => {
     }
   })
 
-  // 检测单个流媒体服务
   const checkSingleMedia = async (name: string) => {
     setLoadingItems((items) => [...items, name])
     try {
@@ -192,7 +190,6 @@ const UnlockPage = () => {
     }
   }
 
-  // 状态颜色
   const getStatusColor = (status: string) => {
     if (status === 'Pending') return 'default'
     if (status === 'Yes') return 'success'
@@ -210,7 +207,6 @@ const UnlockPage = () => {
     return 'default'
   }
 
-  // 状态图标
   const getStatusIcon = (status: string) => {
     if (status === 'Pending') return <PendingOutlined />
     if (status === 'Yes') return <CheckCircleOutlined />
@@ -219,7 +215,6 @@ const UnlockPage = () => {
     return <HelpOutlined />
   }
 
-  // 边框色
   const getStatusBorderColor = (status: string) => {
     if (status === 'Yes') return theme.palette.success.main
     if (status === 'No') return theme.palette.error.main

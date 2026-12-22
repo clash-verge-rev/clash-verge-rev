@@ -13,12 +13,6 @@ import {
 } from './app-store-context'
 import { createStoreReads } from './store-reads'
 
-/**
- * Single app store (React context + reducer, per the frozen design). Event-bus
- * handlers write through pure reducer actions; the effect below is the store's
- * own data seeding (initial read plus the poll/focus safety net the old
- * run-state query provided).
- */
 export const AppStoreProvider = ({ children }: { children?: ReactNode }) => {
   const [state, dispatch] = useReducer(appStoreReducer, initialAppStoreState)
 
@@ -41,8 +35,6 @@ export const AppStoreProvider = ({ children }: { children?: ReactNode }) => {
     readRunState()
     readPendingFailures()
 
-    // Transitions normally arrive by event; the visible poll is the run-state
-    // safety net, and regaining focus re-reads both snapshots.
     const pollRunState = () => {
       if (document.visibilityState !== 'visible') return
       readRunState()

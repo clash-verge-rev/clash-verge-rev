@@ -288,7 +288,6 @@ impl AuthoritativeFields {
         config
     }
 
-    /// What `config` holds now, for diffing one override.
     fn current(&self, config: &Mapping) -> FieldFingerprints {
         let tun = config.get("tun").and_then(Value::as_mapping);
         let dns = config.get("dns").and_then(Value::as_mapping);
@@ -345,7 +344,6 @@ fn discarded_note(key: String) -> (String, String) {
     )
 }
 
-/// 手动 merge/script 前保存 app 最终控制面值,只记录当前存在的键。
 fn snapshot_control_plane(config: &Mapping) -> Mapping {
     let mut snapshot = Mapping::new();
     for &key in CONTROL_PLANE_KEYS {
@@ -1081,7 +1079,6 @@ mod merge_default_config_tests {
         map
     }
 
-    /// Call with every listener enabled, so a test only says what it is turning off.
     fn merge(config: Mapping, clash_config: Mapping, external_controller: bool) -> Mapping {
         merge_default_config(
             config,
@@ -1179,7 +1176,6 @@ mod merge_default_config_tests {
 
     #[test]
     fn tun_settings_are_merged_key_by_key_rather_than_replaced() {
-        // The profile's other tun keys have to survive a merge config that sets only one.
         let config = mapping(&[(
             "tun",
             Value::Mapping(mapping(&[
@@ -1234,7 +1230,6 @@ mod authoritative_field_tests {
 
     #[test]
     fn an_override_cannot_introduce_a_field_the_app_left_out() {
-        // The app decided not to expose the external controller; a profile must not re-add it.
         let derived = Mapping::new();
         let authoritative = AuthoritativeFields::capture(&derived, &[], Mapping::new());
 
@@ -1565,7 +1560,6 @@ hosts: {script.example: "192.0.2.4"}"#;
             Some(true)
         );
 
-        // DNS 数据面不属于顶层控制面。
         assert_eq!(
             result
                 .get("dns")

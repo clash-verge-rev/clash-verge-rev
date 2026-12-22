@@ -56,7 +56,6 @@ const SettingSystem = ({ onError }: Props) => {
               await patchVerge({ enable_auto_launch: e })
               return Promise.resolve()
             } catch (error) {
-              // 如果出错，恢复原始状态
               onChangeData({ enable_auto_launch: !e })
               return Promise.reject(error)
             }

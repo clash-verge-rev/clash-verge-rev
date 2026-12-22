@@ -1,7 +1,6 @@
 import { showNotice } from '@/services/notice-service'
 import { revalidateQueries } from '@/services/query-client'
 
-/** Anything a notice call accepts: translation key, ReactNode, or failure payload. */
 type MutateNoticeInput = Parameters<typeof showNotice.error>[0]
 
 export interface MutateOptions<T> {
@@ -9,9 +8,7 @@ export interface MutateOptions<T> {
   id: string
   /** Runs after a fulfilled (non-busy) result, e.g. cache merges. */
   onFulfilled?: (value: T) => void
-  /** SWR keys revalidated after a fulfilled result. */
   revalidate?: readonly (readonly unknown[] | string)[]
-  /** Shown after a fulfilled result (most flows leave this to backend notices). */
   successNotice?: MutateNoticeInput
   /** `false` suppresses the default error toast. */
   errorNotice?: false
@@ -19,7 +16,6 @@ export interface MutateOptions<T> {
 
 export type MutateResult<T> = { ok: true; value: T } | { ok: false; value: T }
 
-/** ValidationOutcome-shaped results report backend-side Busy rejection this way. */
 const isBusyOutcome = (value: unknown): boolean =>
   typeof value === 'object' &&
   value !== null &&

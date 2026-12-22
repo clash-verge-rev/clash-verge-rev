@@ -133,7 +133,6 @@ pub fn take_core_fallback_notice() -> bool {
     crate::config::take_core_fallback_notice()
 }
 
-/// Replaces the managed core binary atomically instead of letting mihomo overwrite itself.
 #[tauri::command]
 #[specta::specta]
 pub async fn upgrade_clash_core(force: bool) -> CmdResult<feat::CoreUpgradeReport> {

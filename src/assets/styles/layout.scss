@@ -6,9 +6,8 @@
   overflow: hidden;
 
   .layout-content {
-    /* New container for the flex layout */
     display: flex;
-    flex: 1; /* Take remaining height */
+    flex: 1;
     overflow: hidden;
 
     &__left {

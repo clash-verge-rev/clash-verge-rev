@@ -45,14 +45,8 @@ const DEFAULT_PAC = `function FindProxyForURL(url, host) {
   return "PROXY %proxy_host%:%mixed-port%; SOCKS5 %proxy_host%:%mixed-port%; DIRECT;";
 }`
 
-/** NO_PROXY validation */
-
-// *., cdn*., *, etc.
 const domain_subdomain_part = String.raw`(?:[a-z0-9\-\*]+\.|\*)*`
-// .*, .cn, .moe, .co*, *
 const domain_tld_part = String.raw`(?:\w{2,64}\*?|\*)`
-// *epicgames*, *skk.moe, *.skk.moe, skk.*, sponsor.cdn.skk.moe, *.*, etc.
-// also matches 192.168.*, 10.*, 127.0.0.*, etc. (partial ipv4)
 const rDomainSimple = domain_subdomain_part + domain_tld_part
 
 const ipv4_part = String.raw`\d{1,3}`
@@ -62,7 +56,6 @@ const ipv6_part = '(?:[a-fA-F0-9:])+'
 const rLocal = `localhost|<local>|localdomain`
 
 const getValidReg = (isWindows: boolean) => {
-  // 127.0.0.1 (full ipv4)
   const rIPv4Unix = String.raw`(?:${ipv4_part}\.){3}${ipv4_part}(?:\/\d{1,2})?`
   const rIPv4Windows = String.raw`(?:${ipv4_part}\.){3}${ipv4_part}`
 

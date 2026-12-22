@@ -441,8 +441,6 @@ mod tests {
             "half the interval already spent leaves half of it, not a fresh hour"
         );
 
-        // Guards the reported bug: raising an interval used to push the deadline a full
-        // interval past the raise while the UI still reported `updated + interval`.
         let raised = TaskSchedule::new(1440, Some((NOW - 1439 * 60) as usize), NOW);
         assert_eq!(raised.first_delay, Duration::from_secs(60));
 
@@ -477,7 +475,6 @@ mod tests {
         }
     }
 
-    /// What `run_expired_task` does, minus spawning the real update.
     fn mark_running(tasks: &mut HashMap<String, super::TaskState>, uid: &str) {
         assert!(tasks.contains_key(uid), "task {uid} must exist before it can run");
 
@@ -502,7 +499,6 @@ mod tests {
         let mut queue = DelayQueue::new();
         let mut tasks = HashMap::new();
 
-        // 1439min into a 1440min interval: due in a minute, not a day.
         let mut map = HashMap::new();
         map.insert(
             String::from("uid"),
@@ -517,7 +513,6 @@ mod tests {
             "the raised interval must fire one minute in, not a full day in"
         );
 
-        // After it reports back, the next one is a whole interval away.
         mark_running(&mut tasks, "uid");
         Timer::finish_task(&mut queue, &mut tasks, String::from("uid"));
 
@@ -537,7 +532,6 @@ mod tests {
 
         let mut queue = DelayQueue::new();
         let mut tasks = HashMap::new();
-        // Overdue: every re-insert would land at zero delay.
         let schedule = || TaskSchedule::new(60, Some((NOW - 7200) as usize), NOW);
 
         let mut map = HashMap::new();
@@ -546,7 +540,6 @@ mod tests {
         assert_eq!(take_expired(&mut queue).await.as_deref(), Some("uid"));
         mark_running(&mut tasks, "uid");
 
-        // Toggled off then on while the run is still in flight.
         Timer::apply_timer_map(&mut queue, &mut tasks, HashMap::new());
         let mut back_on = HashMap::new();
         back_on.insert(String::from("uid"), schedule());
@@ -561,7 +554,6 @@ mod tests {
             "re-enabling must not queue a second run alongside the one already going"
         );
 
-        // Original run reports back, re-arms exactly once.
         Timer::finish_task(&mut queue, &mut tasks, String::from("uid"));
         tokio::time::advance(Duration::from_secs(3601)).await;
         assert_eq!(take_expired(&mut queue).await.as_deref(), Some("uid"));

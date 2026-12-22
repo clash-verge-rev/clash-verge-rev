@@ -72,7 +72,6 @@ import {
 import { debugLog } from '@/utils/debug'
 import { isValidUrl } from '@/utils/network'
 
-// 与 src-tauri/src/main.rs 的 worker_limit 上限(8)保持一致，避免前后端更新风暴不对齐
 const PROFILE_UPDATE_WORKER_LIMIT = 8
 const profilePointerSensor = PointerSensor.configure({
   activationConstraints: () => undefined,
@@ -243,7 +242,6 @@ const ProfilePage = () => {
     }
   }
 
-  // `useProfiles` already retries three times; add only one business-level retry.
   const performRobustRefresh = async (prevCurrent?: string | null) => {
     let retryCount = 0
     const maxRetries = 1
@@ -393,7 +391,6 @@ const ProfilePage = () => {
 
       const updateOne = async (uid: string) => {
         try {
-          // Per-uid id: the worker pool must not dedupe distinct subscriptions.
           await mutate(() => updateProfile(uid), {
             id: `update-profile:${uid}`,
             errorNotice: false,
@@ -455,10 +452,6 @@ const ProfilePage = () => {
     })
   }, [])
 
-  // Item-grid callbacks stay identity-stable so ProfileItem's memo holds
-  // across unrelated page state (URL input keystrokes, switch spinners).
-  // onEnhance/onDelete are useLockFn wrappers whose identity changes every
-  // render, so they are read through refs here.
   const onEnhanceRef = useRef(onEnhance)
   onEnhanceRef.current = onEnhance
   const onDeleteRef = useRef(onDelete)
@@ -559,7 +552,6 @@ const ProfilePage = () => {
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           {!batchMode ? (
             <>
-              {/* Batch mode toggle button */}
               <IconButton
                 size="small"
                 color="inherit"
@@ -596,7 +588,6 @@ const ProfilePage = () => {
                 <LocalFireDepartmentRounded />
               </IconButton>
 
-              {/* 故障检测和紧急恢复按钮 */}
               {(error || isStale) && (
                 <IconButton
                   size="small"
@@ -753,7 +744,6 @@ const ProfilePage = () => {
               mb: 1.5,
               display: 'grid',
               overflow: 'hidden',
-              // Up to 4 columns until a column would pass 480px, then more; 24px is the 3 gaps from `gap: 1`.
               gridTemplateColumns:
                 'repeat(auto-fill, minmax(clamp(260px, calc((100% - 24px) / 4), 480px), 1fr))',
               gap: 1,

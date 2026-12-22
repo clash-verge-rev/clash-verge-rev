@@ -41,16 +41,10 @@
 
 ## Comments and contracts
 
-- Document public APIs with their observable behavior where applicable,
-  including effects, errors and relevant cancellation or rollback semantics.
+- Document only essential public API guarantees that callers cannot infer
+  from the signature, such as cancellation or rollback semantics.
 - `SAFETY` comments must state the exact unsafe preconditions and the checks
-  that establish them. Add rationale for non-obvious timing, ordering,
-  ownership, retry, platform or persistence behavior.
-- Keep comments, API docs and contract documentation synchronized with behavior
-  in the same change; update or remove stale guidance rather than preserving it
-  for history.
-- New or modified `TODO`/`FIXME` comments require an accountable component or
-  team, or an approved issue, and a condition for removal.
+  that establish them.
 
 ## Background work and failures
 

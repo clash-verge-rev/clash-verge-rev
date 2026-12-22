@@ -12,7 +12,6 @@ pub enum NotificationEvent<'a> {
     SystemProxyToggled(bool),
     /// A proxy change failed while no window could report it.
     SystemProxyFailed,
-    /// The system proxy guard stopped.
     SystemProxyGuardStopped,
     TunModeToggled(bool),
     LightweightModeEntered,
@@ -20,7 +19,6 @@ pub enum NotificationEvent<'a> {
     AppQuit,
 }
 
-/// Whether no app window can currently show the failure.
 pub const fn needs_system_notification(state: WindowState) -> bool {
     match state {
         WindowState::Hidden | WindowState::Minimized | WindowState::NotExist => true,

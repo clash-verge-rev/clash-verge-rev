@@ -20,7 +20,6 @@ export const BaseLoadingOverlay: React.FC<BaseLoadingOverlayProps> = ({
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'center',
-        // Respect current theme; avoid bright flash in dark mode
         backgroundColor: (theme) =>
           theme.palette.mode === 'dark'
             ? 'rgba(0, 0, 0, 0.5)'

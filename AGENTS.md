@@ -40,7 +40,7 @@ boundaries, even when the diff touches only one side.
   workaround in a consumer.
 - Make the smallest complete change within the issue or authorized scope.
   Match local style. Avoid unrelated cleanup, speculative defenses, unnecessary
-  dependencies and restructuring. Comment only on non-obvious constraints.
+  dependencies and restructuring.
 - Add minimal tests only when required by the task, to reproduce a regression
   or to guard behavior that could otherwise break unnoticed. Avoid speculative
   scaffolding, performative checklists and mechanical commit splitting.
@@ -51,3 +51,18 @@ boundaries, even when the diff touches only one side.
   changes and issue changes each require explicit authorization.
 - Use English for code, comments, commits and PR text. Sign commits and use
   Conventional Commit subjects.
+
+## Code comments
+
+- Write no comments by default. Express intent through names, types and code
+  structure. Skip implementation summaries and change history.
+- Add or rewrite an explanatory comment only when the code cannot clearly
+  express a necessary constraint. State it briefly and cite an issue number,
+  an issue URL or a link to an authoritative external source. Verify that the
+  source supports the claim. A citation alone never justifies a comment.
+- Delete stale, misleading or redundant comments. Rewrite only if the
+  constraint still needs to be documented.
+- Keep required safety explanations, essential API contracts, tool directives
+  and required suppression rationales. These need no citation.
+- New or modified `TODO` and `FIXME` comments must state the removal condition
+  and either name the responsible component or team or cite an approved issue.

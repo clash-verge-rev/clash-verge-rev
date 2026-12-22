@@ -7,9 +7,9 @@ use std::rc::Rc;
 use tristr::alias::String;
 
 const MAX_OUTPUTS: usize = 1000;
-const MAX_OUTPUT_SIZE: usize = 1024 * 1024; // 1MB
+const MAX_OUTPUT_SIZE: usize = 1024 * 1024;
 const MAX_PROFILE_NAME_BYTES: usize = 1024;
-const MAX_JSON_SIZE: usize = 10 * 1024 * 1024; // 10MB
+const MAX_JSON_SIZE: usize = 10 * 1024 * 1024;
 const MAX_LOOP_ITERATIONS: u64 = 10_000_000;
 const SCRIPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -63,7 +63,6 @@ pub async fn execute(script: String, config: serde_json::Value, name: String) ->
     }
 }
 
-/// Console logs survive every failure path.
 fn eval_script(script: &str, config_json: &serde_json::Value, name: &String) -> EvalOutcome {
     let mut context = Context::default();
 
@@ -157,7 +156,6 @@ fn eval_script(script: &str, config_json: &serde_json::Value, name: &String) -> 
             return bail("Script execution failed".to_owned());
         }
     };
-    // The JS wrapper funnels exceptions into a marker string; surface its text.
     if result.is_string() {
         let text = result
             .to_string(&mut context)

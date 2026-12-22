@@ -59,7 +59,6 @@ async fn ensure_effect(
         }
         Effect::SystemProxy => {
             let _lifecycle = manager.lifecycle_lock.lock().await;
-            // Disabling only writes OS state and must remain available when the Core is stopped.
             if Config::verge()
                 .await
                 .latest_arc()

@@ -15,7 +15,6 @@ mod subscription;
 mod tun;
 mod window;
 
-// Re-export all functions from modules
 pub use backup::*;
 pub use clash::*;
 pub use config::*;
