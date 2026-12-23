@@ -18,7 +18,7 @@ serde = { workspace = true, features = ["derive"] }
 sysinfo = { version = "0.40.5", default-features = false, features = ["network", "system"] }
 
 [target.'cfg(not(windows))'.dependencies]
-libc = "0.2.191"
+libc = "0.2.192"
 
 [target.'cfg(windows)'.dependencies]
 deelevate = { workspace = true }

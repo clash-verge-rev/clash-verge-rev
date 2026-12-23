@@ -10,7 +10,7 @@ platform = "portable"
 [dependencies]
 anyhow = { workspace = true }
 base64 = "0.23.1"
-http = "1.3.1"
+http = "1.6.0"
 http-body-util = "0.1.5"
 percent-encoding = "2.3.2"
 reqwest = { workspace = true }
@@ -19,7 +19,7 @@ tokio = { workspace = true }
 webpki-roots = "1.0.12"
 
 [dev-dependencies]
-rcgen = "0.14.5"
+rcgen = "0.14.12"
 tokio-rustls = "0.26.6"
 
 [lints]
