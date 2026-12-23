@@ -981,11 +981,7 @@ fn on_menu_event(_: &AppHandle, event: MenuEvent) {
             MenuIds::EXIT => {
                 feat::quit().await;
             }
-            id if id.starts_with("profiles_") => {
-                let profile_index = match id.strip_prefix("profiles_") {
-                    Some(index_str) => index_str,
-                    None => return,
-                };
+            id if let Some(profile_index) = id.strip_prefix("profiles_") => {
                 feat::toggle_proxy_profile(profile_index.into()).await;
             }
             id if id.starts_with("proxy_node:") => {

@@ -91,7 +91,6 @@ function sortProxies(
   sortType: ProxySortType,
   latencyTimeout?: number,
 ) {
-  if (!proxies) return []
   if (sortType === 0) return proxies
 
   const effectiveTimeout =

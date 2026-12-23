@@ -163,7 +163,7 @@ export function URI_VMESS(line: string): IProxyVmessConfig {
   } else if (params.net === 'httpupgrade') {
     proxy.network = 'ws'
     httpupgrade = true
-  } else if (params.net === 'h2' || proxy.network === 'h2') {
+  } else if (params.net === 'h2') {
     proxy.network = 'h2'
   }
 

@@ -79,21 +79,23 @@ impl WebDavClient {
                 (*cfg_arc).clone()
             } else {
                 let verge = Config::verge().await.data_arc();
-                if verge.webdav_url.is_none() || verge.webdav_username.is_none() || verge.webdav_password.is_none() {
-                    let msg: String =
-                        "Unable to create web dav client, please make sure the webdav config is correct".into();
-                    return Err(anyhow::Error::msg(msg));
-                }
+                let (url, username, password) = match (
+                    verge.webdav_url.as_ref(),
+                    verge.webdav_username.as_ref(),
+                    verge.webdav_password.as_ref(),
+                ) {
+                    (Some(url), Some(username), Some(password)) => (url, username, password),
+                    _ => {
+                        let msg: String =
+                            "Unable to create web dav client, please make sure the webdav config is correct".into();
+                        return Err(anyhow::Error::msg(msg));
+                    }
+                };
 
                 let config = WebDavConfig {
-                    url: verge
-                        .webdav_url
-                        .clone()
-                        .unwrap_or_default()
-                        .trim_end_matches('/')
-                        .into(),
-                    username: verge.webdav_username.clone().unwrap_or_default(),
-                    password: verge.webdav_password.clone().unwrap_or_default(),
+                    url: url.trim_end_matches('/').into(),
+                    username: username.clone(),
+                    password: password.clone(),
                 };
 
                 self.config.store(Some(Arc::new(config.clone())));

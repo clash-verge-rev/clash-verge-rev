@@ -29,7 +29,6 @@ interface ProxySwitchProps {
 interface SwitchRowProps {
   label: string
   active: boolean
-  disabled?: boolean
   infoTitle: string
   onInfoClick?: () => void
   extraIcons?: React.ReactNode
@@ -42,7 +41,6 @@ interface SwitchRowProps {
 const SwitchRow = ({
   label,
   active,
-  disabled,
   infoTitle,
   onInfoClick,
   extraIcons,
@@ -88,7 +86,6 @@ const SwitchRow = ({
         bgcolor: highlight
           ? alpha(theme.palette.success.main, 0.07)
           : 'transparent',
-        opacity: disabled ? 0.6 : 1,
         transition: 'background-color 0.3s',
       }}
     >
@@ -113,12 +110,7 @@ const SwitchRow = ({
         {extraIcons}
       </Box>
 
-      <Switch
-        edge="end"
-        disabled={disabled}
-        checked={checked}
-        onChange={handleChange}
-      />
+      <Switch edge="end" checked={checked} onChange={handleChange} />
     </Box>
   )
 }
