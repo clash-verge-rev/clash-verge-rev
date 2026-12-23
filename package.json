@@ -94,7 +94,7 @@
     "@vitejs/plugin-legacy": "^8.2.3",
     "@vitejs/plugin-react": "^6.1.1",
     "adm-zip": "^0.6.1",
-    "axios": "^1.20.0",
+    "axios": "^1.21.0",
     "cli-color": "^2.0.4",
     "commander": "^15.0.0",
     "cross-env": "^10.1.0",
