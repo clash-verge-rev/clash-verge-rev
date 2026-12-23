@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "目前節點",
       "actions": {
+        "monitor": "切換浮動監視窗",
         "refreshDelay": "延遲測試"
       },
       "labels": {

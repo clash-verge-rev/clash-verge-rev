@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "Nodo actual",
       "actions": {
+        "monitor": "Mostrar u ocultar el monitor flotante",
         "refreshDelay": "Prueba de latencia"
       },
       "labels": {

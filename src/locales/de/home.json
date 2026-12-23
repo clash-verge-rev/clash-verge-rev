@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "Aktueller Knoten",
       "actions": {
+        "monitor": "Schwebenden Monitor ein- oder ausblenden",
         "refreshDelay": "Latenztest"
       },
       "labels": {
