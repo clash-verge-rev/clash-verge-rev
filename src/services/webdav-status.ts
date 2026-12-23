@@ -1,3 +1,11 @@
+import {
+  isLocalStorageDefined,
+  readStorageItem,
+  removeStorageItem,
+  writeStorageItem,
+} from '@/hooks/use-local-storage'
+import { isRecord } from '@/utils/values'
+
 export type WebdavStatus = 'unknown' | 'ready' | 'failed'
 
 interface WebdavStatusCache {
@@ -23,24 +31,19 @@ export const buildWebdavSignature = (
   return JSON.stringify([url, username, password])
 }
 
-const canUseStorage = () => typeof localStorage !== 'undefined'
+const canUseStorage = () => isLocalStorageDefined()
 
 export const getWebdavStatus = (signature: string): WebdavStatus => {
   if (!signature || !canUseStorage()) return 'unknown'
 
-  const raw = localStorage.getItem(WEBDAV_STATUS_KEY)
+  const raw = readStorageItem(WEBDAV_STATUS_KEY)
   if (!raw) return 'unknown'
 
   try {
     const data: unknown = JSON.parse(raw)
-    if (
-      !data ||
-      typeof data !== 'object' ||
-      !('signature' in data) ||
-      data.signature !== signature ||
-      !('status' in data)
-    )
+    if (!isRecord(data) || !('signature' in data) || !('status' in data))
       return 'unknown'
+    if (data.signature !== signature) return 'unknown'
     return data.status === 'ready' || data.status === 'failed'
       ? data.status
       : 'unknown'
@@ -52,7 +55,7 @@ export const getWebdavStatus = (signature: string): WebdavStatus => {
 export const setWebdavStatus = (signature: string, status: WebdavStatus) => {
   if (!canUseStorage()) return
   if (!signature) {
-    localStorage.removeItem(WEBDAV_STATUS_KEY)
+    removeStorageItem(WEBDAV_STATUS_KEY)
     return
   }
 
@@ -62,5 +65,5 @@ export const setWebdavStatus = (signature: string, status: WebdavStatus) => {
     updatedAt: Date.now(),
   }
 
-  localStorage.setItem(WEBDAV_STATUS_KEY, JSON.stringify(payload))
+  writeStorageItem(WEBDAV_STATUS_KEY, JSON.stringify(payload))
 }

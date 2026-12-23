@@ -7,6 +7,17 @@ interface StorageEntry {
 
 const entries = new Map<string, StorageEntry>()
 
+export const isLocalStorageDefined = () => typeof localStorage !== 'undefined'
+
+export const readStorageItem = (key: string): string | null =>
+  localStorage.getItem(key)
+
+export const writeStorageItem = (key: string, value: string): void =>
+  localStorage.setItem(key, value)
+
+export const removeStorageItem = (key: string): void =>
+  localStorage.removeItem(key)
+
 const readRaw = (key: string): string | null => {
   try {
     return window.localStorage.getItem(key)

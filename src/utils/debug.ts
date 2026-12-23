@@ -1,3 +1,5 @@
+import { readStorageItem } from '@/hooks/use-local-storage'
+
 let cachedDebugEnabled: boolean | undefined
 
 const parseStringFlag = (value: unknown) => {
@@ -19,7 +21,7 @@ const readGlobalFlag = (): boolean | null => {
 const readStoredFlag = (): boolean | null => {
   if (typeof window === 'undefined') return null
   try {
-    const stored = window.localStorage.getItem('VERGE_DEBUG_LOGS')
+    const stored = readStorageItem('VERGE_DEBUG_LOGS')
     return stored ? parseStringFlag(stored) : null
   } catch {
     return null

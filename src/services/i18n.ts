@@ -1,6 +1,12 @@
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 
+import {
+  isLocalStorageDefined,
+  readStorageItem,
+  writeStorageItem,
+} from '@/hooks/use-local-storage'
+
 export const supportedLanguages = [
   'en',
   'ru',
@@ -60,32 +66,30 @@ export const resolveSupportedLanguage = (language?: string) => {
 export const resolveLanguage = (language?: string) =>
   resolveSupportedLanguage(language) ?? FALLBACK_LANGUAGE
 
-const getLanguageStorage = () => {
-  if (typeof window === 'undefined') return null
+const canUseStorage = () => {
+  if (typeof window === 'undefined') return false
   try {
-    return window.localStorage
+    return isLocalStorageDefined()
   } catch {
-    return null
+    return false
   }
 }
 
 const cacheLanguage = (language: string) => {
-  const storage = getLanguageStorage()
-  if (!storage) return
+  if (!canUseStorage()) return
 
   try {
-    storage.setItem(LANGUAGE_STORAGE_KEY, resolveLanguage(language))
+    writeStorageItem(LANGUAGE_STORAGE_KEY, resolveLanguage(language))
   } catch (error) {
     console.warn('[i18n] Failed to cache language:', error)
   }
 }
 
 export const getCachedLanguage = () => {
-  const storage = getLanguageStorage()
-  if (!storage) return undefined
+  if (!canUseStorage()) return undefined
 
   try {
-    const cached = storage.getItem(LANGUAGE_STORAGE_KEY)
+    const cached = readStorageItem(LANGUAGE_STORAGE_KEY)
     return cached ? resolveLanguage(cached) : undefined
   } catch (error) {
     console.warn('[i18n] Failed to read cached language:', error)

@@ -46,6 +46,11 @@ import { useNavigate } from 'react-router'
 import { EnhancedCard } from '@/components/home/enhanced-card'
 import type { ProxySortType } from '@/components/proxy/use-filter-sort'
 import { useGroupDelays } from '@/hooks/use-group-delays'
+import {
+  readStorageItem,
+  removeStorageItem,
+  writeStorageItem,
+} from '@/hooks/use-local-storage'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useProxySelection } from '@/hooks/use-proxy-selection'
 import { useVerge } from '@/hooks/use-verge'
@@ -673,12 +678,12 @@ export const CurrentProxyCard = () => {
     (baseKey: string) => {
       if (typeof window === 'undefined') return null
       const profileKey = getProfileStorageKey(baseKey)
-      const profileValue = localStorage.getItem(profileKey)
+      const profileValue = readStorageItem(profileKey)
       if (profileValue != null) {
         return profileValue
       }
 
-      return profileKey !== baseKey ? localStorage.getItem(baseKey) : null
+      return profileKey !== baseKey ? readStorageItem(baseKey) : null
     },
     [getProfileStorageKey],
   )
@@ -687,20 +692,20 @@ export const CurrentProxyCard = () => {
   useEffect(() => {
     const profileKey = getProfileStorageKey(STORAGE_KEY_GROUP)
     if (profileKey === STORAGE_KEY_GROUP) return
-    if (localStorage.getItem(profileKey) != null) return
-    const legacyValue = localStorage.getItem(STORAGE_KEY_GROUP)
+    if (readStorageItem(profileKey) != null) return
+    const legacyValue = readStorageItem(STORAGE_KEY_GROUP)
     if (legacyValue == null) return
-    localStorage.removeItem(STORAGE_KEY_GROUP)
-    localStorage.setItem(profileKey, legacyValue)
+    removeStorageItem(STORAGE_KEY_GROUP)
+    writeStorageItem(profileKey, legacyValue)
   }, [getProfileStorageKey])
 
   const writeProfileScopedItem = useCallback(
     (baseKey: string, value: string) => {
       if (typeof window === 'undefined') return
       const profileKey = getProfileStorageKey(baseKey)
-      localStorage.setItem(profileKey, value)
+      writeStorageItem(profileKey, value)
       if (profileKey !== baseKey) {
-        localStorage.removeItem(baseKey)
+        removeStorageItem(baseKey)
       }
     },
     [getProfileStorageKey],
@@ -720,7 +725,7 @@ export const CurrentProxyCard = () => {
   const isDirectMode = mode === 'direct'
 
   const [sortType, setSortType] = useState<ProxySortType>(() => {
-    const savedSortType = localStorage.getItem(STORAGE_KEY_SORT_TYPE)
+    const savedSortType = readStorageItem(STORAGE_KEY_SORT_TYPE)
     const value = Number(savedSortType)
     return value === 1 || value === 2 ? value : 0
   })
@@ -909,26 +914,20 @@ export const CurrentProxyCard = () => {
 
     let disposed = false
     const isDisposed = () => disposed
-    let intervalTimer: ReturnType<typeof setTimeout> | null = null
-    let initialTimer: ReturnType<typeof setTimeout> | null = null
+    let timer: ReturnType<typeof setTimeout> | null = null
 
     const runAndSchedule = async () => {
       if (isDisposed()) return
       await checkCurrentProxyDelay()
       if (isDisposed()) return
-      intervalTimer = setTimeout(runAndSchedule, autoDelayIntervalMs)
+      timer = setTimeout(() => void runAndSchedule(), autoDelayIntervalMs)
     }
 
-    initialTimer = setTimeout(async () => {
-      await checkCurrentProxyDelay()
-      if (isDisposed()) return
-      intervalTimer = setTimeout(runAndSchedule, autoDelayIntervalMs)
-    }, AUTO_CHECK_INITIAL_DELAY_MS)
+    timer = setTimeout(() => void runAndSchedule(), AUTO_CHECK_INITIAL_DELAY_MS)
 
     return () => {
       disposed = true
-      if (initialTimer) clearTimeout(initialTimer)
-      if (intervalTimer) clearTimeout(intervalTimer)
+      if (timer) clearTimeout(timer)
     }
   }, [
     autoDelayIntervalMs,
@@ -941,7 +940,7 @@ export const CurrentProxyCard = () => {
   const handleSortTypeChange = useCallback(() => {
     const newSortType = sortType === 0 ? 1 : sortType === 1 ? 2 : 0
     setSortType(newSortType)
-    localStorage.setItem(STORAGE_KEY_SORT_TYPE, newSortType.toString())
+    writeStorageItem(STORAGE_KEY_SORT_TYPE, newSortType.toString())
   }, [sortType])
 
   const delayLevel =

@@ -1,6 +1,7 @@
 import { Channel } from '@tauri-apps/api/core'
 import dayjs from 'dayjs'
 
+import { readStorageItem, writeStorageItem } from '@/hooks/use-local-storage'
 import { showNotice } from '@/services/notice-service'
 import { debugLog } from '@/utils/debug'
 import { isJsonMapping } from '@/utils/values'
@@ -364,10 +365,10 @@ export async function copyIconFile(
   name: 'common' | 'sysproxy' | 'tun',
 ) {
   const key = `icon_${name}_update_time`
-  const previousTime = localStorage.getItem(key) || ''
+  const previousTime = readStorageItem(key) || ''
 
   const currentTime = String(Date.now())
-  localStorage.setItem(key, currentTime)
+  writeStorageItem(key, currentTime)
 
   const iconInfo = {
     name,

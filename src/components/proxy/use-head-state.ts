@@ -129,15 +129,12 @@ export function useHeadStateNew() {
     [profile],
   )
 
-  const headStates = useMemo<ProfileHeadState>(
-    () =>
-      Object.fromEntries(
-        Object.entries(groups).map(([name, raw]) => [
-          name,
-          parseHeadState(raw),
-        ]),
-      ),
-    [groups],
-  )
+  const headStates = useMemo<ProfileHeadState>(() => {
+    const states: ProfileHeadState = Object.create(null)
+    for (const [name, raw] of Object.entries(groups)) {
+      states[name] = parseHeadState(raw)
+    }
+    return states
+  }, [groups])
   return [headStates, setHeadState] as const
 }

@@ -1,6 +1,6 @@
 import { DragDropProvider } from '@dnd-kit/react'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
-import { useLockFn } from 'ahooks'
+import { useLockFn, useMemoizedFn } from 'ahooks'
 import { throttle } from 'lodash-es'
 import {
   lazy,
@@ -19,6 +19,7 @@ import {
   StickyVirtualList,
   type StickyVirtualListHandle,
 } from '@/components/base'
+import { readStorageItem, writeStorageItem } from '@/hooks/use-local-storage'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useProxySelection } from '@/hooks/use-proxy-selection'
 import { useVerge } from '@/hooks/use-verge'
@@ -67,7 +68,7 @@ let scrollPositionsCache: ScrollPositions | undefined
 const readScrollPositions = (): ScrollPositions | undefined => {
   if (scrollPositionsCache) return scrollPositionsCache
   try {
-    const raw = localStorage.getItem(SCROLL_POSITIONS_KEY)
+    const raw = readStorageItem(SCROLL_POSITIONS_KEY)
     if (raw) {
       const parsed: unknown = JSON.parse(raw)
       if (isRecord(parsed))
@@ -81,14 +82,6 @@ const readScrollPositions = (): ScrollPositions | undefined => {
     console.error('Error restoring scroll position:', e)
   }
   return scrollPositionsCache
-}
-
-function useStableCallback<Args extends unknown[], Result>(
-  fn: (...args: Args) => Result,
-) {
-  const ref = useRef(fn)
-  ref.current = fn
-  return useCallback((...args: Args) => ref.current(...args), [])
 }
 
 interface Props {
@@ -140,7 +133,7 @@ function useProxyRenderState(
 
   const timeout = verge?.default_latency_timeout || 10000
 
-  const handleCheckAll = useStableCallback(
+  const handleCheckAll = useMemoizedFn(
     useLockFn(async (groupName: string) => {
       debugLog(`[ProxyGroups] 开始测试所有延迟，组: ${groupName}`)
 
@@ -180,10 +173,7 @@ function useProxyRenderState(
       scrollPositions[scrollPositionKey] = scrollTop
       scrollPositionsCache = scrollPositions
       try {
-        localStorage.setItem(
-          SCROLL_POSITIONS_KEY,
-          JSON.stringify(scrollPositions),
-        )
+        writeStorageItem(SCROLL_POSITIONS_KEY, JSON.stringify(scrollPositions))
       } catch (e) {
         console.error('Error saving scroll position:', e)
       }
@@ -364,7 +354,7 @@ function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
     scrollTopRef.current = 0
   }, [])
 
-  const handleLocation = useStableCallback((groupName: string) => {
+  const handleLocation = useMemoizedFn((groupName: string) => {
     const index = findSelectedMemberIndex(renderList, groupName)
     if (index >= 0) {
       virtualizer.scrollToIndex(index, {
@@ -526,7 +516,7 @@ function NormalProxyGroups(props: {
     [globalGroupName, select, setHeadState],
   )
 
-  const handleLocation = useStableCallback((groupName: string) => {
+  const handleLocation = useMemoizedFn((groupName: string) => {
     const index = findSelectedMemberIndex(renderList, groupName)
     if (index >= 0) {
       stickyListRef.current?.scrollToIndex(index, {
@@ -536,7 +526,7 @@ function NormalProxyGroups(props: {
     }
   })
 
-  const handleGroupLocationByName = useStableCallback((groupName: string) => {
+  const handleGroupLocationByName = useMemoizedFn((groupName: string) => {
     const index = renderList.findIndex(
       (item) => item.type === 0 && item.group.name === groupName,
     )

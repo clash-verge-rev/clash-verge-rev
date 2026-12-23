@@ -25,6 +25,7 @@ import {
   switchChangeValue,
 } from '@/components/base'
 import { DEFAULT_HOVER_DELAY } from '@/components/proxy/proxy-group-navigator'
+import { readStorageItem } from '@/hooks/use-local-storage'
 import { useVerge } from '@/hooks/use-verge'
 import { useWindowDecorations } from '@/hooks/use-window'
 import { copyIconFile, getAppDir } from '@/services/cmds'
@@ -46,7 +47,7 @@ const clampHoverDelay = (value: number) => {
 }
 
 const getIcons = async (icon_dir: string, name: string) => {
-  const updateTime = localStorage.getItem(`icon_${name}_update_time`) || ''
+  const updateTime = readStorageItem(`icon_${name}_update_time`) || ''
 
   const icon_png = await join(icon_dir, `${name}-${updateTime}.png`)
   const icon_ico = await join(icon_dir, `${name}-${updateTime}.ico`)

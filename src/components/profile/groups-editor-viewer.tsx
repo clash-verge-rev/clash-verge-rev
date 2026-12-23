@@ -206,29 +206,6 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
     },
     [proxiesUid],
   )
-  const fetchProfile = useCallback(async () => {
-    const data = await readProfileFile(profileUid)
-    const profile = parseYamlSafe(data)
-    void fetchProxyPolicy(profile).catch(showNotice.error)
-
-    const mergeData = await readProfileFile(mergeUid)
-    const globalMergeData = await readProfileFile('Merge')
-    const merge = parseYamlSafe(mergeData)
-    const globalMerge = parseYamlSafe(globalMergeData)
-    const provider = Object.assign(
-      {},
-      profile?.['proxy-providers'],
-      merge?.['proxy-providers'],
-      globalMerge?.['proxy-providers'],
-    )
-
-    setProxyProviderList(Object.keys(provider))
-    setGroupList(yamlList(profile?.['proxy-groups']).filter(isProfileRow))
-  }, [fetchProxyPolicy, mergeUid, profileUid])
-  const getInterfaceNameList = useCallback(async () => {
-    const list = await getNetworkInterfaces()
-    setInterfaceNameList(list)
-  }, [])
   const proxyPolicyList = useMemo(() => {
     const computedPolicyList = builtinProxyPolicies.concat(
       prependSeq.filter(isProfileRow).map((group) => group.name),
@@ -240,10 +217,31 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
   }, [appendSeq, deleteSeq, originPolicy, prependSeq])
 
   useEffect(() => {
-    Promise.all([fetchProfile(), getInterfaceNameList()]).catch(
-      showNotice.error,
-    )
-  }, [fetchProfile, getInterfaceNameList])
+    const loadProfile = async () => {
+      const data = await readProfileFile(profileUid)
+      const profile = parseYamlSafe(data)
+      void fetchProxyPolicy(profile).catch(showNotice.error)
+
+      const mergeData = await readProfileFile(mergeUid)
+      const globalMergeData = await readProfileFile('Merge')
+      const merge = parseYamlSafe(mergeData)
+      const globalMerge = parseYamlSafe(globalMergeData)
+      const provider = Object.assign(
+        {},
+        profile?.['proxy-providers'],
+        merge?.['proxy-providers'],
+        globalMerge?.['proxy-providers'],
+      )
+
+      setProxyProviderList(Object.keys(provider))
+      setGroupList(yamlList(profile?.['proxy-groups']).filter(isProfileRow))
+    }
+    const loadInterfaceNames = async () => {
+      const list = await getNetworkInterfaces()
+      setInterfaceNameList(list)
+    }
+    Promise.all([loadProfile(), loadInterfaceNames()]).catch(showNotice.error)
+  }, [fetchProxyPolicy, mergeUid, profileUid])
 
   useEffect(() => {
     return () => {

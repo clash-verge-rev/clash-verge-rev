@@ -13,12 +13,25 @@ args = ["/d", "/c", "pnpm", "typecheck"]
 
 [tasks.knip-check]
 private = true
+dependencies = ["knip-project", "knip-production"]
+
+[tasks.knip-project]
+private = true
 command = "pnpm"
 args = ["knip:check"]
 
-[tasks.knip-check.windows]
+[tasks.knip-project.windows]
 command = "cmd.exe"
 args = ["/d", "/c", "pnpm", "knip:check"]
+
+[tasks.knip-production]
+private = true
+command = "pnpm"
+args = ["knip:production"]
+
+[tasks.knip-production.windows]
+command = "cmd.exe"
+args = ["/d", "/c", "pnpm", "knip:production"]
 
 [tasks.lint-staged]
 private = true

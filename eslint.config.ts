@@ -11,7 +11,6 @@ import pluginUnusedImports from 'eslint-plugin-unused-imports'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
-const report = process.env.CVR_LINT_REPORT === '1'
 const nodeScripts = [
   'scripts-workflow/release.mjs',
   '.githooks/setup.mjs',
@@ -21,6 +20,8 @@ const localStorageRestriction = {
   globals: ['localStorage'],
   checkGlobalObject: true,
 }
+const localStorageDestructuringMessage =
+  'Keep the localStorage reference in the storage implementation (src/hooks/use-local-storage.ts).'
 
 const serviceBoundary = {
   target: './src/services',
@@ -156,6 +157,11 @@ const boundaryRules = (
         'Use quotes for static import paths so import-x can check module boundaries.',
     })
   }
+  syntax.push({
+    selector:
+      'VariableDeclarator[init.name=/^(window|self|globalThis)$/] > ObjectPattern > Property:matches([key.name="localStorage"], [key.value="localStorage"])',
+    message: localStorageDestructuringMessage,
+  })
   if (layer === 'store') {
     paths.push({
       name: 'ahooks',
@@ -168,11 +174,6 @@ const boundaryRules = (
       { selector: staticImport(`/${hook}/`), message: storeBoundary.message },
       {
         selector: `CallExpression[callee.name='require'][arguments.0.value=/${hook}/]`,
-        message: storeBoundary.message,
-      },
-      {
-        selector:
-          'VariableDeclarator[init.name=/^(window|self|globalThis)$/] > ObjectPattern > Property:matches([key.name="localStorage"], [key.value="localStorage"])',
         message: storeBoundary.message,
       },
     )
@@ -366,9 +367,7 @@ export default defineConfig([
     files: ['src/**/*.{ts,tsx,js,jsx,mts,mjs}'],
     rules: {
       ...boundaryRules(),
-      ...(report && {
-        'no-restricted-globals': ['warn', localStorageRestriction],
-      }),
+      'no-restricted-globals': ['error', localStorageRestriction],
     },
   },
   {
@@ -398,9 +397,7 @@ export default defineConfig([
       '@typescript-eslint/no-unsafe-type-assertion': 'error',
       '@typescript-eslint/no-unnecessary-condition': 'error',
       '@typescript-eslint/no-explicit-any': 'error',
-      ...(report && {
-        'react-hooks/set-state-in-effect': 'warn',
-      }),
+      'react-hooks/set-state-in-effect': 'error',
     },
   },
   {
@@ -416,7 +413,6 @@ export default defineConfig([
     files: ['src/store/**/*.{ts,tsx,js,jsx,mts,mjs}'],
     rules: {
       ...boundaryRules('store'),
-      'no-restricted-globals': ['error', localStorageRestriction],
     },
   },
   {
@@ -453,6 +449,13 @@ export default defineConfig([
         'error',
         { ignoreVoid: false },
       ],
+    },
+  },
+  {
+    // The storage implementation is the sole owner of direct localStorage access.
+    files: ['src/hooks/use-local-storage.ts'],
+    rules: {
+      'no-restricted-globals': 'off',
     },
   },
 ])

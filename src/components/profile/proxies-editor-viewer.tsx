@@ -47,11 +47,19 @@ interface Props {
   onSave?: (prev?: string, curr?: string) => void
 }
 
-const hasName = (row: ProxyRow | null): row is ProxyRow & { name: string } =>
-  row !== null && typeof row.name === 'string' && row.name.length > 0
+const hasName = (
+  row: ProxyRow | string | null,
+): row is ProxyRow & { name: string } =>
+  row !== null &&
+  typeof row !== 'string' &&
+  typeof row.name === 'string' &&
+  row.name.length > 0
+
+const isProxyEntry = (value: unknown): value is ProxyRow | string =>
+  typeof value === 'string' || isProxyRow(value)
 
 const normalizeProxies = (config: Record<string, unknown> | null) => {
-  const rows = rowSequences(config, isProxyRow)
+  const rows = rowSequences(config, isProxyEntry)
   const removed = yamlList(config?.delete)
   return rows &&
     removed.every((item) => item === null || typeof item === 'string')
@@ -87,19 +95,19 @@ const ProxiesEditor = (props: Omit<Props, 'open'>) => {
     setPrependSeq,
     setAppendSeq,
     setDeleteSeq,
-  } = useSequenceDraft<ProxyRow | null>(property, normalizeProxies)
+  } = useSequenceDraft<ProxyRow | string | null>(property, normalizeProxies)
 
   const items = useGroupedItems(
     prependSeq,
     proxyList,
     appendSeq,
     useCallback(
-      (proxy: ProxyRow | null) => hasName(proxy) && match(proxy.name),
+      (proxy: ProxyRow | string | null) => hasName(proxy) && match(proxy.name),
       [match],
     ),
   )
 
-  const renderItem = (entry: GroupedVirtualItem<ProxyRow | null>) => {
+  const renderItem = (entry: GroupedVirtualItem<ProxyRow | string | null>) => {
     const { category, item } = entry
     if (!hasName(item)) return null
 
@@ -126,7 +134,9 @@ const ProxiesEditor = (props: Omit<Props, 'open'>) => {
           type="prepend"
           proxy={item}
           onDelete={() => {
-            setPrependSeq((prev) => prev.filter((v) => v?.name !== item.name))
+            setPrependSeq((prev) =>
+              prev.filter((v) => !hasName(v) || v.name !== item.name),
+            )
           }}
         />
       )
@@ -137,7 +147,9 @@ const ProxiesEditor = (props: Omit<Props, 'open'>) => {
         type="append"
         proxy={item}
         onDelete={() => {
-          setAppendSeq((prev) => prev.filter((v) => v?.name !== item.name))
+          setAppendSeq((prev) =>
+            prev.filter((v) => !hasName(v) || v.name !== item.name),
+          )
         }}
       />
     )
@@ -185,16 +197,14 @@ const ProxiesEditor = (props: Omit<Props, 'open'>) => {
     }
     parseBatch()
   }
-  const fetchProfile = useCallback(async () => {
-    const data = await readProfileFile(profileUid)
-
-    const profile = parseYamlSafe(data)
-    setProxyList(yamlList(profile?.proxies).filter(isProxyRow))
-  }, [profileUid])
-
   useEffect(() => {
-    void fetchProfile().catch(showNotice.error)
-  }, [fetchProfile])
+    const loadProfile = async () => {
+      const data = await readProfileFile(profileUid)
+      const profile = parseYamlSafe(data)
+      setProxyList(yamlList(profile?.proxies).filter(isProxyRow))
+    }
+    void loadProfile().catch(showNotice.error)
+  }, [profileUid])
 
   useEffect(() => {
     return () => {

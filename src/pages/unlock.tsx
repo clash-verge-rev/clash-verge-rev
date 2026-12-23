@@ -25,6 +25,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BaseEmpty, BasePage } from '@/components/base'
+import { readStorageItem, writeStorageItem } from '@/hooks/use-local-storage'
 import {
   checkMediaUnlock,
   checkMediaUnlockItem,
@@ -108,7 +109,7 @@ const UnlockPage = () => {
 
   const saveResultsToStorage = (items: StoredUnlockItem[]) => {
     try {
-      localStorage.setItem(UNLOCK_RESULTS_STORAGE_KEY, JSON.stringify(items))
+      writeStorageItem(UNLOCK_RESULTS_STORAGE_KEY, JSON.stringify(items))
     } catch (err) {
       console.error('Failed to save results to storage:', err)
     }
@@ -117,7 +118,7 @@ const UnlockPage = () => {
   useEffect(() => {
     let storedItems: StoredUnlockItem[] = []
     try {
-      const itemsJson = localStorage.getItem(UNLOCK_RESULTS_STORAGE_KEY)
+      const itemsJson = readStorageItem(UNLOCK_RESULTS_STORAGE_KEY)
       if (itemsJson) {
         const stored: unknown = JSON.parse(itemsJson)
         if (!Array.isArray(stored))
