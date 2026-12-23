@@ -67,7 +67,7 @@ Follow the matching prompt or skill directly. Short filenames below are in `.git
 - Compact markdown charts: `asciicharts.md`
 - CLI and MCP: `cli-commands.md`; logs: `gh aw logs [workflow-name] --repo HOST/OWNER/REPO`
 - Workflow architecture and patterns: `patterns.md`
-- Design, deploy, inspect or recover a Git-backed work queue: `.github/aw/work-queue.md`
+- Design, deploy, inspect or recover a Git-backed work queue: `.github/aw/work-queue.md`; health/debugging: `.github/aw/debug-work-queue.md`
 - Optimize token usage and cost: `token-optimization.md`
 - Advanced cost controls without native settings (custom AIC allowances/server size/shared org budgets): [cost management](https://github.github.com/gh-aw/reference/cost-management/#configure-advanced-cost-controls-with-admission). Explain external authority and cooperative limits; never invent frontmatter fields or promise hard caps, reservations, or mid-run cancellation.
 - Design long-running multi-agent research workflows: `multi-agent-research.md`
@@ -134,6 +134,7 @@ Use the task routes above first. This inventory is not required startup context.
 - `.github/aw/debug-playbook.md`
 - `.github/aw/debug-scenarios.md`
 - `.github/aw/debug-security-review.md`
+- `.github/aw/debug-work-queue.md`
 - `.github/aw/debug-workflow-evidence.md`
 - `.github/aw/debug-workflow-health.md`
 - `.github/aw/dependabot.md`
