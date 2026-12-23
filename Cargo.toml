@@ -84,16 +84,16 @@ tauri = { version = "2.13.1" }
 tauri-plugin-clipboard-manager = "2.5.0"
 parking_lot = "0.13.0"
 anyhow = "1.0.105"
-ipnet = "2.12.0"
-thiserror = "2.0.21"
-zip = "9.9.0"
+ipnet = "2.12.3"
+thiserror = "2.0.23"
+zip = "9.10.1"
 boa_engine = "0.22.0"
 futures = "0.3.34"
 loom = "0.7.3"
 proptest = "1.12.0"
 chrono = "0.4.46"
 criterion = { version = "0.8.2", features = ["async_tokio"] }
-tokio = { version = "1.54.2", features = [
+tokio = { version = "1.55.0", features = [
   "rt-multi-thread",
   "macros",
   "time",
@@ -110,11 +110,11 @@ reqwest = { version = "0.13.5", features = [
 ] }
 rust_iso3166 = "0.2.0"
 
-serde = { version = "1.0.229" }
+serde = { version = "1.0.230" }
 tristr = { git = "https://github.com/Tunglies/tristr", rev = "d849e5cff47a570849c2e1bada0a2b6481cf3378", default-features = false, features = ["serde", "specta"] }
 serde_json = { version = "1.0.157" }
 serde_yaml_ng = { version = "0.10.0" }
-sha2 = "0.11.2"
+sha2 = "0.11.3"
 specta = "=2.0.0-rc.26"
 socket2 = "0.6.7"
 
