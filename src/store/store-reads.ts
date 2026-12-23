@@ -30,20 +30,21 @@ export const createStoreReads = (
     }
   }
 
+  const publishRunState = (runState: RunState): void => {
+    current = runState
+    dispatch({ type: 'runState/loaded', runState })
+  }
+
   const acceptRunState = (runState: RunState) => {
     runRevision += 1
     latestRead = null
-    current = runState
-    dispatch({ type: 'runState/loaded', runState })
+    publishRunState(runState)
   }
 
   const readRunState = (): Promise<RunState> => {
     const revision = ++runRevision
     const read: Promise<RunState> = getRuntimeState().then((runState) => {
-      if (revision === runRevision) {
-        current = runState
-        dispatch({ type: 'runState/loaded', runState })
-      }
+      if (revision === runRevision) publishRunState(runState)
       if (latestRead && latestRead !== read) return latestRead
       return current ?? runState
     })

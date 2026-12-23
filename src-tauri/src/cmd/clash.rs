@@ -195,7 +195,7 @@ pub async fn set_dns_override(
 #[tauri::command]
 #[specta::specta]
 pub async fn apply_dns_config(apply: bool) -> CmdResult {
-    if apply {
+    let (error_message, success_message) = if apply {
         let dns_path = dirs::app_home_dir().stringify_err()?.join(constants::files::DNS_CONFIG);
 
         if !dns_path.exists() {
@@ -221,22 +221,20 @@ pub async fn apply_dns_config(apply: bool) -> CmdResult {
             );
         })?;
 
-        CoreManager::global().update_config_checked().await.map_err(|error| {
-            logging!(error, Type::Config, "failed to apply the config with DNS: {error:#}");
-            proxy_aware_error(&error)
-        })?;
-
-        logging!(info, Type::Config, "DNS config successfully applied");
+        ("failed to apply the config with DNS", "DNS config successfully applied")
     } else {
         logging!(info, Type::Config, "DNS settings disabled, regenerating config");
+        (
+            "failed to apply the regenerated config",
+            "Config regenerated successfully",
+        )
+    };
 
-        CoreManager::global().update_config_checked().await.map_err(|error| {
-            logging!(error, Type::Config, "failed to apply the regenerated config: {error:#}");
-            proxy_aware_error(&error)
-        })?;
-
-        logging!(info, Type::Config, "Config regenerated successfully");
-    }
+    CoreManager::global().update_config_checked().await.map_err(|error| {
+        logging!(error, Type::Config, "{error_message}: {error:#}");
+        proxy_aware_error(&error)
+    })?;
+    logging!(info, Type::Config, "{success_message}");
 
     handle::Handle::refresh_clash();
     Ok(())

@@ -200,6 +200,25 @@ function useProxyRenderState(
   }
 }
 
+function findSelectedMemberIndex(
+  renderList: readonly IRenderItem[],
+  groupName: string,
+) {
+  const now = renderList.find(
+    (item) =>
+      (item.type === 0 || item.type === 1) && item.group?.name === groupName,
+  )?.group?.now
+  if (!now) return -1
+
+  return renderList.findIndex(
+    (item) =>
+      item.group?.name === groupName &&
+      ((item.type === 2 && item.member?.member.ref.name === now) ||
+        (item.type === 4 &&
+          item.memberCol?.some(({ member }) => member.ref.name === now))),
+  )
+}
+
 function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
   const { mode, profile, onExitChainMode, onGroupSelect } = props
   const { proxyView } = useProxiesData()
@@ -335,20 +354,7 @@ function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
   }, [])
 
   const handleLocation = useStableCallback((groupName: string) => {
-    const headerIndex = renderList.findIndex(
-      (e) => (e.type === 0 || e.type === 1) && e.group?.name === groupName,
-    )
-    const now = renderList[headerIndex]?.group?.now
-    if (!now) return
-
-    const index = renderList.findIndex(
-      (e) =>
-        e.group?.name === groupName &&
-        ((e.type === 2 && e.member?.member.ref.name === now) ||
-          (e.type === 4 &&
-            e.memberCol?.some(({ member }) => member.ref.name === now))),
-    )
-
+    const index = findSelectedMemberIndex(renderList, groupName)
     if (index >= 0) {
       virtualizer.scrollToIndex(index, {
         align: 'center',
@@ -510,20 +516,7 @@ function NormalProxyGroups(props: {
   )
 
   const handleLocation = useStableCallback((groupName: string) => {
-    const headerIndex = renderList.findIndex(
-      (e) => (e.type === 0 || e.type === 1) && e.group?.name === groupName,
-    )
-    const now = renderList[headerIndex]?.group?.now
-    if (!now) return
-
-    const index = renderList.findIndex(
-      (e) =>
-        e.group?.name === groupName &&
-        ((e.type === 2 && e.member?.member.ref.name === now) ||
-          (e.type === 4 &&
-            e.memberCol?.some(({ member }) => member.ref.name === now))),
-    )
-
+    const index = findSelectedMemberIndex(renderList, groupName)
     if (index >= 0) {
       stickyListRef.current?.scrollToIndex(index, {
         align: 'center',

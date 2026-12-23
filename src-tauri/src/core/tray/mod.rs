@@ -520,9 +520,8 @@ fn create_subcreate_proxy_menu_item(
                             .map_or_else(
                                 || "-ms".into(),
                                 |h| match h.delay {
-                                    0 => "-ms".into(),
-                                    delay if delay >= 10000 => "-ms".into(),
-                                    _ => format!("{}ms", h.delay),
+                                    0 | 10000.. => "-ms".into(),
+                                    delay => format!("{delay}ms"),
                                 },
                             );
 
