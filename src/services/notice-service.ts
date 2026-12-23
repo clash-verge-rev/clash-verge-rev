@@ -60,7 +60,9 @@ const DEFAULT_DURATIONS: Readonly<Record<NoticeType, number>> = {
 }
 
 const TRANSLATION_KEY_PATTERN = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/
-const CODED_ERROR_TRANSLATION_KEYS: Readonly<Record<string, TranslationKey>> = {
+const CODED_ERROR_TRANSLATION_KEYS: Readonly<
+  Partial<Record<string, TranslationKey>>
+> = {
   CLASH_CONFIG_UPDATE_FAILED:
     'settings.feedback.errors.clash.configUpdateFailed',
   CLASH_MODE_UPDATE_FAILED: 'settings.feedback.errors.clash.modeUpdateFailed',
@@ -212,7 +214,7 @@ function isMaybeTranslationDescriptor(
     !Array.isArray(message) &&
     !isValidElement(message)
   ) {
-    return typeof (message as Record<string, unknown>).key === 'string'
+    return 'key' in message && typeof message.key === 'string'
   }
   return false
 }
@@ -284,8 +286,8 @@ function extractDisplayText(input: unknown): string | undefined {
     return input.message || input.name
   }
   if (isCommandFailure(input)) return input.detail
-  if (typeof input === 'object' && input !== null) {
-    const maybeMessage = (input as { message?: unknown }).message
+  if (typeof input === 'object' && 'message' in input) {
+    const maybeMessage = input.message
     if (typeof maybeMessage === 'string') return maybeMessage
   }
   try {

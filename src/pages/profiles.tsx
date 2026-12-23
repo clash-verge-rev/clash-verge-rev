@@ -104,7 +104,7 @@ const ProfilePage = () => {
           continue
         }
         const item = {
-          type: 'local',
+          type: 'local' as const,
           name: file.split(/\/|\\/).pop() ?? 'New Profile',
           desc: '',
           url: '',
@@ -112,7 +112,7 @@ const ProfilePage = () => {
             with_proxy: false,
             self_proxy: false,
           },
-        } as IProfileItem
+        }
         const data = await readTextFile(file)
         await mutate(() => createProfile(item, data), {
           id: 'create-profile',
@@ -178,7 +178,7 @@ const ProfilePage = () => {
 
     const type1 = ['local', 'remote']
 
-    return items.filter((i) => i?.type && type1.includes(i.type))
+    return items.filter((i) => i.type && type1.includes(i.type))
   }, [profiles])
 
   const currentActivatings = () => {
@@ -257,7 +257,7 @@ const ProfilePage = () => {
           setTimeout(resolve, baseDelay * (retryCount + 1)),
         )
 
-        if (fresh?.current !== prevCurrent) {
+        if (fresh.current !== prevCurrent) {
           await onEnhance(false)
         }
         return
@@ -273,7 +273,7 @@ const ProfilePage = () => {
     console.warn(`[导入刷新] 常规刷新失败，尝试清除缓存重新获取`)
     try {
       const fresh = await fetchProfilesIntoCache()
-      if (fresh?.current !== prevCurrent) {
+      if (fresh.current !== prevCurrent) {
         await onEnhance(false)
       }
       showNotice.error(
@@ -349,7 +349,7 @@ const ProfilePage = () => {
         )
       }
       return true
-    } catch (err: any) {
+    } catch (err) {
       showNotice.error(err, 3000)
       return false
     } finally {
@@ -366,7 +366,7 @@ const ProfilePage = () => {
         errorNotice: false,
       })
       Promise.all([mutateProfiles(), mutateLogs()]).catch(console.error)
-    } catch (err: any) {
+    } catch (err) {
       showNotice.error(err)
     } finally {
       setActivatings([])
@@ -401,7 +401,7 @@ const ProfilePage = () => {
             errorNotice: false,
           })
           throttleMutate()
-        } catch (err: any) {
+        } catch (err) {
           console.error(`更新订阅 ${uid} 失败:`, err)
         }
       }
@@ -538,7 +538,7 @@ const ProfilePage = () => {
       setBatchMode(false)
 
       showNotice.success('profiles.page.feedback.notifications.batchDeleted')
-    } catch (err: any) {
+    } catch (err) {
       if (deleted.length > 0) {
         setSelectedProfiles((prev) => {
           const remaining = new Set(prev)

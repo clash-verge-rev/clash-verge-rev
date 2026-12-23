@@ -18,7 +18,6 @@ import {
   getSnapshotNotices,
   showNotice,
 } from '@/services/notice-service'
-import type { TranslationKey } from '@/types/generated/i18n-keys'
 import { openExternalUrl } from '@/utils/open-external-url'
 
 const SERVICE_PERMISSION_NOTICE =
@@ -47,11 +46,10 @@ const resolvePosition = (position?: NoticePosition | null): NoticePosition => {
 }
 
 const getAnchorOrigin = (position: NoticePosition): SnackbarOrigin => {
-  const [vertical, horizontal] = position.split('-') as [
-    SnackbarOrigin['vertical'],
-    SnackbarOrigin['horizontal'],
-  ]
-  return { vertical, horizontal }
+  return {
+    vertical: position.startsWith('top-') ? 'top' : 'bottom',
+    horizontal: position.endsWith('-left') ? 'left' : 'right',
+  }
 }
 
 /** Resolve notice text, bounding display output but not clipboard content. */
@@ -176,7 +174,7 @@ const resolveNoticeMessage = (
     )
   }
 
-  const source = (i18n.params ?? {}) as Record<string, unknown>
+  const source = i18n.params ?? {}
   const params =
     options?.bounded === false
       ? source
@@ -189,13 +187,11 @@ const resolveNoticeMessage = (
   const { prefixKey, prefixParams, prefix, message, ...restParams } = params
 
   const prefixKeyParams =
-    prefixParams && typeof prefixParams === 'object'
-      ? (prefixParams as Record<string, unknown>)
-      : undefined
+    prefixParams && typeof prefixParams === 'object' ? prefixParams : undefined
 
   const resolvedPrefix =
     typeof prefixKey === 'string'
-      ? t(prefixKey as TranslationKey, {
+      ? t(prefixKey, {
           defaultValue: prefixKey,
           ...(prefixKeyParams ?? {}),
           ...restParams,
@@ -214,7 +210,7 @@ const resolveNoticeMessage = (
         : messageStr
 
   return bound(
-    t(i18n.key as TranslationKey, {
+    t(i18n.key, {
       defaultValue,
       ...restParams,
       ...(resolvedPrefix !== undefined ? { prefix: resolvedPrefix } : {}),
@@ -258,7 +254,7 @@ const resolveNoticeCopyText = (
     notice.i18n?.key === 'shared.feedback.notices.prefixedRaw' ||
     notice.i18n?.key === 'shared.feedback.notices.raw'
   ) {
-    const rawText = extractNoticeCopyText(notice.i18n?.params?.message)
+    const rawText = extractNoticeCopyText(notice.i18n.params?.message)
     if (rawText) return rawText
   }
 

@@ -1,6 +1,6 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
-  forwardRef,
+  type Ref,
   type ReactNode,
   useCallback,
   useImperativeHandle,
@@ -41,6 +41,7 @@ export interface StickyVirtualListHandle {
 }
 
 export interface StickyVirtualListProps<TItem> {
+  ref?: Ref<StickyVirtualListHandle>
   initialOffset?: number
   items: TItem[]
   isGroupItem: (item: TItem, index: number) => boolean
@@ -54,13 +55,9 @@ export interface StickyVirtualListProps<TItem> {
   overscan?: number
 }
 
-export const StickyVirtualList = forwardRef(function StickyVirtualListInner<
-  TItem,
->(
-  props: StickyVirtualListProps<TItem>,
-  ref: React.ForwardedRef<StickyVirtualListHandle>,
-) {
+export function StickyVirtualList<TItem>(props: StickyVirtualListProps<TItem>) {
   const {
+    ref,
     initialOffset = 0,
     items,
     isGroupItem,
@@ -289,8 +286,4 @@ export const StickyVirtualList = forwardRef(function StickyVirtualListInner<
       </div>
     </div>
   )
-}) as <TItem>(
-  props: StickyVirtualListProps<TItem> & {
-    ref?: React.Ref<StickyVirtualListHandle>
-  },
-) => React.ReactElement
+}

@@ -47,8 +47,10 @@ export interface InteractableProxyMemberOccurrence {
   member: InteractableProxyMember
 }
 
-export const getRecord = (view: ProxyViewV1, recordId: string) =>
-  view.records[recordId]
+export const getRecord = (
+  view: ProxyViewV1,
+  recordId: string,
+): ProxyNodeView | undefined => view.records[recordId]
 
 const findGroup = (view: ProxyViewV1, name: string) =>
   view.global?.name === name
@@ -230,7 +232,8 @@ export function toMemberOccurrenceBinding(
   members: readonly ResolvedProxyMember[],
   memberIndex: number,
 ): ProxyMemberOccurrenceBinding | undefined {
-  const member = members[memberIndex]
+  if (!Number.isInteger(memberIndex) || memberIndex < 0) return undefined
+  const member = members.at(memberIndex)
   if (!member || !isInteractableMember(member)) return undefined
 
   const binding: ProxyMemberOccurrenceBinding =

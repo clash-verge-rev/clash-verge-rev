@@ -243,7 +243,14 @@ export function ConnectionRuleDialog({
             value={kind}
             disabled={blocked}
             onChange={(event) => {
-              const next = event.target.value as ConnectionRuleKind
+              const next = event.target.value
+              if (
+                next !== 'domain' &&
+                next !== 'process' &&
+                next !== 'source' &&
+                next !== 'destination'
+              )
+                return
               const nextTarget = targets[next]
               const rule =
                 rules && nextTarget
@@ -362,7 +369,13 @@ export function ConnectionRuleDialog({
             aria-label={t('connections.ruleDialog.domainScope')}
             value={scope}
             onChange={(_, value) => {
-              const nextScope = value as DomainScope
+              if (
+                value !== 'DOMAIN' &&
+                value !== 'DOMAIN-SUFFIX' &&
+                value !== 'ROOT-DOMAIN'
+              )
+                return
+              const nextScope = value
               setScope(nextScope)
               setMatchingInput(targets.domain?.value ?? '')
               const match =

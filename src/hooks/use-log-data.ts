@@ -7,9 +7,15 @@ import {
 } from 'tauri-plugin-mihomo-api'
 
 import { getClashLogs } from '@/services/cmds'
+import { connectUnknownLogLevel } from '@/services/log-stream'
 
 import { useClashLog } from './use-clash-log'
-import { useMihomoWsSubscription } from './use-mihomo-ws-subscription'
+import {
+  createSubscriptionRegistry,
+  useMihomoWsSubscription,
+} from './use-mihomo-ws-subscription'
+
+const registry = createSubscriptionRegistry<ILogItem[], Log>()
 
 const MAX_LOG_NUM = 1000
 const FLUSH_DELAY_MS = 50
@@ -55,18 +61,23 @@ export const useLogData = (options?: { enabled?: boolean }) => {
   const enabled = options?.enabled ?? true
   const [clashLog] = useClashLog()
   const enableLog = clashLog.enable
-  const logLevel = clashLog.logLevel.toUpperCase() as LogLevel
-  const allowedTypes = LOG_LEVEL_FILTERS[logLevel] ?? DEFAULT_LOG_TYPES
+  const configuredLevel = clashLog.logLevel.toUpperCase()
+  const logLevel = (
+    ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'SILENT'] as const
+  ).find((level) => level === configuredLevel)
+  const allowedTypes = logLevel
+    ? LOG_LEVEL_FILTERS[logLevel]
+    : DEFAULT_LOG_TYPES
   const hasLoadedInitialLogsRef = useRef(false)
   const discardPendingRef = useRef<(() => void) | null>(null)
 
-  const { response, refresh, setData } = useMihomoWsSubscription<
-    ILogItem[],
-    Log
-  >({
+  const { response, refresh, setData } = useMihomoWsSubscription(registry, {
     subscriptionKey: enableLog && enabled ? 'getClashLog' : null,
     fallbackData: EMPTY_LOGS,
-    connect: () => MihomoWebSocket.connect_logs(logLevel),
+    connect: () =>
+      logLevel === undefined
+        ? connectUnknownLogLevel(configuredLevel)
+        : MihomoWebSocket.connect_logs(logLevel),
     setupHandlers: ({ next, isMounted, isCurrentSocket }) => {
       let flushTimer: ReturnType<typeof setTimeout> | null = null
       const buffer: ILogItem[] = []
@@ -107,12 +118,12 @@ export const useLogData = (options?: { enabled?: boolean }) => {
           }
         },
         async onConnected(ws) {
-          if (hasLoadedInitialLogsRef.current) {
+          const initialLoaded = () => hasLoadedInitialLogsRef.current
+          if (initialLoaded()) {
             return
           }
           const logs = await getClashLogs().catch(() => undefined)
-          if (!logs || !isCurrentSocket(ws) || hasLoadedInitialLogsRef.current)
-            return
+          if (!logs || !isCurrentSocket(ws) || initialLoaded()) return
           hasLoadedInitialLogsRef.current = true
           next((current) => {
             if (!current || current.length === 0) {
@@ -129,22 +140,22 @@ export const useLogData = (options?: { enabled?: boolean }) => {
     },
   })
 
-  const previousLogLevelRef = useRef<LogLevel | undefined>(logLevel)
+  const previousLogLevelRef = useRef(configuredLevel)
 
   useEffect(() => {
-    if (!logLevel) {
-      previousLogLevelRef.current = logLevel ?? undefined
+    if (!configuredLevel) {
+      previousLogLevelRef.current = configuredLevel
       return
     }
 
-    if (previousLogLevelRef.current === logLevel) {
+    if (previousLogLevelRef.current === configuredLevel) {
       return
     }
 
-    previousLogLevelRef.current = logLevel
+    previousLogLevelRef.current = configuredLevel
     hasLoadedInitialLogsRef.current = false
     refresh()
-  }, [logLevel, refresh])
+  }, [configuredLevel, refresh])
 
   const clearLogs = () => {
     hasLoadedInitialLogsRef.current = true

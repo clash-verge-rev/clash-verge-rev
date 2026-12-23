@@ -29,21 +29,21 @@ interface IConfigData {
   'external-controller': string
   'external-controller-cors': {
     'allow-private-network': boolean
-    'allow-origins': string[]
+    'allow-origins': import('@/services/bindings').JsonValue
   }
   secret: string
   'unified-delay': boolean
   tun: {
-    stack: string
-    device: string
-    'auto-route': boolean
-    'auto-redirect'?: boolean
-    'auto-detect-interface': boolean
-    'dns-hijack': string[]
-    'dns-mode'?: string
-    'route-exclude-address'?: string[]
-    'strict-route': boolean
-    mtu: number
+    stack: import('@/services/bindings').JsonValue
+    device: import('@/services/bindings').JsonValue
+    'auto-route': import('@/services/bindings').JsonValue
+    'auto-redirect'?: import('@/services/bindings').JsonValue
+    'auto-detect-interface': import('@/services/bindings').JsonValue
+    'dns-hijack': import('@/services/bindings').JsonValue
+    'dns-mode'?: import('@/services/bindings').JsonValue
+    'route-exclude-address'?: import('@/services/bindings').JsonValue
+    'strict-route': import('@/services/bindings').JsonValue
+    mtu: import('@/services/bindings').JsonValue
   }
   dns?: {
     enable?: boolean
@@ -61,7 +61,7 @@ interface IConfigData {
     'proxy-server-nameserver'?: string[]
     'direct-nameserver'?: string[]
     'direct-nameserver-follow-policy'?: boolean
-    'nameserver-policy'?: Record<string, any>
+    'nameserver-policy'?: Record<string, string | string[]>
     'use-hosts'?: boolean
     'use-system-hosts'?: boolean
     'fallback-filter'?: {
@@ -71,16 +71,11 @@ interface IConfigData {
       domain?: string[]
     }
   }
-  tunnels?: {
-    network: string[]
-    address: string
-    target: string
-    proxy?: string
-  }[]
+  tunnels?: import('@/services/bindings').JsonValue
   'proxy-groups'?: IProxyGroupItem[]
 }
 
-interface IProxyItem {
+type IProxyItem = {
   name: string
   type: string
   udp: boolean
@@ -136,15 +131,14 @@ interface ILogItem {
   payload: string
 }
 
-type LogLevel = import('tauri-plugin-mihomo-api').LogLevel
 type LogFilter = 'all' | 'debug' | 'info' | 'warn' | 'err'
 type LogOrder = 'asc' | 'desc'
 
 interface IClashLog {
   enable: boolean
-  logLevel: LogLevel
+  logLevel: string
   logFilter: LogFilter
-  logOrder: LogOrder
+  logOrder?: LogOrder
 }
 
 interface IConnectionsItem {
@@ -194,12 +188,6 @@ type IProfilesConfig = Partial<
 type IVergeTestItem = import('@/services/bindings').IVergeTestItem
 type IAddress = import('@/services/bindings').InterfaceAddress
 type INetworkInterface = import('@/services/bindings').NetworkInterfaceView
-
-interface ISeqProfileConfig {
-  prepend: []
-  append: []
-  delete: []
-}
 
 interface IProxyGroupConfig {
   name: string
@@ -263,16 +251,6 @@ interface RealityOptions {
   'public-key'?: string
   'short-id'?: string
 }
-type ClientFingerprint =
-  | 'chrome'
-  | 'firefox'
-  | 'safari'
-  | 'iOS'
-  | 'android'
-  | 'edge'
-  | '360'
-  | 'qq'
-  | 'random'
 type NetworkType = 'ws' | 'http' | 'h2' | 'grpc' | 'tcp' | 'xhttp'
 type CipherType =
   | 'none'
@@ -391,7 +369,7 @@ interface IProxyTrojanConfig extends IProxyBaseConfig {
     method?: string
     password?: string
   }
-  'client-fingerprint'?: ClientFingerprint
+  'client-fingerprint'?: string
 }
 interface IProxyAnyTLSConfig extends IProxyBaseConfig {
   name: string
@@ -401,7 +379,7 @@ interface IProxyAnyTLSConfig extends IProxyBaseConfig {
   password?: string
   alpn?: string[]
   sni?: string
-  'client-fingerprint'?: ClientFingerprint
+  'client-fingerprint'?: string
   'skip-cert-verify'?: boolean
   fingerprint?: string
   certificate?: string
@@ -501,16 +479,16 @@ interface IProxyVlessConfig extends IProxyBaseConfig {
   'skip-cert-verify'?: boolean
   fingerprint?: string
   servername?: string
-  'client-fingerprint'?: ClientFingerprint
+  'client-fingerprint'?: string
   smux?: boolean
   encryption?: string
 }
 interface IProxyVmessConfig extends IProxyBaseConfig {
-  name: string
+  name: string | 0 | false
   type: 'vmess'
-  server?: string
+  server?: import('@/services/bindings').JsonValue
   port?: number
-  uuid?: string
+  uuid?: import('@/services/bindings').JsonValue
   alterId?: number
   cipher?: CipherType
   udp?: boolean
@@ -519,7 +497,7 @@ interface IProxyVmessConfig extends IProxyBaseConfig {
   alpn?: string[]
   'skip-cert-verify'?: boolean
   fingerprint?: string
-  servername?: string
+  servername?: import('@/services/bindings').JsonValue
   'reality-opts'?: RealityOptions
   'http-opts'?: HttpOptions
   'h2-opts'?: H2Options
@@ -530,7 +508,7 @@ interface IProxyVmessConfig extends IProxyBaseConfig {
   'packet-encoding'?: string
   'global-padding'?: boolean
   'authenticated-length'?: boolean
-  'client-fingerprint'?: ClientFingerprint
+  'client-fingerprint'?: string
   smux?: boolean
 }
 interface WireGuardPeerOptions {
@@ -616,11 +594,11 @@ interface IProxyShadowsocksConfig extends IProxyBaseConfig {
   udp?: boolean
   plugin?: 'obfs' | 'v2ray-plugin' | 'shadow-tls' | 'restls'
   'plugin-opts'?: {
-    mode?: string
+    mode?: string | true
     host?: string
     password?: string
     path?: string
-    tls?: string
+    tls?: string | boolean
     fingerprint?: string
     headers?: {
       [key: string]: string
@@ -635,7 +613,7 @@ interface IProxyShadowsocksConfig extends IProxyBaseConfig {
   }
   'udp-over-tcp'?: boolean
   'udp-over-tcp-version'?: number
-  'client-fingerprint'?: ClientFingerprint
+  'client-fingerprint'?: string
   smux?: boolean
 }
 interface IProxySudokuConfig extends IProxyBaseConfig {
@@ -696,49 +674,26 @@ interface IProxySnellConfig extends IProxyBaseConfig {
   udp?: boolean
   version?: number
 }
-interface IProxyConfig
-  extends IProxyBaseConfig,
-    IProxyDirectConfig,
-    IProxyDnsConfig,
-    IProxyHttpConfig,
-    IProxySocks5Config,
-    IProxySshConfig,
-    IProxyTrojanConfig,
-    IProxyAnyTLSConfig,
-    IProxyTuicConfig,
-    IProxyMieruConfig,
-    IProxyMasqueConfig,
-    IProxyVlessConfig,
-    IProxyVmessConfig,
-    IProxyWireguardConfig,
-    IProxyHysteriaConfig,
-    IProxyHysteria2Config,
-    IProxyShadowsocksConfig,
-    IProxySudokuConfig,
-    IProxyshadowsocksRConfig,
-    IProxySmuxConfig,
-    IProxySnellConfig {
-  type:
-    | 'ss'
-    | 'ssr'
-    | 'direct'
-    | 'dns'
-    | 'snell'
-    | 'http'
-    | 'trojan'
-    | 'anytls'
-    | 'hysteria'
-    | 'hysteria2'
-    | 'tuic'
-    | 'wireguard'
-    | 'ssh'
-    | 'socks5'
-    | 'masque'
-    | 'vmess'
-    | 'vless'
-    | 'mieru'
-    | 'sudoku'
-}
+type IProxyConfig =
+  | IProxyDirectConfig
+  | IProxyDnsConfig
+  | IProxyHttpConfig
+  | IProxySocks5Config
+  | IProxySshConfig
+  | IProxyTrojanConfig
+  | IProxyAnyTLSConfig
+  | IProxyTuicConfig
+  | IProxyMieruConfig
+  | IProxyMasqueConfig
+  | IProxyVlessConfig
+  | IProxyVmessConfig
+  | IProxyWireguardConfig
+  | IProxyHysteriaConfig
+  | IProxyHysteria2Config
+  | IProxyShadowsocksConfig
+  | IProxySudokuConfig
+  | IProxyshadowsocksRConfig
+  | IProxySnellConfig
 
 type IVergeConfig = Omit<
   Partial<import('@/services/bindings').IVerge_Serialize>,

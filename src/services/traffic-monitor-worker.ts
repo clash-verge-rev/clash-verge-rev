@@ -1,20 +1,11 @@
 import { TrafficDataSampler, isSameTrafficData } from '../utils/traffic-sampler'
 
-interface WorkerScope {
-  postMessage: (message: unknown) => void
-  onmessage: ((event: MessageEvent<TrafficWorkerRequestMessage>) => void) | null
-  setTimeout: typeof setTimeout
-  clearTimeout: typeof clearTimeout
-  setInterval: typeof setInterval
-  clearInterval: typeof clearInterval
-}
-
-const ctx: WorkerScope = self as unknown as WorkerScope
+const ctx = self
 
 let config!: ITrafficWorkerInitMessage['config']
 let sampler!: TrafficDataSampler
 let currentRangeMinutes!: number
-let throttleTimer: ReturnType<typeof setTimeout> | null = null
+let throttleTimer: ReturnType<typeof ctx.setTimeout> | null = null
 let lastTimestamp: number | undefined
 let lastBroadcast: ITrafficDataPoint[] = []
 let lastSamplerVersion = 0

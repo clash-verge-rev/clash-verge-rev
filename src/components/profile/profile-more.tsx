@@ -120,7 +120,7 @@ export const ProfileMore = (props: Props) => {
         onContextMenu={(event) => {
           const { clientX, clientY } = event
           setPosition({ top: clientY, left: clientX })
-          setAnchorEl(event.currentTarget as HTMLElement)
+          setAnchorEl(event.currentTarget)
           event.preventDefault()
         }}
       >
@@ -192,28 +192,26 @@ export const ProfileMore = (props: Props) => {
           e.preventDefault()
         }}
       >
-        {itemMenu
-          .filter((item: any) => item.show !== false)
-          .map((item) => (
-            <MenuItem
-              key={item.label}
-              onClick={item.handler}
-              sx={[
-                { minWidth: 120 },
-                (theme) => {
-                  return {
-                    color:
-                      item.label === 'Delete'
-                        ? theme.palette.error.main
-                        : undefined,
-                  }
-                },
-              ]}
-              dense
-            >
-              {t(item.label)}
-            </MenuItem>
-          ))}
+        {itemMenu.map((item) => (
+          <MenuItem
+            key={item.label}
+            onClick={item.handler}
+            sx={[
+              { minWidth: 120 },
+              (theme) => {
+                return {
+                  color:
+                    item.label === 'Delete'
+                      ? theme.palette.error.main
+                      : undefined,
+                }
+              },
+            ]}
+            dense
+          >
+            {t(item.label)}
+          </MenuItem>
+        ))}
       </Menu>
       {fileOpen && (
         <EditorViewer

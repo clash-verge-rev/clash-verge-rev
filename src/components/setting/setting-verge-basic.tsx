@@ -25,7 +25,7 @@ import { ThemeViewer } from './mods/theme-viewer'
 import { UpdateViewer } from './mods/update-viewer'
 
 interface Props {
-  onError?: (err: Error) => void
+  onError?: (err: unknown) => void
 }
 
 const OS = getSystem()
@@ -72,7 +72,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
   const updateRef = useRef<DialogRef>(null)
   const backupRef = useRef<DialogRef>(null)
 
-  const onChangeData = (patch: any) => {
+  const onChangeData = (patch: Partial<IVergeConfig>) => {
     mutateVerge((prev) => ({ ...prev, ...patch }))
   }
   const onScriptError: (error: Error) => void = onError ?? showNotice.error
@@ -107,7 +107,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
         <GuardState
           value={language ?? 'en'}
           onCatch={onError}
-          onFormat={(e: any) => e.target.value}
+          onFormat={(e: { target: { value: string } }) => e.target.value}
           onChange={(e) => onChangeData({ language: e })}
           onGuard={(e) => patchVerge({ language: e })}
         >
@@ -143,7 +143,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
           <GuardState
             value={tray_event ?? 'main_window'}
             onCatch={onError}
-            onFormat={(e: any) => e.target.value}
+            onFormat={(e: { target: { value: string } }) => e.target.value}
             onChange={(e) => onChangeData({ tray_event: e })}
             onGuard={(e) => patchVerge({ tray_event: e })}
           >
@@ -180,7 +180,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
         <GuardState
           value={env_type ?? (OS === 'windows' ? 'powershell' : 'bash')}
           onCatch={onError}
-          onFormat={(e: any) => e.target.value}
+          onFormat={(e: { target: { value: string } }) => e.target.value}
           onChange={(e) => onChangeData({ env_type: e })}
           onGuard={(e) => patchVerge({ env_type: e })}
         >
@@ -201,7 +201,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
         <GuardState
           value={start_page ?? '/'}
           onCatch={onError}
-          onFormat={(e: any) => e.target.value}
+          onFormat={(e: { target: { value: string } }) => e.target.value}
           onChange={(e) => onChangeData({ start_page: e })}
           onGuard={(e) => patchVerge({ start_page: e })}
         >
@@ -224,7 +224,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
         <GuardState
           value={startup_script ?? ''}
           onCatch={onError}
-          onFormat={(e: any) => e.target.value}
+          onFormat={(e: { target: { value: string } }) => e.target.value}
           onChange={(e) => onChangeData({ startup_script: e })}
           onGuard={(e) => patchVerge({ startup_script: e })}
         >

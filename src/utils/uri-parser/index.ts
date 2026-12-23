@@ -14,7 +14,7 @@ import { URI_Wireguard } from './wireguard'
 
 type UriParser = (uri: string) => IProxyConfig
 
-const URI_PARSERS: Record<string, UriParser> = {
+const URI_PARSERS: Partial<Record<string, UriParser>> = {
   ss: URI_SS,
   ssr: URI_SSR,
   vmess: URI_VMESS,

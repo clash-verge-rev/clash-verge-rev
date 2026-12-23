@@ -9,6 +9,12 @@ import { useClash } from '@/hooks/use-clash'
 import { restartCore } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
+import {
+  jsonFields,
+  stringEntries,
+  booleanValue,
+  isStringList,
+} from '@/utils/values'
 
 import { useSettingDialog } from '../settings-search-context'
 
@@ -66,6 +72,8 @@ interface ClashHeaderConfigingRef {
   close: () => void
 }
 
+type CorsConfig = IConfigData['external-controller-cors']
+
 interface AllowOriginItem {
   key: number
   value: string
@@ -79,20 +87,22 @@ export const HeaderConfiguration = forwardRef<ClashHeaderConfigingRef>(
 
     const lastKeyRef = useRef(0)
 
-    const [corsConfig, setCorsConfig] = useState<{
-      allowPrivateNetwork: boolean
-      allowOrigins: AllowOriginItem[]
-    }>(() => {
-      const cors = clash?.['external-controller-cors']
-      const origins = cors?.['allow-origins'] ?? []
+    const readConfig = () => {
+      const raw = clash?.['external-controller-cors']
+      const cors = jsonFields(raw)
+      const source = cors['allow-origins']
+      const origins = filterBaseOriginsForUI(stringEntries(source) ?? [])
+      lastKeyRef.current = origins.length
       return {
-        allowPrivateNetwork: cors?.['allow-private-network'] ?? true,
-        allowOrigins: filterBaseOriginsForUI(origins).map((origin) => {
-          lastKeyRef.current += 1
-          return { key: lastKeyRef.current, value: origin }
-        }),
+        raw,
+        source,
+        allowPrivateNetwork:
+          booleanValue(cors['allow-private-network']) ?? true,
+        allowOrigins: origins.map((value, key) => ({ value, key })),
+        originsEdited: false,
       }
-    })
+    }
+    const [corsConfig, setCorsConfig] = useState(readConfig)
 
     const handleCorsConfigChange = (
       key: 'allowPrivateNetwork' | 'allowOrigins',
@@ -101,6 +111,7 @@ export const HeaderConfiguration = forwardRef<ClashHeaderConfigingRef>(
       setCorsConfig((prev) => ({
         ...prev,
         [key]: value,
+        originsEdited: prev.originsEdited || key === 'allowOrigins',
       }))
     }
 
@@ -126,16 +137,37 @@ export const HeaderConfiguration = forwardRef<ClashHeaderConfigingRef>(
 
     const { loading, run: saveConfig } = useRequest(
       async () => {
-        const fullOrigins = getFullOrigins(
-          corsConfig.allowOrigins.map((origin) => origin.value),
-        )
-
+        const {
+          raw,
+          source,
+          originsEdited,
+          allowOrigins,
+          allowPrivateNetwork,
+        } = corsConfig
+        const listed = source ?? undefined
+        if (raw != null && (typeof raw !== 'object' || Array.isArray(raw)))
+          throw new Error('Invalid CORS configuration')
+        let origins: CorsConfig['allow-origins']
+        if (listed !== undefined && !isStringList(listed) && !originsEdited) {
+          origins = listed
+        } else {
+          if (listed !== undefined && !Array.isArray(listed))
+            throw new Error('Invalid CORS origins')
+          const fullOrigins = getFullOrigins(
+            allowOrigins.map((item) => item.value),
+          ).filter((origin) => origin.trim() !== '')
+          origins = Array.isArray(listed)
+            ? [
+                ...fullOrigins,
+                ...listed.filter((item) => typeof item !== 'string'),
+              ]
+            : fullOrigins
+        }
         await patchClash({
           'external-controller-cors': {
-            'allow-private-network': corsConfig.allowPrivateNetwork,
-            'allow-origins': fullOrigins.filter(
-              (origin: string) => origin.trim() !== '',
-            ),
+            ...jsonFields(raw),
+            'allow-private-network': allowPrivateNetwork,
+            'allow-origins': origins,
           },
         })
         await mutate(() => restartCore(), {
@@ -158,16 +190,7 @@ export const HeaderConfiguration = forwardRef<ClashHeaderConfigingRef>(
 
     useSettingDialog(ref, 'external-controller-cors', open, () => ({
       open: () => {
-        const cors = clash?.['external-controller-cors']
-        const origins = cors?.['allow-origins'] ?? []
-        lastKeyRef.current = 0
-        setCorsConfig({
-          allowPrivateNetwork: cors?.['allow-private-network'] ?? true,
-          allowOrigins: filterBaseOriginsForUI(origins).map((origin) => {
-            lastKeyRef.current += 1
-            return { key: lastKeyRef.current, value: origin }
-          }),
-        })
+        setCorsConfig(readConfig())
         setOpen(true)
       },
       close: () => setOpen(false),

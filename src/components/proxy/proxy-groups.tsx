@@ -31,6 +31,7 @@ import {
   type ResolvedProxyMember,
 } from '@/types/proxy-view'
 import { debugLog } from '@/utils/debug'
+import { isRecord } from '@/utils/values'
 
 import { ProxyEmptyState } from './proxy-empty-state'
 import {
@@ -60,24 +61,34 @@ const ProxyGroupsChain = lazy(() =>
 )
 
 const SCROLL_POSITIONS_KEY = 'proxy-scroll-positions'
-type ScrollPositions = Record<string, number>
+type ScrollPositions = Partial<Record<string, number>>
 let scrollPositionsCache: ScrollPositions | undefined
 
 const readScrollPositions = (): ScrollPositions | undefined => {
   if (scrollPositionsCache) return scrollPositionsCache
   try {
     const raw = localStorage.getItem(SCROLL_POSITIONS_KEY)
-    if (raw) scrollPositionsCache = JSON.parse(raw) as ScrollPositions
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw)
+      if (isRecord(parsed))
+        scrollPositionsCache = Object.fromEntries(
+          Object.entries(parsed).filter(
+            (entry): entry is [string, number] => typeof entry[1] === 'number',
+          ),
+        )
+    }
   } catch (e) {
     console.error('Error restoring scroll position:', e)
   }
   return scrollPositionsCache
 }
 
-function useStableCallback<T extends (...args: any[]) => any>(fn: T): T {
+function useStableCallback<Args extends unknown[], Result>(
+  fn: (...args: Args) => Result,
+) {
   const ref = useRef(fn)
   ref.current = fn
-  return useCallback((...args: Parameters<T>) => ref.current(...args), []) as T
+  return useCallback((...args: Args) => ref.current(...args), [])
 }
 
 interface Props {
@@ -206,13 +217,13 @@ function findSelectedMemberIndex(
 ) {
   const now = renderList.find(
     (item) =>
-      (item.type === 0 || item.type === 1) && item.group?.name === groupName,
-  )?.group?.now
+      (item.type === 0 || item.type === 1) && item.group.name === groupName,
+  )?.group.now
   if (!now) return -1
 
   return renderList.findIndex(
     (item) =>
-      item.group?.name === groupName &&
+      item.group.name === groupName &&
       ((item.type === 2 && item.member?.member.ref.name === now) ||
         (item.type === 4 &&
           item.memberCol?.some(({ member }) => member.ref.name === now))),
@@ -236,7 +247,7 @@ function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
     mode === 'global'
       ? 'GLOBAL'
       : (availableGroups.find((group) => group.name === selectedGroup)?.name ??
-        availableGroups[0]?.name ??
+        availableGroups.at(0)?.name ??
         null)
   const saved = activeSelectedGroup
     ? profile.proxy_chains?.[activeSelectedGroup]
@@ -315,7 +326,7 @@ function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
 
   const handleScroll = useCallback(
     (event: Event) => {
-      const target = event.target as HTMLElement | null
+      const target = event.target instanceof HTMLElement ? event.target : null
       const nextScrollTop = target?.scrollTop ?? 0
       const nextShowScrollTop = nextScrollTop > 100
       scrollTopRef.current = nextScrollTop
@@ -334,7 +345,7 @@ function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
     const node = parentRef.current
     if (!node) return
 
-    const listener = handleScroll as EventListener
+    const listener = handleScroll
     const options: AddEventListenerOptions = { passive: true }
 
     node.addEventListener('scroll', listener, options)
@@ -346,7 +357,7 @@ function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
   }, [handleScroll, saveScrollPosition])
 
   const scrollToTop = useCallback(() => {
-    parentRef.current?.scrollTo?.({
+    parentRef.current?.scrollTo({
       top: 0,
       behavior: 'smooth',
     })
@@ -467,7 +478,7 @@ function NormalProxyGroups(props: {
   const handleScroll = useCallback(
     (event: Event) => {
       if (isRestoringRef.current) return
-      const target = event.target as HTMLElement | null
+      const target = event.target instanceof HTMLElement ? event.target : null
       const nextScrollTop = target?.scrollTop ?? 0
 
       saveScrollPositionThrottled(nextScrollTop)
@@ -479,7 +490,7 @@ function NormalProxyGroups(props: {
     const node = stickyListRef.current?.getScrollElement()
     if (!node) return
 
-    const listener = handleScroll as EventListener
+    const listener = handleScroll
     const options: AddEventListenerOptions = { passive: true }
 
     node.addEventListener('scroll', listener, options)
@@ -510,7 +521,7 @@ function NormalProxyGroups(props: {
           setHeadState(member.ref.name, { open: true })
         }
       }
-      select(group.name, member.ref.name, group.fixed!)
+      select(group.name, member.ref.name, group.fixed)
     },
     [globalGroupName, select, setHeadState],
   )
@@ -527,7 +538,7 @@ function NormalProxyGroups(props: {
 
   const handleGroupLocationByName = useStableCallback((groupName: string) => {
     const index = renderList.findIndex(
-      (item) => item.type === 0 && item.group?.name === groupName,
+      (item) => item.type === 0 && item.group.name === groupName,
     )
 
     if (index >= 0) {
@@ -540,8 +551,8 @@ function NormalProxyGroups(props: {
 
   const proxyGroupNames = useMemo(() => {
     const names = renderList
-      .filter((item) => item.type === 0 && item.group?.name)
-      .map((item) => item.group!.name)
+      .filter((item) => item.type === 0 && item.group.name)
+      .map((item) => item.group.name)
     return Array.from(new Set(names))
   }, [renderList])
 

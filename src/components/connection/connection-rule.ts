@@ -3,6 +3,8 @@ import isFQDN from 'validator/es/lib/isFQDN'
 import isIP from 'validator/es/lib/isIP'
 import isIPRange from 'validator/es/lib/isIPRange'
 
+import { isRecord, isStringList } from '@/utils/values'
+
 export type ConnectionRuleKind = 'domain' | 'process' | 'source' | 'destination'
 
 function getAddressRule(address: string | undefined, source: boolean) {
@@ -32,7 +34,7 @@ export function getConnectionRuleTargets(
     | 'remoteDestination'
   >,
 ) {
-  const host = metadata.host?.trim() ?? ''
+  const host = metadata.host.trim()
   const path = metadata.processPath
   const name = metadata.process
   const domain =
@@ -71,32 +73,32 @@ export async function getConnectionRootDomain(host: string) {
   return domain && (isIcann || isPrivate) ? domain : undefined
 }
 
+type RuleExtension = Record<string, unknown> &
+  Partial<Record<'prepend' | 'append' | 'delete', string[] | null>>
+
+function hasRuleLists(
+  config: Record<string, unknown>,
+): config is RuleExtension {
+  return ['prepend', 'append', 'delete'].every(
+    (key) => config[key] == null || isStringList(config[key]),
+  )
+}
+
 function parseRuleExtension(content: string) {
   const documents = loadAll(content)
   if (documents.length > 1) {
     throw new Error('The rule extension must contain a single YAML document.')
   }
-  const parsed = documents[0]
+  const parsed: unknown = documents[0]
   if (
-    parsed !== undefined &&
-    parsed !== null &&
-    (typeof parsed !== 'object' ||
-      Array.isArray(parsed) ||
-      Object.getPrototypeOf(parsed) !== Object.prototype)
+    parsed != null &&
+    (!isRecord(parsed) || Object.getPrototypeOf(parsed) !== Object.prototype)
   ) {
     throw new Error('The rule extension must be a YAML mapping.')
   }
-  const config = (parsed ?? {}) as Record<string, unknown>
-  for (const key of ['prepend', 'append', 'delete']) {
-    const sequence = config[key]
-    if (
-      sequence != null &&
-      (!Array.isArray(sequence) ||
-        sequence.some((item) => typeof item !== 'string'))
-    ) {
-      throw new Error('The rule extension contains an invalid rule list.')
-    }
-  }
+  const config: Record<string, unknown> = { ...parsed }
+  if (!hasRuleLists(config))
+    throw new Error('The rule extension contains an invalid rule list.')
   return config
 }
 
@@ -123,10 +125,7 @@ function matchesConnectionRule(raw: string, target: RuleCondition) {
 
 export function getConnectionRules(content: string): string[] {
   const config = parseRuleExtension(content)
-  return [
-    ...((config.prepend ?? []) as string[]),
-    ...((config.append ?? []) as string[]),
-  ]
+  return [...(config.prepend ?? []), ...(config.append ?? [])]
 }
 
 export function findConnectionRule(rules: string[], target: RuleCondition) {
@@ -147,17 +146,20 @@ export function saveConnectionRule(
   const config = parseRuleExtension(content)
   const rule = `${target.type},${target.value},${policy}`
   let replaced = false
-  for (const key of ['prepend', 'append']) {
+  for (const key of ['prepend', 'append'] as const) {
     if (!Array.isArray(config[key])) continue
-    config[key] = (config[key] as string[]).flatMap((raw) => {
-      if (!matchesConnectionRule(raw, target)) return [raw]
-      if (replaced) return []
-      replaced = true
-      return [raw.split(',').length === 4 ? `${rule},no-resolve` : rule]
-    })
+    const next = []
+    for (const raw of config[key]) {
+      if (!matchesConnectionRule(raw, target)) next.push(raw)
+      else if (!replaced) {
+        replaced = true
+        next.push(raw.split(',').length === 4 ? `${rule},no-resolve` : rule)
+      }
+    }
+    config[key] = next
   }
   if (!replaced) {
-    config.prepend = [rule, ...((config.prepend ?? []) as string[])]
+    config.prepend = [rule, ...(config.prepend ?? [])]
   }
   return dump(config, { forceQuotes: true })
 }

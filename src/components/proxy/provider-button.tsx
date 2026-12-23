@@ -205,15 +205,11 @@ export const ProviderButton = () => {
                                 justifyContent: 'space-between',
                               }}
                             >
-                              <span
-                                title={t('shared.labels.usedTotal') as string}
-                              >
+                              <span title={t('shared.labels.usedTotal')}>
                                 {parseTraffic(upload + download)} /{' '}
                                 {parseTraffic(total)}
                               </span>
-                              <span
-                                title={t('shared.labels.expireTime') as string}
-                              >
+                              <span title={t('shared.labels.expireTime')}>
                                 {parseExpire(expire)}
                               </span>
                             </Box>

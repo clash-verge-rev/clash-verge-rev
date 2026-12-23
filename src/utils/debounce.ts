@@ -1,12 +1,12 @@
-export default function debounce<T extends (...args: any[]) => void>(
-  func: T,
+export default function debounce<This, Args extends unknown[]>(
+  func: (this: This, ...args: Args) => void,
   wait: number,
-): T {
+) {
   let timeout: ReturnType<typeof setTimeout> | null = null
-  return function (this: any, ...args: Parameters<T>) {
+  return function (this: This, ...args: Args) {
     if (timeout !== null) {
       clearTimeout(timeout)
     }
     timeout = setTimeout(() => func.apply(this, args), wait)
-  } as T
+  }
 }

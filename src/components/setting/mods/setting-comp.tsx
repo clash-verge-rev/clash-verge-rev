@@ -19,7 +19,7 @@ interface ItemProps {
   extra?: ReactNode
   children?: ReactNode
   secondary?: ReactNode
-  onClick?: () => void | Promise<any>
+  onClick?: () => void | Promise<unknown>
 }
 
 export const SettingItem: React.FC<ItemProps> = ({

@@ -99,7 +99,7 @@ export function URI_VLESS(line: string): IProxyVlessConfig {
   proxy.servername = params.sni || params.peer
   proxy.flow = parseVlessFlow(params.flow)
 
-  proxy['client-fingerprint'] = params.fp as ClientFingerprint
+  proxy['client-fingerprint'] = params.fp
   proxy.alpn = params.alpn ? params.alpn.split(',') : undefined
   if (Object.prototype.hasOwnProperty.call(params, 'allowInsecure')) {
     proxy['skip-cert-verify'] = parseBoolOrPresence(params.allowInsecure)
@@ -131,10 +131,14 @@ export function URI_VLESS(line: string): IProxyVlessConfig {
       network = 'ws'
       httpupgrade = true
     } else if (
-      type &&
-      ['tcp', 'ws', 'http', 'grpc', 'h2', 'xhttp'].includes(type)
+      type === 'tcp' ||
+      type === 'ws' ||
+      type === 'http' ||
+      type === 'grpc' ||
+      type === 'h2' ||
+      type === 'xhttp'
     ) {
-      network = type as NetworkType
+      network = type
     } else {
       network = 'tcp'
     }
@@ -146,7 +150,7 @@ export function URI_VLESS(line: string): IProxyVlessConfig {
 
   proxy.network = network
 
-  if (proxy.network && !['tcp', 'none'].includes(proxy.network)) {
+  if (proxy.network !== 'tcp') {
     const host = params.host ?? params.obfsParam
     const path = params.path
 
@@ -230,7 +234,7 @@ export function URI_VLESS(line: string): IProxyVlessConfig {
     if (proxy.network === 'ws') {
       proxy.servername = proxy['ws-opts']?.headers?.Host
     } else if (proxy.network === 'http') {
-      proxy.servername = proxy['http-opts']?.headers?.Host?.[0]
+      proxy.servername = proxy['http-opts']?.headers?.Host[0]
     } else if (proxy.network === 'h2') {
       proxy.servername = proxy['h2-opts']?.host
     }

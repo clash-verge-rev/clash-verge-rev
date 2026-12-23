@@ -19,7 +19,7 @@ export const useProfiles = () => {
       const data = await getProfiles()
       debugLog(
         '[useProfiles] 配置数据更新成功，配置数量:',
-        data?.items?.length || 0,
+        data.items?.length || 0,
       )
       return data
     },
@@ -53,7 +53,7 @@ export const useProfiles = () => {
 
   return {
     profiles,
-    current: profiles?.items?.find((p) => p && p.uid === profiles.current),
+    current: profiles?.items?.find((p) => p.uid === profiles.current),
     patchCurrent,
     mutateProfiles,
     isLoading: isValidating,

@@ -14,8 +14,8 @@ type QueryOptions<T> = {
   queryKey: QueryKey
   queryFn: () => Promise<T> | T
   enabled?: boolean
-  initialData?: T | (() => T | undefined)
-  placeholderData?: T | (() => T | undefined)
+  initialData?: () => T | undefined
+  placeholderData?: T
   staleTime?: number
   retry?: number | false
   retryDelay?: number
@@ -82,11 +82,7 @@ export function useQuery<T>(options: QueryOptions<T>): QueryResult<T> {
     staleTime,
   } = options
 
-  const fallbackDataSource = initialData ?? placeholderData
-  const fallbackData =
-    typeof fallbackDataSource === 'function'
-      ? (fallbackDataSource as () => T | undefined)()
-      : fallbackDataSource
+  const fallbackData = initialData ? initialData() : placeholderData
   const swr = useSWR<T>(enabled ? queryKey : null, queryFn, {
     dedupingInterval: staleTime,
     errorRetryCount: retry === false ? 0 : retry,

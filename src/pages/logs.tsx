@@ -56,7 +56,8 @@ const LogPage = () => {
   const virtuosoRef = useRef<VirtualListHandle>(null)
 
   const handleScroll = useCallback((event: Event) => {
-    const element = event.currentTarget as HTMLDivElement
+    const element = event.currentTarget
+    if (!(element instanceof HTMLElement)) return
     scrollRef.current.isNearBottom =
       element.scrollHeight - element.scrollTop - element.clientHeight <= 20
   }, [])
@@ -70,17 +71,17 @@ const LogPage = () => {
   }, [isDescending, filterLogs.length])
 
   const handleLogLevelChange = (newLevel: LogFilter) => {
-    setClashLog((pre) => ({ ...pre!, logFilter: newLevel }))
+    setClashLog((pre) => ({ ...pre, logFilter: newLevel }))
   }
 
   const handleToggleLog = async () => {
-    setClashLog((pre) => ({ ...pre!, enable: !enableLog }))
+    setClashLog((pre) => ({ ...pre, enable: !enableLog }))
   }
 
   const handleToggleOrder = () => {
     setClashLog((pre) => ({
-      ...pre!,
-      logOrder: pre!.logOrder === 'desc' ? 'asc' : 'desc',
+      ...pre,
+      logOrder: pre.logOrder === 'desc' ? 'asc' : 'desc',
     }))
   }
 
@@ -154,7 +155,17 @@ const LogPage = () => {
       >
         <BaseStyledSelect
           value={logState}
-          onChange={(e) => handleLogLevelChange(e.target.value as LogFilter)}
+          onChange={(e) => {
+            const value = e.target.value
+            if (
+              value === 'all' ||
+              value === 'debug' ||
+              value === 'info' ||
+              value === 'warn' ||
+              value === 'err'
+            )
+              handleLogLevelChange(value)
+          }}
         >
           <MenuItem value="all">{t('shared.filters.logLevels.all')}</MenuItem>
           <MenuItem value="debug">

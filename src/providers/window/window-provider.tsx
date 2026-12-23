@@ -74,7 +74,7 @@ export const WindowProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     refreshDecorated().catch(console.warn)
-    currentWindow.setMinimizable?.(true).catch(console.warn)
+    currentWindow.setMinimizable(true).catch(console.warn)
   }, [currentWindow, refreshDecorated])
 
   const contextValue = useMemo(

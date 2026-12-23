@@ -129,7 +129,7 @@ const PortRow = ({
           sx={{ width: 80, mr: 0.5, fontSize: 12 }}
           value={port}
           onChange={(e) =>
-            onPortChange(+e.target.value?.replace(/\D+/, '').slice(0, 5))
+            onPortChange(+e.target.value.replace(/\D+/, '').slice(0, 5))
           }
           disabled={!enabled}
           slotProps={{ htmlInput: { style: { fontSize: 12 } } }}

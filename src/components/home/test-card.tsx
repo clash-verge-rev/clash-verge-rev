@@ -130,7 +130,7 @@ export const TestCard = () => {
       const patchFn = () => {
         patchVerge({ test_list: newList }).catch(showNotice.error)
       }
-      if (window.requestIdleCallback) {
+      if (typeof window.requestIdleCallback === 'function') {
         window.requestIdleCallback(patchFn)
       } else {
         setTimeout(patchFn, 0)

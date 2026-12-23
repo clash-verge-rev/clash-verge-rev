@@ -113,7 +113,7 @@ const STARTUP_LANGUAGE_SECTIONS = [
 const localeModules = import.meta.glob<LocaleModule>('@/locales/*/*.json')
 
 const localeLoaders = Object.entries(localeModules).reduce<
-  Record<string, Record<string, () => Promise<LocaleModule>>>
+  Partial<Record<string, Partial<Record<string, () => Promise<LocaleModule>>>>>
 >((acc, [path, loader]) => {
   const match = path.match(/[/\\]locales[/\\]([^/\\]+)[/\\]([^/\\]+)\.json$/)
   if (match) {
@@ -155,8 +155,10 @@ const loadLanguageSections = async (
   }
 }
 
-const getLoadedLanguageSections = (language: string) =>
-  Object.keys(i18n.getResourceBundle(language, 'translation') ?? {})
+const getLoadedLanguageSections = (language: string) => {
+  const bundle: unknown = i18n.getResourceBundle(language, 'translation')
+  return bundle && typeof bundle === 'object' ? Object.keys(bundle) : []
+}
 
 i18n
   .use(initReactI18next)
@@ -175,7 +177,7 @@ const ensureLanguageSections = async (
   language: string = i18n.language || FALLBACK_LANGUAGE,
 ) => {
   const targetLanguage = resolveLanguage(language)
-  const sectionList = Array.isArray(sections) ? sections : [sections]
+  const sectionList = typeof sections === 'string' ? [sections] : sections
   const loadedSections = new Set(getLoadedLanguageSections(targetLanguage))
   const missingSections = sectionList.filter(
     (section) => !loadedSections.has(section),

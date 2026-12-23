@@ -60,8 +60,8 @@ type ColumnField =
   | 'remoteDestination'
   | 'type'
 
-type ColumnSizingState = Record<string, number>
-type VisibilityState = Record<string, boolean>
+type ColumnSizingState = Partial<Record<string, number>> | null
+type VisibilityState = Partial<Record<string, boolean>>
 
 const EMPTY_RECORD = {}
 const EMPTY_COLUMN_ORDER: string[] = []
@@ -152,49 +152,39 @@ const createTableRowSnapshot = (
   const sameStatic = previousRow && sameStaticConnection(previousRow, row)
   const sameTraffic = previousRow && sameTrafficConnection(previousRow, row)
 
-  if (sameStatic && sameTraffic && previous) return previous
+  if (sameStatic && sameTraffic) return previous
 
-  const upload = row.upload ?? 0
-  const download = row.download ?? 0
+  const upload = row.upload
+  const download = row.download
   const curUpload = row.curUpload ?? 0
   const curDownload = row.curDownload ?? 0
 
   return {
     row,
-    host: sameStatic && previous ? previous.host : getConnectionHost(row),
-    process:
-      sameStatic && previous ? previous.process : getConnectionProcess(row),
-    source: sameStatic && previous ? previous.source : getConnectionSource(row),
-    destination:
-      sameStatic && previous
-        ? previous.destination
-        : getConnectionDestination(row),
-    chainsText:
-      sameStatic && previous
-        ? previous.chainsText
-        : formatConnectionChains(row.chains),
-    ruleText:
-      sameStatic && previous ? previous.ruleText : getConnectionRule(row),
-    typeLabel:
-      sameStatic && previous ? previous.typeLabel : getConnectionTypeLabel(row),
-    startTime:
-      sameStatic && previous ? previous.startTime : getConnectionStartTime(row),
-    uploadText:
-      sameTraffic && previous
-        ? previous.uploadText
-        : formatConnectionTraffic(upload),
-    downloadText:
-      sameTraffic && previous
-        ? previous.downloadText
-        : formatConnectionTraffic(download),
-    uploadSpeedText:
-      sameTraffic && previous
-        ? previous.uploadSpeedText
-        : `${formatConnectionTraffic(curUpload)}/s`,
-    downloadSpeedText:
-      sameTraffic && previous
-        ? previous.downloadSpeedText
-        : `${formatConnectionTraffic(curDownload)}/s`,
+    host: sameStatic ? previous.host : getConnectionHost(row),
+    process: sameStatic ? previous.process : getConnectionProcess(row),
+    source: sameStatic ? previous.source : getConnectionSource(row),
+    destination: sameStatic
+      ? previous.destination
+      : getConnectionDestination(row),
+    chainsText: sameStatic
+      ? previous.chainsText
+      : formatConnectionChains(row.chains),
+    ruleText: sameStatic ? previous.ruleText : getConnectionRule(row),
+    typeLabel: sameStatic ? previous.typeLabel : getConnectionTypeLabel(row),
+    startTime: sameStatic ? previous.startTime : getConnectionStartTime(row),
+    uploadText: sameTraffic
+      ? previous.uploadText
+      : formatConnectionTraffic(upload),
+    downloadText: sameTraffic
+      ? previous.downloadText
+      : formatConnectionTraffic(download),
+    uploadSpeedText: sameTraffic
+      ? previous.uploadSpeedText
+      : `${formatConnectionTraffic(curUpload)}/s`,
+    downloadSpeedText: sameTraffic
+      ? previous.downloadSpeedText
+      : `${formatConnectionTraffic(curDownload)}/s`,
   }
 }
 
@@ -206,9 +196,9 @@ const getConnectionCellValue = (
     case 'host':
       return snapshot.host
     case 'download':
-      return snapshot.row.download ?? 0
+      return snapshot.row.download
     case 'upload':
-      return snapshot.row.upload ?? 0
+      return snapshot.row.upload
     case 'dlSpeed':
       return snapshot.row.curDownload ?? 0
     case 'ulSpeed':
@@ -258,9 +248,9 @@ const compareConnectionTraffic = (
 ) => {
   switch (field) {
     case 'download':
-      return (left.download ?? 0) - (right.download ?? 0)
+      return left.download - right.download
     case 'upload':
-      return (left.upload ?? 0) - (right.upload ?? 0)
+      return left.upload - right.upload
     case 'dlSpeed':
       return (left.curDownload ?? 0) - (right.curDownload ?? 0)
     case 'ulSpeed':
@@ -497,13 +487,13 @@ export const ConnectionTable = (props: Props) => {
   const orderedColumns = useMemo(() => {
     const baseFields = baseColumns.map((column) => column.field)
     const reconciledOrder = reconcileColumnOrder(columnOrder, baseFields)
-    const byField: Partial<Record<ColumnField, BaseColumn>> = {}
+    const byField: Partial<Record<string, BaseColumn>> = {}
     baseColumns.forEach((column) => {
       byField[column.field] = column
     })
 
     return reconciledOrder
-      .map((field) => byField[field as ColumnField])
+      .map((field) => byField[field])
       .filter((column): column is BaseColumn => Boolean(column))
   }, [baseColumns, columnOrder])
 
@@ -514,9 +504,7 @@ export const ConnectionTable = (props: Props) => {
 
   const visibleColumns = useMemo<DisplayColumn[]>(() => {
     return orderedColumns
-      .filter(
-        (column) => (columnVisibilityModel?.[column.field] ?? true) !== false,
-      )
+      .filter((column) => columnVisibilityModel[column.field] !== false)
       .map((column) => ({
         ...column,
         size:
@@ -677,10 +665,10 @@ export const ConnectionTable = (props: Props) => {
   const setColumnVisibility = useCallback(
     (field: ColumnField, visible: boolean) => {
       setColumnVisibilityModel((prev) => {
-        const current = prev ?? {}
+        const current = prev
         const visibleCount = baseColumns.reduce((count, column) => {
           if (column.field === field) return count + (visible ? 1 : 0)
-          return count + ((current[column.field] ?? true) !== false ? 1 : 0)
+          return count + (current[column.field] !== false ? 1 : 0)
         }, 0)
         if (visibleCount === 0) return current
 
@@ -724,7 +712,7 @@ export const ConnectionTable = (props: Props) => {
     return orderedColumns.map((column) => ({
       id: column.field,
       label: column.headerName,
-      visible: (columnVisibilityModel?.[column.field] ?? true) !== false,
+      visible: columnVisibilityModel[column.field] !== false,
       toggleVisibility: (visible) => setColumnVisibility(column.field, visible),
     }))
   }, [columnVisibilityModel, orderedColumns, setColumnVisibility])
@@ -756,7 +744,7 @@ export const ConnectionTable = (props: Props) => {
 
       const handleMouseMove = (event: MouseEvent) => handleMove(event.clientX)
       const handleTouchMove = (event: TouchEvent) => {
-        const touch = event.touches[0]
+        const touch = event.touches.item(0)
         if (touch) handleMove(touch.clientX)
       }
       const removeListeners = () => {
@@ -809,7 +797,7 @@ export const ConnectionTable = (props: Props) => {
   const handleResizeTouchStart = useCallback(
     (column: DisplayColumn, event: ReactTouchEvent<HTMLDivElement>) => {
       event.stopPropagation()
-      const touch = event.touches[0]
+      const touch = event.touches.item(0)
       if (!touch) return
       startResize(
         column.field,
@@ -963,7 +951,7 @@ export const ConnectionTable = (props: Props) => {
                 { length: lastVisibleRow - firstVisibleRow },
                 (_, offset) => {
                   const index = firstVisibleRow + offset
-                  const row = sortedConnections[index]
+                  const row = sortedConnections.at(index)
                   if (!row) return null
 
                   return (

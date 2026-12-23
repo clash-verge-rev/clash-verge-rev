@@ -1,22 +1,9 @@
-import { getAppUptime, type RunState, type RunningMode } from '@/services/cmds'
+import { getAppUptime } from '@/services/cmds'
 import { useQuery } from '@/services/query-client'
+import { unknownRunState } from '@/services/unknown-run-state'
 import { useAppReads, useRunState } from '@/store/app-store-context'
 
 const appUptimeQueryKey = ['appUptime'] as const
-
-/** Fail closed until the first snapshot so TUN never flashes as available. */
-const unknownRunState: RunState = {
-  mode: 'NotRunning',
-  service: 'unknown',
-  serviceUnavailableReason: null,
-  pendingAction: null,
-  sidecarAllowed: false,
-  isAdmin: false,
-  opInFlight: false,
-  serviceUsable: false,
-  tunCapable: false,
-  serviceNeedsAttention: false,
-}
 
 export function useSystemState() {
   const { readRunState } = useAppReads()
@@ -25,7 +12,7 @@ export function useSystemState() {
 
   return {
     runState,
-    runningMode: runState.mode as RunningMode,
+    runningMode: runState.mode,
     isAdminMode: runState.isAdmin,
     isSidecarMode: runState.mode === 'Sidecar',
     isServiceMode: runState.mode === 'Service',

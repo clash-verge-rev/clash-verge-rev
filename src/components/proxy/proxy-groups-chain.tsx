@@ -442,7 +442,7 @@ export function ProxyGroupsChain(props: ProxyGroupsChainProps) {
             <ChainRuleHeader
               title={t('proxies.page.rules.title')}
               selectLabel={t('proxies.page.rules.select')}
-              currentGroup={group ?? null}
+              currentGroup={group}
               canSelectGroup={mode === 'rule'}
               onMenuOpen={(event) => setRuleMenuAnchor(event.currentTarget)}
             />

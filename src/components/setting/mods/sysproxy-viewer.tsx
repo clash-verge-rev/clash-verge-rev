@@ -205,7 +205,7 @@ const SysproxyViewerDialog = ({
       : false
 
   const openPacEditor = () => {
-    const nextPac = value.pac_content ?? DEFAULT_PAC
+    const nextPac = value.pac_content
     setPacEditorValue(nextPac)
     setPacEditorSavedValue(nextPac)
     setEditorOpen(true)

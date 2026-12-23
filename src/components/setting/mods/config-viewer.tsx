@@ -19,7 +19,7 @@ export const ConfigViewer = forwardRef<DialogRef>((_, ref) => {
       setOpen(true)
       getRuntimeYaml()
         .then((data) => {
-          setRuntimeConfig(data ?? '# Error getting runtime yaml\n')
+          setRuntimeConfig(data)
         })
         .catch(() => {
           setRuntimeConfig('# Error getting runtime yaml\n')

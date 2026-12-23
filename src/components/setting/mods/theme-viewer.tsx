@@ -50,9 +50,10 @@ export function ThemeViewer(props: { ref?: React.Ref<DialogRef> }) {
     close: () => setOpen(false),
   }))
 
-  const handleChange = (field: keyof typeof theme) => (e: any) => {
-    setTheme((t) => ({ ...t, [field]: e.target.value }))
-  }
+  const handleChange =
+    (field: keyof typeof theme) => (e: { target: { value: string } }) => {
+      setTheme((t) => ({ ...t, [field]: e.target.value }))
+    }
 
   const onSave = useLockFn(async () => {
     try {
@@ -108,14 +109,14 @@ export function ThemeViewer(props: { ref?: React.Ref<DialogRef> }) {
   )
 
   const openCssEditor = () => {
-    const nextCss = themeRef.current?.css_injection ?? ''
+    const nextCss = themeRef.current.css_injection ?? ''
     setCssEditorValue(nextCss)
     setCssEditorSavedValue(nextCss)
     setEditorOpen(true)
   }
 
   const handleSaveCss = useLockFn(async () => {
-    const prevTheme = themeRef.current || {}
+    const prevTheme = themeRef.current
     setTheme({ ...prevTheme, css_injection: cssEditorValue })
     setCssEditorSavedValue(cssEditorValue)
   })

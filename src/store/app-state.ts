@@ -72,8 +72,9 @@ const withLoading = (
 const sameRunState = (left: RunState | null, right: RunState): boolean => {
   if (left === null) return false
   if (left === right) return true
-  for (const key of Object.keys(left) as (keyof RunState)[]) {
-    if (left[key] !== right[key]) return false
+  const fields: Record<string, unknown> = right
+  for (const [key, value] of Object.entries(left)) {
+    if (fields[key] !== value) return false
   }
   return true
 }

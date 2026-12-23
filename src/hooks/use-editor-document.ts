@@ -29,9 +29,8 @@ export const useEditorDocument = ({
     load()
       .then((nextValue) => {
         if (cancelled) return
-        const normalized = nextValue ?? ''
-        setValue(normalized)
-        setSavedValue(normalized)
+        setValue(nextValue)
+        setSavedValue(nextValue)
         setLoading(false)
       })
       .catch((error) => {

@@ -7,6 +7,21 @@ import { useAppDispatch, useAppReads } from '@/store/app-store-context'
 
 import { createEventBus } from './create-bus-handlers'
 
+function subscribeHandlers<Payloads>(
+  handlers: { [Name in keyof Payloads]: (payload: Payloads[Name]) => void },
+  register: (unlisten: UnlistenFn) => void,
+) {
+  const registrations = []
+  for (const name in handlers) {
+    registrations.push(
+      listen<Payloads[typeof name]>(name, ({ payload }) =>
+        handlers[name](payload),
+      ).then(register),
+    )
+  }
+  return registrations
+}
+
 export const useEventBus = (
   handleNotice: (payload: [string, string]) => void,
 ) => {
@@ -32,19 +47,10 @@ export const useEventBus = (
 
     let disposed = false
     const unlisteners: UnlistenFn[] = []
-    const registrations = (
-      Object.keys(bus.handlers) as Array<keyof typeof bus.handlers>
-    ).map((name) =>
-      listen(name, ({ payload }) => {
-        ;(bus.handlers[name] as (payload: unknown) => void)(payload)
-      }).then((unlisten) => {
-        if (disposed) {
-          unlisten()
-          return
-        }
-        unlisteners.push(unlisten)
-      }),
-    )
+    const registrations = subscribeHandlers(bus.handlers, (unlisten) => {
+      if (disposed) unlisten()
+      else unlisteners.push(unlisten)
+    })
 
     void Promise.all(registrations).then(() => {
       if (disposed) return

@@ -34,9 +34,11 @@ import { HomeProfileCard } from '@/components/home/home-profile-card'
 import { ProxyTunCard } from '@/components/home/proxy-tun-card'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useVerge } from '@/hooks/use-verge'
+import type { JsonValue } from '@/services/bindings'
 import { entry_lightweight_mode } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
+import type { TranslationKey } from '@/types/generated/i18n-keys'
 import { openExternalUrl } from '@/utils/open-external-url'
 
 const preloadTestCard = () =>
@@ -71,19 +73,7 @@ export const preloadHomePageCards = () =>
     preloadSystemInfoCard().catch(() => {}),
   ])
 
-interface HomeCardsSettings {
-  profile: boolean
-  proxy: boolean
-  network: boolean
-  mode: boolean
-  traffic: boolean
-  info: boolean
-  clashinfo: boolean
-  systeminfo: boolean
-  test: boolean
-  ip: boolean
-  [key: string]: boolean
-}
+type HomeCardsSettings = Record<string, JsonValue>
 
 const DEFAULT_HOME_CARDS: HomeCardsSettings = {
   info: false,
@@ -103,6 +93,18 @@ const serializeCardFlags = (cards: HomeCardsSettings) =>
     .sort()
     .map((key) => `${key}:${cards[key] ? 1 : 0}`)
     .join('|')
+
+const HOME_CARD_FIELDS = [
+  { key: 'profile', label: 'home.page.settings.cards.profile' },
+  { key: 'proxy', label: 'home.page.settings.cards.currentProxy' },
+  { key: 'network', label: 'home.page.settings.cards.network' },
+  { key: 'mode', label: 'home.page.settings.cards.proxyMode' },
+  { key: 'traffic', label: 'home.page.settings.cards.traffic' },
+  { key: 'test', label: 'home.page.settings.cards.tests' },
+  { key: 'ip', label: 'home.page.settings.cards.ip' },
+  { key: 'clashinfo', label: 'home.page.settings.cards.clashInfo' },
+  { key: 'systeminfo', label: 'home.page.settings.cards.systemInfo' },
+] as const satisfies readonly { key: string; label: TranslationKey }[]
 
 interface HomeSettingsDialogProps {
   onClose: () => void
@@ -134,87 +136,18 @@ const HomeSettingsDialog = ({
       <DialogTitle>{t('home.page.settings.title')}</DialogTitle>
       <DialogContent>
         <FormGroup>
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.profile || false}
-                onChange={() => handleToggle('profile')}
-              />
-            }
-            label={t('home.page.settings.cards.profile')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.proxy || false}
-                onChange={() => handleToggle('proxy')}
-              />
-            }
-            label={t('home.page.settings.cards.currentProxy')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.network || false}
-                onChange={() => handleToggle('network')}
-              />
-            }
-            label={t('home.page.settings.cards.network')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.mode || false}
-                onChange={() => handleToggle('mode')}
-              />
-            }
-            label={t('home.page.settings.cards.proxyMode')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.traffic || false}
-                onChange={() => handleToggle('traffic')}
-              />
-            }
-            label={t('home.page.settings.cards.traffic')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.test || false}
-                onChange={() => handleToggle('test')}
-              />
-            }
-            label={t('home.page.settings.cards.tests')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.ip || false}
-                onChange={() => handleToggle('ip')}
-              />
-            }
-            label={t('home.page.settings.cards.ip')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.clashinfo || false}
-                onChange={() => handleToggle('clashinfo')}
-              />
-            }
-            label={t('home.page.settings.cards.clashInfo')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.systeminfo || false}
-                onChange={() => handleToggle('systeminfo')}
-              />
-            }
-            label={t('home.page.settings.cards.systemInfo')}
-          />
+          {HOME_CARD_FIELDS.map(({ key, label }) => (
+            <FormControlLabel
+              key={key}
+              control={
+                <Checkbox
+                  checked={Boolean(cards[key])}
+                  onChange={() => handleToggle(key)}
+                />
+              }
+              label={t(label)}
+            />
+          ))}
         </FormGroup>
       </DialogContent>
       <DialogActions>
@@ -234,8 +167,11 @@ const HomePage = () => {
 
   const [settingsOpen, setSettingsOpen] = useState(false)
 
+  const stored = verge?.home_cards
   const homeCards =
-    (verge?.home_cards as HomeCardsSettings | undefined) ?? DEFAULT_HOME_CARDS
+    stored && typeof stored === 'object' && !Array.isArray(stored)
+      ? stored
+      : DEFAULT_HOME_CARDS
 
   const toGithubDoc = useLockFn(() =>
     openExternalUrl('https://clash-verge-rev.github.io/index.html').catch(

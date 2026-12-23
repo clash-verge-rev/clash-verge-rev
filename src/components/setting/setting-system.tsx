@@ -9,7 +9,7 @@ import { GuardState } from './mods/guard-state'
 import { SettingList, SettingItem } from './mods/setting-comp'
 
 interface Props {
-  onError?: (err: Error) => void
+  onError?: (err: unknown) => void
 }
 
 const SettingSystem = ({ onError }: Props) => {

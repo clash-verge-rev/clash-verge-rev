@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next'
 import { BaseDialog } from '@/components/base'
 import { useClash } from '@/hooks/use-clash'
 import { useProxiesData } from '@/providers/app-data-context'
+import type { JsonValue } from '@/services/bindings'
 import { probeListener, type ListenerTransport } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 import {
@@ -34,6 +35,7 @@ import {
   normalizeHost,
   normalizeListenHost,
 } from '@/utils/network'
+import { isJsonMapping, isOpaqueSource, jsonValueText } from '@/utils/values'
 
 import { useSettingDialog } from '../settings-search-context'
 
@@ -42,7 +44,7 @@ interface TunnelsViewerRef {
   close: () => void
 }
 
-interface TunnelEntry {
+type TunnelEntry = {
   network: string[]
   address: string
   target: string
@@ -81,6 +83,36 @@ const buildInitialValues = (): TunnelFormValues => ({
   proxy: null,
 })
 
+const joinEntries = (entries: JsonValue[], separator: string) =>
+  entries
+    .map((entry) => (entry === null ? '' : jsonValueText(entry)))
+    .join(separator)
+
+const projectTunnelEntries = (draftTunnels: JsonValue[]) => {
+  const counts: Record<string, number> = {}
+  return draftTunnels.flatMap((tunnel, index) => {
+    if (!isJsonMapping(tunnel) || !Array.isArray(tunnel.network)) return []
+    try {
+      const primary = `${jsonValueText(tunnel.address)} → ${jsonValueText(
+        tunnel.target,
+      )}`
+      const base = `${primary}_${joinEntries(tunnel.network, '+')}`
+      const occurrence = (counts[base] = (counts[base] ?? 0) + 1)
+      return [
+        {
+          index,
+          key: `${base}_${occurrence}`,
+          primary,
+          network: joinEntries(tunnel.network, ', '),
+          proxy: tunnel.proxy == null ? undefined : jsonValueText(tunnel.proxy),
+        },
+      ]
+    } catch {
+      return []
+    }
+  })
+}
+
 export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
   const { t } = useTranslation()
   const { clash, mutateClash, patchClash } = useClash()
@@ -88,35 +120,28 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
   const [open, setOpen] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [values, setValues] = useState<TunnelFormValues>(buildInitialValues)
-  const [draftTunnels, setDraftTunnels] = useState<TunnelEntry[]>([])
+  const [draftTunnels, setDraftTunnels] = useState<JsonValue[]>([])
+  const sourceTunnelsRef = useRef<JsonValue | null>(null)
 
   useSettingDialog(ref, 'tunnels-viewer', open, () => ({
     open: () => {
       setValues(buildInitialValues())
-      setDraftTunnels(() => clash?.tunnels ?? [])
+      const raw = clash?.tunnels
+      const tunnels = Array.isArray(raw) ? raw : []
+      sourceTunnelsRef.current = isOpaqueSource(raw) ? raw : null
+      setDraftTunnels(tunnels)
       setOpen(true)
-      setExpanded((clash?.tunnels ?? []).length === 0)
+      setExpanded(tunnels.length === 0)
     },
     close: () => {
       setOpen(false)
     },
   }))
 
-  const tunnelEntries = useMemo(() => {
-    const counts: Record<string, number> = {}
-    return draftTunnels.map((tunnel, index) => {
-      const base = `${tunnel.address}_${tunnel.target}_${tunnel.network.join('+')}`
-      const occurrence = (counts[base] = (counts[base] ?? 0) + 1)
-      return {
-        index,
-        key: `${base}_${occurrence}`,
-        address: tunnel.address,
-        target: tunnel.target,
-        network: tunnel.network,
-        proxy: tunnel.proxy,
-      }
-    })
-  }, [draftTunnels])
+  const tunnelEntries = useMemo(
+    () => projectTunnelEntries(draftTunnels),
+    [draftTunnels],
+  )
 
   const { proxyView } = useProxiesData(open)
 
@@ -173,11 +198,11 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
 
   const handleSave = async () => {
     try {
-      await patchClash({ tunnels: draftTunnels })
+      await patchClash({ tunnels: sourceTunnelsRef.current ?? draftTunnels })
       await mutateClash()
       showNotice.success('shared.feedback.notifications.common.saveSuccess')
       setOpen(false)
-    } catch (err: any) {
+    } catch (err) {
       showNotice.error(err)
     }
   }
@@ -265,6 +290,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
       return
     }
 
+    sourceTunnelsRef.current = null
     setDraftTunnels(candidateTunnels)
 
     setValues((v) => ({
@@ -328,8 +354,8 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
                   }
                 >
                   <ListItemText
-                    primary={`${item.address} → ${item.target}`}
-                    secondary={`${item.network.join(', ')} · ${
+                    primary={item.primary}
+                    secondary={`${item.network} · ${
                       item.proxy ??
                       t('settings.sections.clash.form.fields.tunnels.default')
                     }`}
@@ -371,7 +397,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
                   onChange={(e) =>
                     setValues((v) => ({
                       ...v,
-                      network: e.target.value as TunnelNetwork,
+                      network: e.target.value,
                     }))
                   }
                 >
@@ -494,7 +520,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
                   value={effectiveGroup}
                   displayEmpty
                   onChange={(e) => {
-                    const nextGroup = e.target.value as string
+                    const nextGroup = e.target.value
                     const group = proxyGroups.find((g) => g.name === nextGroup)
                     const options =
                       proxyView && group
@@ -558,7 +584,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
                   value={selectedProxyToken}
                   displayEmpty
                   onChange={(e) => {
-                    const token = e.target.value as string
+                    const token = e.target.value
                     const option = proxyOptions.find(
                       (candidate) => proxyOptionToken(candidate) === token,
                     )

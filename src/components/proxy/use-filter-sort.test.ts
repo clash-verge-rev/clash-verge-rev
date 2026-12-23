@@ -6,18 +6,33 @@ import { compareByDelay } from '@/utils/delay'
 import { filterSort } from './use-filter-sort'
 import type { ResolvedMemberOccurrence } from './use-render-list'
 
-const node = (memberIndex: number, delay: number, name = `${memberIndex}`) =>
-  ({
-    memberIndex,
-    member: {
-      kind: 'node',
-      ref: { kind: 'node', name, recordId: `${memberIndex}` },
-      node: {
-        history: [{ delay }],
-        source: { kind: 'provider', providerName: `${memberIndex}` },
+const node = (
+  memberIndex: number,
+  delay: number,
+  name = `${memberIndex}`,
+): ResolvedMemberOccurrence => ({
+  memberIndex,
+  member: {
+    kind: 'node',
+    ref: { kind: 'node', name, recordId: `${memberIndex}` },
+    node: {
+      recordId: `${memberIndex}`,
+      name,
+      type: 'test',
+      udp: false,
+      xudp: false,
+      tfo: false,
+      mptcp: false,
+      smux: false,
+      history: [{ time: '', delay }],
+      source: {
+        kind: 'provider',
+        proxyName: name,
+        providerName: `${memberIndex}`,
       },
     },
-  }) as ResolvedMemberOccurrence
+  },
+})
 
 afterEach(() => vi.restoreAllMocks())
 

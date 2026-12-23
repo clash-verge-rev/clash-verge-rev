@@ -268,7 +268,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
   const hasHome = !!itemData.home
 
   const { upload = 0, download = 0, total = 0 } = extra ?? {}
-  const from = parseUrl(itemData.url!)
+  const from = parseUrl(itemData.url)
   const description = itemData.desc
   const expire = parseExpire(extra?.expire)
   const progress = Math.min(
@@ -651,7 +651,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
         onContextMenu={(event) => {
           const { clientX, clientY } = event
           setPosition({ top: clientY, left: clientX })
-          setAnchorEl(event.currentTarget as HTMLElement)
+          setAnchorEl(event.currentTarget)
           event.preventDefault()
         }}
       >

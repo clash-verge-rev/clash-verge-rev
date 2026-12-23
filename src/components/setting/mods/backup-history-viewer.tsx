@@ -92,7 +92,7 @@ export const BackupHistoryViewer = ({
     useState<PendingConfirmation>(null)
   const isLocal = source === 'local'
   const isWebDavConfigured = Boolean(
-    verge?.webdav_url && verge?.webdav_username && verge?.webdav_password,
+    verge?.webdav_url && verge.webdav_username && verge.webdav_password,
   )
   const webdavSignature = buildWebdavSignature(verge)
   const webdavStatus = getWebdavStatus(webdavSignature)
@@ -206,7 +206,7 @@ export const BackupHistoryViewer = ({
     }
     if (!total) return t('settings.modals.backup.history.empty')
     const recent =
-      rows[0]?.backup_time?.fromNow() ?? rows[0]?.display_time ?? ''
+      rows.at(0)?.backup_time?.fromNow() ?? rows.at(0)?.display_time ?? ''
     return t('settings.modals.backup.history.summary', {
       count: total,
       recent,
@@ -342,9 +342,10 @@ export const BackupHistoryViewer = ({
           >
             <Tabs
               value={source}
-              onChange={(_, val) => {
+              onChange={(_, val: unknown) => {
                 if (isBusy) return
-                onSourceChange(val as BackupSource)
+                if (val !== 'webdav' && val !== 'local') return
+                onSourceChange(val)
                 onPageChange(0)
               }}
               textColor="primary"

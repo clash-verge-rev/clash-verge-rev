@@ -36,7 +36,7 @@ export function TrafficGraph({ ref }: { ref?: Ref<TrafficRef> }) {
   const animationStartRef = useRef<number | null>(null)
   const styleRef = useRef(true)
   const listRef = useRef<Traffic[]>(createDefaultList())
-  const canvasRef = useRef<HTMLCanvasElement>(null!)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
 
   const cacheRef = useRef<Traffic | null>(null)
   const requestDrawRef = useRef<(animate?: boolean) => void>(() => {})
@@ -82,11 +82,11 @@ export function TrafficGraph({ ref }: { ref?: Ref<TrafficRef> }) {
   useEffect(() => {
     let animation: Animation | null = null
     let resizeObserver: ResizeObserver | null = null
-    const canvas = canvasRef.current!
+    const canvas = canvasRef.current
 
     if (!canvas) return
 
-    const context = canvas.getContext('2d')!
+    const context = canvas.getContext('2d')
 
     if (!context) return
 

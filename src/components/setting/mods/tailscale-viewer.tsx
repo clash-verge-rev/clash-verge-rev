@@ -23,6 +23,7 @@ import { showNotice } from '@/services/notice-service'
 import { watchTailscale, type TailscaleStatus } from '@/services/tailscale'
 import { areValidIpCidrs } from '@/utils/network'
 import { openExternalUrl } from '@/utils/open-external-url'
+import { isRecord } from '@/utils/values'
 
 import { TailscaleRoutingHelp } from './tailscale-routing-help'
 
@@ -88,7 +89,8 @@ export function TailscaleViewer({ onClose }: { onClose: () => void }) {
   })
   const checkDns = !applied && draft.enabled && !!draft.magic_dns.trim()
   const { data: runtime } = useRuntimeConfig(checkDns)
-  useUnmount(() => monitorRef.current?.abort())
+  const abortMonitor = () => monitorRef.current?.abort()
+  useUnmount(abortMonitor)
   const networks = routes.split(/[,;\s]+/).filter(Boolean)
   const invalid = !areValidIpCidrs(networks)
   const useExit = draft.exit_node_mode !== 'off'
@@ -100,8 +102,9 @@ export function TailscaleViewer({ onClose }: { onClose: () => void }) {
   }
   const save = useLockFn(async () => {
     setBusy(true)
-    monitorRef.current?.abort()
+    abortMonitor()
     const controller = new AbortController()
+    const aborted = () => controller.signal.aborted
     monitorRef.current = controller
     try {
       const network = {
@@ -114,7 +117,7 @@ export function TailscaleViewer({ onClose }: { onClose: () => void }) {
       }
       if (network.enabled) {
         const overlaps = await tailscaleRouteConflicts(network)
-        if (controller.signal.aborted) return
+        if (aborted()) return
         if (overlaps.length && overlaps.join() !== conflicts.join()) {
           setConflicts(overlaps)
           return
@@ -130,14 +133,14 @@ export function TailscaleViewer({ onClose }: { onClose: () => void }) {
             setStatus,
           )
         : undefined
-      if (controller.signal.aborted) return
+      if (aborted()) return
       const tailscale = {
         ...network,
         session_id: network.enabled ? sessionId : undefined,
         auth_key: network.enabled && key.trim() ? key.trim() : undefined,
       } satisfies TailscaleSettings_Deserialize
       await patchVerge({ tailscale })
-      if (controller.signal.aborted) return
+      if (aborted()) return
       setKey('')
       if (!network.enabled) {
         onClose()
@@ -148,14 +151,14 @@ export function TailscaleViewer({ onClose }: { onClose: () => void }) {
       setApplied(true)
       void probe?.()
     } catch (error) {
-      monitorRef.current?.abort()
+      abortMonitor()
       showNotice.error(error)
     } finally {
       setBusy(false)
     }
   })
   const editApplied = () => {
-    monitorRef.current?.abort()
+    abortMonitor()
     setApplied(false)
   }
   const close = () => {
@@ -294,7 +297,9 @@ export function TailscaleViewer({ onClose }: { onClose: () => void }) {
                   value={draft.magic_dns}
                   onChange={(e) => edit({ magic_dns: e.target.value })}
                   helperText={
-                    checkDns && runtime && !runtime.dns?.enable
+                    checkDns &&
+                    runtime &&
+                    !(isRecord(runtime.dns) && runtime.dns.enable)
                       ? t('settings.modals.tailscale.dnsDisabled')
                       : undefined
                   }
@@ -349,13 +354,14 @@ export function TailscaleViewer({ onClose }: { onClose: () => void }) {
                   disabled={busy}
                   label={t('settings.modals.tailscale.exitMode')}
                   value={draft.exit_node_mode}
-                  onChange={(event) =>
-                    edit({
-                      exit_node_mode: event.target
-                        .value as Settings['exit_node_mode'],
-                      exit_node: exitNode || 'auto:any',
-                    })
-                  }
+                  onChange={(event) => {
+                    const mode = event.target.value
+                    if (mode === 'off' || mode === 'fallback' || mode === 'all')
+                      edit({
+                        exit_node_mode: mode,
+                        exit_node: exitNode || 'auto:any',
+                      })
+                  }}
                 >
                   <MenuItem value="off">
                     {t('settings.modals.tailscale.exitOff')}

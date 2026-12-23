@@ -34,13 +34,14 @@ const RulesPage = () => {
   const filteredRules = useMemo(() => {
     const indices: number[] = []
     for (let i = 0; i < rules.length; i++) {
-      if (match(rules[i].payload ?? '')) indices.push(i)
+      if (match(rules[i].payload)) indices.push(i)
     }
     return indices
   }, [rules, match])
 
   const handleScroll = useCallback((e: Event) => {
-    setShowScrollTop((e.target as HTMLElement).scrollTop > 100)
+    if (e.target instanceof HTMLElement)
+      setShowScrollTop(e.target.scrollTop > 100)
   }, [])
 
   const scrollToTop = () => {
@@ -80,7 +81,7 @@ const RulesPage = () => {
         />
       </Box>
 
-      {filteredRules && filteredRules.length > 0 ? (
+      {filteredRules.length > 0 ? (
         <>
           <VirtualList
             ref={virtuosoRef}

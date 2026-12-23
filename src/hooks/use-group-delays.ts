@@ -3,11 +3,21 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import delayManager, { type DelaySnapshot } from '@/services/delay'
 import type { ResolvedProxyMember } from '@/types/proxy-view'
 
-export const useGroupDelays = (
+export function useGroupDelays(
+  group: string | null,
+  member: ResolvedProxyMember | undefined,
+  menuOpen: false,
+): number
+export function useGroupDelays(
   group: string | null,
   member: ResolvedProxyMember | undefined,
   menuOpen: boolean,
-): DelaySnapshot | number => {
+): DelaySnapshot | number
+export function useGroupDelays(
+  group: string | null,
+  member: ResolvedProxyMember | undefined,
+  menuOpen: boolean,
+): DelaySnapshot | number {
   const subscribe = useCallback(
     (onSettle: () => void) =>
       group ? delayManager.addGroupListener(group, onSettle) : () => {},

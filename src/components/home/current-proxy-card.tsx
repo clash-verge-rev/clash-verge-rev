@@ -445,7 +445,12 @@ const PersistentSelect = ({
               variant="selectedMenu"
               onClick={(event) => {
                 // A disabled option passes its click to the list itself.
-                if (!(event.target as Element).closest('[role="option"]'))
+                if (
+                  !(
+                    event.target instanceof Element &&
+                    event.target.closest('[role="option"]')
+                  )
+                )
                   return
                 onOpenChange(false)
                 anchorRef.current?.focus({ preventScroll: true })
@@ -710,13 +715,14 @@ export const CurrentProxyCard = () => {
   )
   const { select } = useProxySelection({ onError: onSelectionError })
 
-  const mode = clashConfig?.mode?.toLowerCase() || 'rule'
+  const mode = clashConfig?.mode.toLowerCase() || 'rule'
   const isGlobalMode = mode === 'global'
   const isDirectMode = mode === 'direct'
 
   const [sortType, setSortType] = useState<ProxySortType>(() => {
     const savedSortType = localStorage.getItem(STORAGE_KEY_SORT_TYPE)
-    return savedSortType ? (Number(savedSortType) as ProxySortType) : 0
+    const value = Number(savedSortType)
+    return value === 1 || value === 2 ? value : 0
   })
 
   const [pickedGroupName, setPickedGroupName] = useState('')
@@ -855,11 +861,7 @@ export const CurrentProxyCard = () => {
   const currentProxy = currentMember ? memberDetails(currentMember) : undefined
   const selectedProxyName = currentMember?.ref.name ?? ''
 
-  const currentDelay = useGroupDelays(
-    leafGroupName,
-    currentMember,
-    false,
-  ) as number
+  const currentDelay = useGroupDelays(leafGroupName, currentMember, false)
 
   const signalInfo =
     currentProxy && selectedGroupName
@@ -906,19 +908,20 @@ export const CurrentProxyCard = () => {
     if (!leafGroupName || !selectedProxyName) return
 
     let disposed = false
+    const isDisposed = () => disposed
     let intervalTimer: ReturnType<typeof setTimeout> | null = null
     let initialTimer: ReturnType<typeof setTimeout> | null = null
 
     const runAndSchedule = async () => {
-      if (disposed) return
+      if (isDisposed()) return
       await checkCurrentProxyDelay()
-      if (disposed) return
+      if (isDisposed()) return
       intervalTimer = setTimeout(runAndSchedule, autoDelayIntervalMs)
     }
 
     initialTimer = setTimeout(async () => {
       await checkCurrentProxyDelay()
-      if (disposed) return
+      if (isDisposed()) return
       intervalTimer = setTimeout(runAndSchedule, autoDelayIntervalMs)
     }, AUTO_CHECK_INITIAL_DELAY_MS)
 
@@ -936,7 +939,7 @@ export const CurrentProxyCard = () => {
   ])
 
   const handleSortTypeChange = useCallback(() => {
-    const newSortType = ((sortType + 1) % 3) as ProxySortType
+    const newSortType = sortType === 0 ? 1 : sortType === 1 ? 2 : 0
     setSortType(newSortType)
     localStorage.setItem(STORAGE_KEY_SORT_TYPE, newSortType.toString())
   }, [sortType])

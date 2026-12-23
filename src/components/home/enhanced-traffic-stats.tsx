@@ -12,7 +12,6 @@ import {
   Box,
   Button,
   Grid,
-  PaletteColor,
   Paper,
   Typography,
   alpha,
@@ -47,17 +46,7 @@ const CompactStatCard = memo(
   ({ icon, title, value, unit, color, onClick }: StatCardProps) => {
     const theme = useTheme()
 
-    const colorValue = useMemo(() => {
-      const palette = theme.palette
-      if (
-        color in palette &&
-        palette[color as keyof typeof palette] &&
-        'main' in (palette[color as keyof typeof palette] as PaletteColor)
-      ) {
-        return (palette[color as keyof typeof palette] as PaletteColor).main
-      }
-      return palette.primary.main
-    }, [theme.palette, color])
+    const colorValue = theme.palette[color].main
 
     return (
       <Paper
@@ -219,7 +208,7 @@ export const EnhancedTrafficStats = () => {
       uploadTotalUnit,
       downloadTotal,
       downloadTotalUnit,
-      connectionsCount: connectionSummary?.activeConnectionCount,
+      connectionsCount: connectionSummary.activeConnectionCount,
     }
   }, [traffic, memory, connectionSummary])
 

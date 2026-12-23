@@ -84,7 +84,7 @@ export function SettingsSearch({
       const handles = [...registry].filter(
         (handle) => handle.id === entry.dialog,
       )
-      ;(handles.find((handle) => handle.isOpen) ?? handles[0])?.open()
+      ;(handles.find((handle) => handle.isOpen) ?? handles.at(0))?.open()
     } else setShowPage(true)
     let highlighted: HTMLElement | null = null
     let stopped = false
@@ -182,10 +182,11 @@ export function SettingsSearch({
       attributes: true,
       attributeFilter: ['style', 'class', 'data-search-ready', 'disabled'],
     })
+    const found = () => highlighted !== null
     const timeout = setTimeout(() => {
-      if (!highlighted) {
+      if (!found()) {
         find(true)
-        if (!highlighted) cleanup()
+        if (!found()) cleanup()
       }
     }, 5000)
     cancelLocateRef.current = cleanup
@@ -299,7 +300,9 @@ export function SettingsSearch({
           if (
             e.key === 'Escape' &&
             showPage &&
-            !(e.target as HTMLElement).closest('[role="dialog"]')
+            !(
+              e.target instanceof Element && e.target.closest('[role="dialog"]')
+            )
           ) {
             e.stopPropagation()
             restoreResults()

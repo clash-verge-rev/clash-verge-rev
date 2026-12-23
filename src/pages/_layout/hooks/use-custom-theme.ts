@@ -1,9 +1,8 @@
-import { alpha, createTheme, Theme as MuiTheme, Shadows } from '@mui/material'
+import { alpha, createTheme, Theme as MuiTheme } from '@mui/material'
 import {
   getCurrentWebviewWindow,
   WebviewWindow,
 } from '@tauri-apps/api/webviewWindow'
-import { Theme as TauriOsTheme } from '@tauri-apps/api/window'
 import { useEffect, useMemo } from 'react'
 
 import { useVerge } from '@/hooks/use-verge'
@@ -36,7 +35,7 @@ const canUseCssScope = () => {
     const testStyle = document.createElement('style')
     testStyle.textContent = '@scope (:root) { }'
     document.head.appendChild(testStyle)
-    cssScopeSupport = !!testStyle.sheet?.cssRules?.length
+    cssScopeSupport = !!testStyle.sheet?.cssRules.length
     document.head.removeChild(testStyle)
   } catch {
     cssScopeSupport = false
@@ -132,12 +131,12 @@ export const useCustomTheme = () => {
           err,
         )
       })
-    } else if (mode) {
-      appWindow.setTheme(mode as TauriOsTheme).catch((err) => {
+    } else {
+      appWindow.setTheme(mode).catch((err) => {
         console.error(`Failed to set window theme to ${mode}:`, err)
       })
     }
-    if (getSystem() === 'macos' && mode) {
+    if (getSystem() === 'macos') {
       const background = mode === 'light' ? defaultTheme : defaultDarkTheme
       appWindow.setBackgroundColor(background.background_color).catch((err) => {
         console.error('Failed to set window background:', err)
@@ -172,13 +171,13 @@ export const useCustomTheme = () => {
             default: dt.background_color,
           },
         },
-        shadows: Array(25).fill('none') as Shadows,
         typography: {
           fontFamily: setting.font_family
             ? `${setting.font_family}, ${dt.font_family}`
             : dt.font_family,
         },
       })
+      muiTheme.shadows.fill('none')
     } catch (e) {
       console.error('Error creating MUI theme, falling back to defaults:', e)
       muiTheme = createTheme({
@@ -204,64 +203,61 @@ export const useCustomTheme = () => {
     }
 
     const rootEle = document.documentElement
-    if (rootEle) {
-      const backgroundColor = mode === 'light' ? '#ECECEC' : dt.background_color
-      const selectColor = mode === 'light' ? '#f5f5f5' : '#3E3E3E'
-      const scrollColor = mode === 'light' ? '#90939980' : '#555555'
-      const dividerColor =
-        mode === 'light' ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.06)'
-      rootEle.style.setProperty('--divider-color', dividerColor)
-      rootEle.style.setProperty('--background-color', backgroundColor)
-      rootEle.style.setProperty('--selection-color', selectColor)
-      rootEle.style.setProperty('--scroller-color', scrollColor)
-      rootEle.style.setProperty('--primary-main', muiTheme.palette.primary.main)
-      rootEle.style.setProperty(
-        '--background-color-alpha',
-        alpha(muiTheme.palette.primary.main, 0.1),
-      )
-      rootEle.style.setProperty(
-        '--window-border-color',
-        mode === 'light' ? '#cccccc' : '#1E1E1E',
-      )
-      rootEle.style.setProperty(
-        '--scrollbar-bg',
-        mode === 'light' ? '#f1f1f1' : '#2E303D',
-      )
-      rootEle.style.setProperty(
-        '--scrollbar-thumb',
-        mode === 'light' ? '#c1c1c1' : '#555555',
-      )
-      rootEle.style.setProperty(
-        '--user-background-image',
-        hasUserBackground ? `url('${userBackgroundImage}')` : 'none',
-      )
-      rootEle.style.setProperty(
-        '--background-blend-mode',
-        setting.background_blend_mode || 'normal',
-      )
-      rootEle.style.setProperty(
-        '--background-opacity',
-        setting.background_opacity !== undefined
-          ? String(setting.background_opacity)
-          : '1',
-      )
-      rootEle.setAttribute('data-css-injection-root', 'true')
-    }
+    const backgroundColor = mode === 'light' ? '#ECECEC' : dt.background_color
+    const selectColor = mode === 'light' ? '#f5f5f5' : '#3E3E3E'
+    const scrollColor = mode === 'light' ? '#90939980' : '#555555'
+    const dividerColor =
+      mode === 'light' ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.06)'
+    rootEle.style.setProperty('--divider-color', dividerColor)
+    rootEle.style.setProperty('--background-color', backgroundColor)
+    rootEle.style.setProperty('--selection-color', selectColor)
+    rootEle.style.setProperty('--scroller-color', scrollColor)
+    rootEle.style.setProperty('--primary-main', muiTheme.palette.primary.main)
+    rootEle.style.setProperty(
+      '--background-color-alpha',
+      alpha(muiTheme.palette.primary.main, 0.1),
+    )
+    rootEle.style.setProperty(
+      '--window-border-color',
+      mode === 'light' ? '#cccccc' : '#1E1E1E',
+    )
+    rootEle.style.setProperty(
+      '--scrollbar-bg',
+      mode === 'light' ? '#f1f1f1' : '#2E303D',
+    )
+    rootEle.style.setProperty(
+      '--scrollbar-thumb',
+      mode === 'light' ? '#c1c1c1' : '#555555',
+    )
+    rootEle.style.setProperty(
+      '--user-background-image',
+      hasUserBackground ? `url('${userBackgroundImage}')` : 'none',
+    )
+    rootEle.style.setProperty(
+      '--background-blend-mode',
+      setting.background_blend_mode || 'normal',
+    )
+    rootEle.style.setProperty(
+      '--background-opacity',
+      setting.background_opacity !== undefined
+        ? String(setting.background_opacity)
+        : '1',
+    )
+    rootEle.setAttribute('data-css-injection-root', 'true')
 
     let styleElement = document.querySelector('style#verge-theme')
     if (!styleElement) {
       styleElement = document.createElement('style')
       styleElement.id = 'verge-theme'
-      document.head.appendChild(styleElement!)
+      document.head.appendChild(styleElement)
     }
 
-    if (styleElement) {
-      let scopedCss: string | null = null
-      if (canUseCssScope() && setting.css_injection) {
-        scopedCss = wrapCssInjectionWithScope(setting.css_injection)
-      }
-      const effectiveInjectedCss = scopedCss ?? setting.css_injection ?? ''
-      const globalStyles = `
+    let scopedCss: string | null = null
+    if (canUseCssScope() && setting.css_injection) {
+      scopedCss = wrapCssInjectionWithScope(setting.css_injection)
+    }
+    const effectiveInjectedCss = scopedCss ?? setting.css_injection ?? ''
+    const globalStyles = `
         /* 修复滚动条样式 */
         ::-webkit-scrollbar {
           width: 8px;
@@ -311,8 +307,7 @@ export const useCustomTheme = () => {
         }
       `
 
-      styleElement.innerHTML = effectiveInjectedCss + globalStyles
-    }
+    styleElement.innerHTML = effectiveInjectedCss + globalStyles
 
     return muiTheme
   }, [mode, theme_setting, userBackgroundImage, hasUserBackground])

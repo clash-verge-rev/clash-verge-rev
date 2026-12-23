@@ -1,7 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
 import {
-  type RunState,
   getCoreStartupError,
   takeDnsOverrideNotice,
   takeServiceFallbackNotice,
@@ -10,6 +9,7 @@ import {
 import { showNotice } from '@/services/notice-service'
 import { revalidateQueries } from '@/services/query-client'
 import { requestService } from '@/services/service-request'
+import { unknownRunState } from '@/services/unknown-run-state'
 import type { AppStoreAction } from '@/store/app-state'
 
 const nativeWindow = vi.hoisted(() => ({
@@ -136,7 +136,10 @@ it('shows the same core failure again after the core has started in between', as
   await flush()
 
   // The core started and stopped again before the window handled either event.
-  bus.handlers['verge://run-state-changed']({ mode: 'Service' } as RunState)
+  bus.handlers['verge://run-state-changed']({
+    ...unknownRunState,
+    mode: 'Service',
+  })
   bus.handlers['verge://notice-message'](['core_start::error', ''])
   await flush()
   expect(showNotice.error).toHaveBeenCalledTimes(2)

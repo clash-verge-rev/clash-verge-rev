@@ -53,6 +53,10 @@ const GITHUB_ALERTS = {
 
 type GitHubAlertType = keyof typeof GITHUB_ALERTS
 
+const alertTypeOf = (value: string | undefined) =>
+  (['note', 'tip', 'important', 'warning', 'caution'] as const).find(
+    (type) => type === value,
+  )
 const GITHUB_ALERT_PATTERN =
   /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][\t ]*\n?/i
 const GITHUB_ALERT_CLASS_PATTERN =
@@ -111,7 +115,7 @@ const getAlertTypeFromClassName = (
       ? className
       : ''
   const match = value.match(GITHUB_ALERT_CLASS_PATTERN)
-  return match?.[1] as GitHubAlertType | null
+  return alertTypeOf(match?.[1]) ?? null
 }
 
 const openUrlWithNotice = (url: string) => {
@@ -211,7 +215,8 @@ const remarkGitHubAlerts = (labels: Record<GitHubAlertType, string>) => {
     const match = firstTextNode?.value?.match(GITHUB_ALERT_PATTERN)
     if (!firstTextNode?.value || !match) return
 
-    const alertType = match[1].toLowerCase() as GitHubAlertType
+    const alertType = alertTypeOf(match[1].toLowerCase())
+    if (!alertType) return
     firstTextNode.value = firstTextNode.value
       .replace(GITHUB_ALERT_PATTERN, '')
       .replace(/^\n+/, '')
@@ -279,13 +284,13 @@ export function UpdateViewer({ ref }: { ref?: Ref<UpdateViewerRef> }) {
   }))
 
   const githubAlertLabels = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(GITHUB_ALERTS).map(([type, alert]) => [
-          type,
-          t(alert.labelKey),
-        ]),
-      ) as Record<GitHubAlertType, string>,
+    () => ({
+      note: t(GITHUB_ALERTS.note.labelKey),
+      tip: t(GITHUB_ALERTS.tip.labelKey),
+      important: t(GITHUB_ALERTS.important.labelKey),
+      warning: t(GITHUB_ALERTS.warning.labelKey),
+      caution: t(GITHUB_ALERTS.caution.labelKey),
+    }),
     [t],
   )
   const remarkPlugins = useMemo(
@@ -301,7 +306,7 @@ export function UpdateViewer({ ref }: { ref?: Ref<UpdateViewerRef> }) {
     if (!shouldShowReleaseNotes(activeLanguage)) {
       return t('settings.modals.update.messages.available')
     }
-    return updateInfo?.body
+    return updateInfo.body
   }, [activeLanguage, t, updateInfo])
 
   const onUpdate = useLockFn(async () => {
@@ -323,7 +328,7 @@ export function UpdateViewer({ ref }: { ref?: Ref<UpdateViewerRef> }) {
           ...prev,
           total: prev.total || prev.downloaded,
         }))
-      } else if (event.event === 'Installing') {
+      } else {
         setInstalling(true)
       }
     }
@@ -353,7 +358,7 @@ export function UpdateViewer({ ref }: { ref?: Ref<UpdateViewerRef> }) {
           errorNotice: false,
         })
       }
-    } catch (err: any) {
+    } catch (err) {
       showNotice.error(err)
     } finally {
       setUpdateState(false)

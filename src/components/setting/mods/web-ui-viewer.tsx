@@ -81,7 +81,7 @@ export function WebUIViewer({ ref }: { ref?: Ref<DialogRef> }) {
             t('settings.modals.webUI.errors.clashInfoUnavailable'),
           )
         }
-        if (!clashInfo.server?.includes(':')) {
+        if (!clashInfo.server.includes(':')) {
           throw new Error(
             t('settings.modals.webUI.errors.invalidServer', {
               server: clashInfo.server,
@@ -101,7 +101,7 @@ export function WebUIViewer({ ref }: { ref?: Ref<DialogRef> }) {
       }
 
       await openExternalUrl(url)
-    } catch (e: any) {
+    } catch (e) {
       showNotice.error('settings.modals.webUI.errors.openFailed', e)
     }
   })

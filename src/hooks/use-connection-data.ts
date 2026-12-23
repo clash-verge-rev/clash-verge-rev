@@ -101,7 +101,8 @@ const normalizeChains = (chains: string[], previous?: string[]) => {
 }
 
 const normalizeConnection = (
-  connection: IConnectionsItem,
+  connection: Omit<IConnectionsItem, 'chains' | 'upload' | 'download'> &
+    Partial<Pick<IConnectionsItem, 'chains' | 'upload' | 'download'>>,
   previous?: IConnectionsItem,
 ): IConnectionsItem => {
   const metadata = normalizeMetadata(connection.metadata, previous?.metadata)
@@ -144,12 +145,12 @@ const normalizeConnection = (
 }
 
 const mergeConnectionSnapshot = (
-  payload: ConnectionFrame,
+  payload: Partial<ConnectionFrame>,
   previous: ConnectionMonitorData = initConnData,
 ): ConnectionMonitorData => {
   const nextConnections = payload.connections ?? []
-  const previousActive = previous.activeConnections ?? []
-  const previousClosed = previous.closedConnections ?? []
+  const previousActive = previous.activeConnections
+  const previousClosed = previous.closedConnections
   const sameOrder =
     nextConnections.length === previousActive.length &&
     nextConnections.every(

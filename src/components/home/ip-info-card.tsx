@@ -36,33 +36,40 @@ const IP_REFRESH_SECONDS = 300
 const COUNTDOWN_TICK_INTERVAL = 5_000
 const IP_INFO_CACHE_KEY = 'cv_ip_info_cache'
 
-const InfoItem = memo(({ label, value }: { label: string; value?: string }) => (
-  <Box sx={{ mb: 0.7, display: 'flex', alignItems: 'flex-start' }}>
-    <Typography
-      variant="body2"
-      color="text.secondary"
-      sx={{ minwidth: 60, mr: 0.5, flexShrink: 0, textAlign: 'right' }}
-    >
-      {label}:
-    </Typography>
-    <Typography
-      variant="body2"
-      sx={{
-        ml: 0.5,
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        wordBreak: 'break-word',
-        whiteSpace: 'normal',
-        flexGrow: 1,
-      }}
-    >
-      {value || 'Unknown'}
-    </Typography>
-  </Box>
-))
+const displayValue = (value: unknown) =>
+  typeof value === 'string' || typeof value === 'number' ? value : undefined
+const coordinate = (value: unknown) =>
+  typeof value === 'number' ? value.toFixed(2) : 'N/A'
 
-const getCountryFlag = (countryCode: string | undefined) => {
-  if (!countryCode) return ''
+const InfoItem = memo(
+  ({ label, value }: { label: string; value?: unknown }) => (
+    <Box sx={{ mb: 0.7, display: 'flex', alignItems: 'flex-start' }}>
+      <Typography
+        variant="body2"
+        color="text.secondary"
+        sx={{ minwidth: 60, mr: 0.5, flexShrink: 0, textAlign: 'right' }}
+      >
+        {label}:
+      </Typography>
+      <Typography
+        variant="body2"
+        sx={{
+          ml: 0.5,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          wordBreak: 'break-word',
+          whiteSpace: 'normal',
+          flexGrow: 1,
+        }}
+      >
+        {displayValue(value) || 'Unknown'}
+      </Typography>
+    </Box>
+  ),
+)
+
+const getCountryFlag = (countryCode: unknown) => {
+  if (typeof countryCode !== 'string' || !countryCode) return ''
   const codePoints = countryCode
     .toUpperCase()
     .split('')
@@ -105,7 +112,7 @@ const IPInfoCardContainer = forwardRef<HTMLElement, React.PropsWithChildren>(
 export const IpInfoCard = () => {
   const { t } = useTranslation()
   const [showIp, setShowIp] = useState(false)
-  const [autoRefresh, setAutoRefresh] = useLocalStorage(
+  const [autoRefresh, setAutoRefresh] = useLocalStorage<boolean>(
     'ip-info-auto-refresh',
     true,
   )
@@ -130,6 +137,7 @@ export const IpInfoCard = () => {
   })
 
   const { data: ipInfo, error, isLoading, refetch: mutate } = useIPInfo()
+  const asn = displayValue(ipInfo?.asn)
 
   const onCountdownTick = useEffectEvent(async () => {
     const now = Date.now()
@@ -298,7 +306,7 @@ export const IpInfoCard = () => {
                     maxWidth: '100%',
                   }}
                 >
-                  {ipInfo?.country ||
+                  {displayValue(ipInfo?.country) ||
                     t('home.components.ipInfo.labels.unknown')}
                 </Typography>
               </Box>
@@ -330,7 +338,7 @@ export const IpInfoCard = () => {
                       wordBreak: 'break-all',
                     }}
                   >
-                    {showIp ? ipInfo?.ip : '••••••••••'}
+                    {showIp ? displayValue(ipInfo?.ip) : '••••••••••'}
                   </Typography>
                   <IconButton size="small" onClick={toggleShowIp}>
                     {showIp ? (
@@ -344,7 +352,7 @@ export const IpInfoCard = () => {
 
               <InfoItem
                 label={t('home.components.ipInfo.labels.asn')}
-                value={ipInfo?.asn ? `AS${ipInfo.asn}` : 'N/A'}
+                value={asn ? `AS${asn}` : 'N/A'}
               />
             </Box>
 
@@ -359,7 +367,10 @@ export const IpInfoCard = () => {
               />
               <InfoItem
                 label={t('home.components.ipInfo.labels.location')}
-                value={[ipInfo?.city, ipInfo?.region]
+                value={[
+                  displayValue(ipInfo?.city),
+                  displayValue(ipInfo?.region),
+                ]
                   .filter(Boolean)
                   .join(', ')}
               />
@@ -410,7 +421,7 @@ export const IpInfoCard = () => {
                 whiteSpace: 'nowrap',
               }}
             >
-              {`${ipInfo?.country_code ?? 'N/A'}, ${ipInfo?.longitude?.toFixed(2) ?? 'N/A'}, ${ipInfo?.latitude?.toFixed(2) ?? 'N/A'}`}
+              {`${displayValue(ipInfo?.country_code) ?? 'N/A'}, ${coordinate(ipInfo?.longitude)}, ${coordinate(ipInfo?.latitude)}`}
             </Typography>
           </Box>
         </Box>

@@ -32,8 +32,15 @@ export const getWebdavStatus = (signature: string): WebdavStatus => {
   if (!raw) return 'unknown'
 
   try {
-    const data = JSON.parse(raw) as Partial<WebdavStatusCache>
-    if (!data || data.signature !== signature) return 'unknown'
+    const data: unknown = JSON.parse(raw)
+    if (
+      !data ||
+      typeof data !== 'object' ||
+      !('signature' in data) ||
+      data.signature !== signature ||
+      !('status' in data)
+    )
+      return 'unknown'
     return data.status === 'ready' || data.status === 'failed'
       ? data.status
       : 'unknown'

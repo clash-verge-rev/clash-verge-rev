@@ -159,7 +159,7 @@ export const BaseSearchBox = ({
   const handleChangeText = (
     e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
-    const nextText = e.target?.value ?? ''
+    const nextText = e.target.value
     setText(nextText)
     emitSearch({
       text: nextText,
