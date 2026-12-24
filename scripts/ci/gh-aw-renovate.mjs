@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
@@ -66,6 +66,19 @@ function git(...args) {
   return execFileSync('git', args, { encoding: 'utf8' })
 }
 
+function requireCommit(sha) {
+  if (!/^[a-f0-9]{40}$/i.test(sha)) {
+    throw new Error(`Invalid commit SHA: ${sha}`)
+  }
+  try {
+    git('cat-file', '-e', `${sha}^{commit}`)
+  } catch {
+    throw new Error(
+      `Commit ${sha} is not available locally; fetch the base and pull request history before inspecting the update`,
+    )
+  }
+}
+
 function commitPayload(repository, branch, head) {
   const entries = git('diff', '--cached', '--name-status', '--no-renames', '-z')
     .split('\0')
@@ -108,7 +121,35 @@ if (
 ) {
   const [command, base, head] = process.argv.slice(2)
   if (command === 'inspect') {
-    const mergeBase = git('merge-base', base, head).trim()
+    requireCommit(base)
+    requireCommit(head)
+    const mergeResult = spawnSync('git', ['merge-base', '--all', base, head], {
+      encoding: 'utf8',
+    })
+    if (mergeResult.error) throw mergeResult.error
+    if (mergeResult.status === 1 && !mergeResult.stdout) {
+      throw new Error(
+        `Could not find a merge base between ${base} and ${head}; the histories are unrelated`,
+      )
+    }
+    if (mergeResult.status !== 0) {
+      throw new Error(
+        mergeResult.stderr ||
+          `git merge-base failed with status ${mergeResult.status}`,
+      )
+    }
+    const mergeBases = mergeResult.stdout.trim().split(/\r?\n/).filter(Boolean)
+    if (mergeBases.length === 0) {
+      throw new Error(
+        `Could not find a merge base between ${base} and ${head}; the histories are unrelated`,
+      )
+    }
+    if (mergeBases.length > 1) {
+      throw new Error(
+        `Found multiple merge bases between ${base} and ${head}; refusing to inspect an ambiguous history`,
+      )
+    }
+    const [mergeBase] = mergeBases
     const files = git('diff', '--name-only', '-z', mergeBase, head)
       .split('\0')
       .filter(Boolean)

@@ -26,10 +26,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
-          fetch-depth: 20
+          fetch-depth: 50
           fetch-tags: false
           show-progress: true
           persist-credentials: false
+      - name: Fetch pull request head
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          git fetch --no-tags --depth 50 origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pull/${PR_NUMBER}/head"
       - name: Install pnpm
         uses: pnpm/action-setup@v6
         with:
