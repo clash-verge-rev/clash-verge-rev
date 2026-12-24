@@ -20,8 +20,8 @@ use tokio::fs;
 
 use super::handle;
 use anyhow::Result;
-use std::borrow::Cow;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Duration;
 use tauri::{
@@ -35,6 +35,17 @@ mod menu_def;
 #[cfg(target_os = "macos")]
 mod speed_task;
 use menu_def::{MenuIds, MenuTexts};
+
+#[cfg(windows)]
+use tray_icon::Icon as TrayImage;
+#[cfg(not(windows))]
+type TrayImage = Image<'static>;
+
+#[cfg(windows)]
+fn set_windows_icon(tray: &TrayIcon, icon: TrayImage) -> tauri::Result<()> {
+    tray.with_inner_tray_icon(move |inner| inner.set_icon(Some(icon)))??;
+    Ok(())
+}
 
 // TODO: 是否需要将可变菜单抽离存储起来，后续直接更新对应菜单实例，无需重新创建菜单(待考虑)
 
@@ -54,9 +65,14 @@ fn tray_image(bytes: &[u8]) -> tauri::Result<Image<'static>> {
     Ok(Image::new_owned(rgba, image.width(), height))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn tray_image(bytes: &[u8]) -> tauri::Result<Image<'static>> {
     Image::from_bytes(bytes)
+}
+
+#[cfg(windows)]
+fn tray_image(bytes: &[u8]) -> tauri::Result<TrayImage> {
+    Image::from_bytes(bytes)?.try_into()
 }
 
 type ProxyMenuItem = (Option<Submenu<Wry>>, Vec<Box<dyn IsMenuItem<Wry>>>);
@@ -84,10 +100,11 @@ struct TrayMenuOptions<'a> {
 #[derive(Clone)]
 struct TrayState {}
 
+#[repr(u16)]
 enum IconKind {
-    Common,
-    SysProxy,
-    Tun,
+    Common = 33001,
+    SysProxy = 33002,
+    Tun = 33003,
 }
 
 pub struct Tray {
@@ -97,7 +114,7 @@ pub struct Tray {
 }
 
 impl TrayState {
-    async fn get_tray_icon(verge: &IVerge) -> Cow<'_, [u8]> {
+    async fn get_tray_icon(verge: &IVerge) -> tauri::Result<TrayImage> {
         let tun_mode = verge.enable_tun_mode.unwrap_or(false) && crate::core::runstate::RUN_STATE.state().tun_capable();
         let system_mode = verge.enable_system_proxy.unwrap_or(false);
         let kind = if tun_mode {
@@ -110,7 +127,7 @@ impl TrayState {
         Self::load_icon(verge, kind).await
     }
 
-    async fn load_icon(verge: &IVerge, kind: IconKind) -> Cow<'_, [u8]> {
+    async fn load_icon(verge: &IVerge, kind: IconKind) -> tauri::Result<TrayImage> {
         let (custom_enabled, icon_name) = match kind {
             IconKind::Common => (verge.common_tray_icon.unwrap_or(false), "common"),
             IconKind::SysProxy => (verge.sysproxy_tray_icon.unwrap_or(false), "sysproxy"),
@@ -119,36 +136,51 @@ impl TrayState {
 
         if custom_enabled
             && let Ok(Some(path)) = find_target_icons(icon_name)
-            && let Ok(data) = fs::read(path).await
+            && let Ok(icon) = Self::custom_icon(Path::new(&path)).await
         {
-            return Cow::Owned(data);
+            return Ok(icon);
         }
 
         Self::default_icon(verge, kind)
     }
 
-    #[allow(clippy::missing_const_for_fn)]
-    fn default_icon(verge: &IVerge, kind: IconKind) -> Cow<'_, [u8]> {
+    async fn custom_icon(path: &Path) -> tauri::Result<TrayImage> {
+        #[cfg(windows)]
+        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("ico"))
+            && let Ok(icon) = TrayImage::from_path(path, None)
+        {
+            return Ok(icon);
+        }
+        tray_image(&fs::read(path).await?)
+    }
+
+    #[cfg(all(windows, not(feature = "headless")))]
+    fn default_icon(_verge: &IVerge, kind: IconKind) -> tauri::Result<TrayImage> {
+        Ok(TrayImage::from_resource(kind as u16, None)?)
+    }
+
+    #[cfg(any(not(windows), feature = "headless"))]
+    fn default_icon(verge: &IVerge, kind: IconKind) -> tauri::Result<TrayImage> {
         #[cfg(target_os = "macos")]
         {
             let is_mono = verge.tray_icon.as_deref().unwrap_or("monochrome") == "monochrome";
             if is_mono {
-                return match kind {
-                    IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-mono.ico")),
-                    IconKind::SysProxy => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-sys-mono-new.ico")),
-                    IconKind::Tun => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-tun-mono-new.ico")),
-                };
+                return tray_image(match kind {
+                    IconKind::Common => include_bytes!("../../../icons/tray-icon-mono.ico"),
+                    IconKind::SysProxy => include_bytes!("../../../icons/tray-icon-sys-mono-new.ico"),
+                    IconKind::Tun => include_bytes!("../../../icons/tray-icon-tun-mono-new.ico"),
+                });
             }
         }
 
         #[cfg(not(target_os = "macos"))]
         let _ = verge;
 
-        match kind {
-            IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon.ico")),
-            IconKind::SysProxy => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-sys.ico")),
-            IconKind::Tun => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-tun.ico")),
-        }
+        tray_image(match kind {
+            IconKind::Common => include_bytes!("../../../icons/tray-icon.ico"),
+            IconKind::SysProxy => include_bytes!("../../../icons/tray-icon-sys.ico"),
+            IconKind::Tun => include_bytes!("../../../icons/tray-icon-tun.ico"),
+        })
     }
 }
 
@@ -295,16 +327,18 @@ impl Tray {
             return Ok(());
         };
 
-        let icon_bytes = TrayState::get_tray_icon(verge).await;
-
-        let icon = Some(tray_image(&icon_bytes)?);
+        let icon = TrayState::get_tray_icon(verge).await?;
+        #[cfg(windows)]
+        let result = set_windows_icon(&tray, icon);
+        #[cfg(not(windows))]
+        let icon = Some(icon);
         #[cfg(target_os = "macos")]
         let result = if verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome") {
             tray.set_icon_templated(icon)
         } else {
             tray.set_icon(icon)
         };
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         let result = tray.set_icon(icon);
         logging_error!(Type::Tray, result);
 
@@ -393,8 +427,7 @@ impl Tray {
 
         let verge = Config::verge().await.data_arc();
 
-        let icon_bytes = TrayState::get_tray_icon(&verge).await;
-        let icon = tray_image(&icon_bytes)?;
+        let icon = TrayState::get_tray_icon(&verge).await?;
 
         let builder = TrayIconBuilder::with_id(TRAY_ID);
         #[cfg(target_os = "macos")]
@@ -403,7 +436,7 @@ impl Tray {
         } else {
             builder.icon(icon)
         };
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         let builder = builder.icon(icon);
 
         #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -413,6 +446,8 @@ impl Tray {
         let builder = builder.show_menu_on_left_click(show_menu_on_left_click);
 
         let tray = builder.build(app_handle)?;
+        #[cfg(windows)]
+        logging_error!(Type::Tray, set_windows_icon(&tray, icon));
         tray.on_tray_icon_event(on_tray_icon_event);
         tray.on_menu_event(on_menu_event);
         Ok(())
