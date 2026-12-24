@@ -1220,6 +1220,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "tracing",
+ "tray-icon",
  "tristr",
  "warp",
  "windows 0.101.0",
