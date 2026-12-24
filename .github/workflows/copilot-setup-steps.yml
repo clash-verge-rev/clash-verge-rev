@@ -33,7 +33,7 @@ jobs:
       - name: Install gh-aw extension
         uses: github/gh-aw-actions/setup-cli@29b01478ccbdb65ea27177feaa565e847ff2c698 # v1.5.6
         with:
-          version: v1.5.5
+          version: v1.5.6
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@stable
         with:
