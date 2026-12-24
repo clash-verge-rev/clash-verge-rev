@@ -202,7 +202,7 @@ jobs:
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: '1.100.1'
+          toolchain: '1.101.0'
           targets: ${{ matrix.target }}
 
       - name: Rust Cache
@@ -307,7 +307,7 @@ jobs:
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: '1.100.1'
+          toolchain: '1.101.0'
           targets: ${{ matrix.target }}
 
       - name: Rust Cache
@@ -438,7 +438,7 @@ jobs:
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: '1.100.1'
+          toolchain: '1.101.0'
           targets: ${{ matrix.target }}
 
       - name: Rust Cache
