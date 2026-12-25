@@ -158,6 +158,16 @@ impl StoredService {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ServiceHealthKind {
+    Unknown,
+    Ready,
+    NotInstalled,
+    VersionMismatch,
+    Unavailable,
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::panic, reason = "tests assert by panicking")]
 mod tests {
@@ -347,14 +357,4 @@ mod tests {
 
         assert!(settled.tun_should_be_disabled(true));
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum ServiceHealthKind {
-    Unknown,
-    Ready,
-    NotInstalled,
-    VersionMismatch,
-    Unavailable,
 }

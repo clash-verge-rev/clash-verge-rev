@@ -66,10 +66,9 @@ pub const TRAY_ID: &str = "clash-verge-rev-tray";
 
 static TOOLTIP_VERSION: LazyLock<&'static str> = LazyLock::new(|| {
     let v = env!("CARGO_PKG_VERSION");
-    v.split_once('+').map_or_else(
-        || v,
-        |(main, rest)| Box::leak(format!("{main}+{}", rest.split('.').next().unwrap_or("")).into_boxed_str()),
-    )
+    v.split_once('+').map_or(v, |(main, rest)| {
+        Box::leak(format!("{main}+{}", rest.split('.').next().unwrap_or("")).into_boxed_str())
+    })
 });
 
 #[derive(Clone, Copy)]
