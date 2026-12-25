@@ -211,10 +211,16 @@ const MAX_SERVICE_BYPASS_LEN: usize = 8192;
 
 static SERVICE_PROXY_OPERATIONS: LazyLock<ServiceProxyOperations> = LazyLock::new(ServiceProxyOperations::new);
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AppliedServiceProxy {
+    proof: OwnerSessionProof,
+    proxy: MacosProxyConfig,
+}
+
 struct ServiceProxyOperations {
     guard: watch::Sender<Option<Arc<ServiceGuard>>>,
     guard_generation: AtomicU64,
-    operation_lock: Mutex<()>,
+    operation_lock: Mutex<Option<AppliedServiceProxy>>,
 }
 
 impl ServiceProxyOperations {
@@ -222,7 +228,7 @@ impl ServiceProxyOperations {
         Self {
             guard: watch::channel(None).0,
             guard_generation: AtomicU64::new(0),
-            operation_lock: Mutex::const_new(()),
+            operation_lock: Mutex::const_new(None),
         }
     }
 
@@ -260,7 +266,72 @@ impl ServiceProxyOperations {
         Fut: Future<Output = T>,
     {
         self.invalidate_guard();
-        self.run_service_operation(operation).await
+        let mut applied = self.operation_lock.lock().await;
+        *applied = None;
+        let result = operation().await;
+        drop(applied);
+        result
+    }
+
+    #[allow(
+        clippy::significant_drop_tightening,
+        reason = "the operation lock serializes the snapshot check and RPC with guard updates"
+    )]
+    async fn run_final_service_apply<ActiveProof, Proof, Snapshot, SnapshotFuture, Request, RequestFuture>(
+        &self,
+        drained: bool,
+        requested: &MacosProxyConfig,
+        active_proof: ActiveProof,
+        read_snapshot: Snapshot,
+        request: Request,
+    ) -> Result<()>
+    where
+        ActiveProof: FnOnce() -> Result<Proof>,
+        Proof: Borrow<OwnerSessionProof>,
+        Snapshot: FnOnce() -> SnapshotFuture,
+        SnapshotFuture: Future<Output = Option<sysproxy::ProxySnapshot>>,
+        Request: FnOnce(Proof) -> RequestFuture,
+        RequestFuture: Future<Output = Result<ProxyApplyOutcome>>,
+    {
+        self.invalidate_guard();
+        let mut applied = self.operation_lock.lock().await;
+        let proof = match active_proof() {
+            Ok(proof) => proof,
+            Err(error) => {
+                *applied = None;
+                return Err(error);
+            }
+        };
+        let already_owned = drained
+            && !matches!(requested, MacosProxyConfig::Disabled)
+            && applied
+                .as_ref()
+                .is_some_and(|current| current.proof == *proof.borrow() && current.proxy == *requested);
+        if already_owned {
+            let snapshot = read_snapshot().await;
+            if snapshot_matches_service_proxy(requested, snapshot.as_ref()) {
+                logging!(
+                    debug,
+                    Type::Core,
+                    "system proxy already matches desired state; skipping service reapply"
+                );
+                return Ok(());
+            }
+        }
+        *applied = None;
+        let owned_proof = proof.borrow().clone();
+        let outcome = request(proof).await?;
+        let recorded = drained
+            && matches!(outcome, ProxyApplyOutcome::Applied)
+            && !matches!(requested, MacosProxyConfig::Disabled);
+        service_apply_result(requested, outcome)?;
+        if recorded {
+            *applied = Some(AppliedServiceProxy {
+                proof: owned_proof,
+                proxy: requested.clone(),
+            });
+        }
+        Ok(())
     }
 
     async fn cancel_and_drain<F, Fut, T>(&self, cancel: F) -> (u64, T)
@@ -283,6 +354,10 @@ impl ServiceProxyOperations {
         .await
     }
 
+    #[allow(
+        clippy::significant_drop_tightening,
+        reason = "the operation lock serializes guard RPCs with final service mutations and ownership updates"
+    )]
     async fn run_guard_request<Mode, ActiveProof, Proof, Request, RequestFuture>(
         &self,
         captured_generation: u64,
@@ -299,17 +374,34 @@ impl ServiceProxyOperations {
         Request: FnOnce() -> RequestFuture,
         RequestFuture: Future<Output = Result<ProxyApplyOutcome>>,
     {
-        self.run_service_operation(|| async move {
-            if !guard_generation_is_current(&self.guard_generation, captured_generation)
-                || !is_service_mode()
-                || !active_proof().is_ok_and(|active| active.borrow() == captured_proof)
-            {
-                return Ok(false);
+        let mut applied = self.operation_lock.lock().await;
+        if !guard_generation_is_current(&self.guard_generation, captured_generation)
+            || !is_service_mode()
+            || !active_proof().is_ok_and(|active| active.borrow() == captured_proof)
+        {
+            return Ok(false);
+        }
+        let outcome = match request().await {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                *applied = None;
+                return Err(error);
             }
-            service_apply_result(requested, request().await?)?;
-            Ok(true)
-        })
-        .await
+        };
+        match outcome {
+            ProxyApplyOutcome::NotRequested => {}
+            ProxyApplyOutcome::Applied if !matches!(requested, MacosProxyConfig::Disabled) => {
+                *applied = Some(AppliedServiceProxy {
+                    proof: captured_proof.clone(),
+                    proxy: requested.clone(),
+                });
+            }
+            _ => {
+                *applied = None;
+            }
+        }
+        service_apply_result(requested, outcome)?;
+        Ok(true)
     }
 }
 
@@ -431,10 +523,11 @@ async fn apply_through_service<Drain, DrainFuture, Write, WriteFuture>(
 where
     Drain: FnOnce() -> DrainFuture,
     DrainFuture: Future<Output = bool>,
-    Write: FnOnce() -> WriteFuture,
+    Write: FnOnce(bool) -> WriteFuture,
     WriteFuture: Future<Output = Result<()>>,
 {
-    if !drain_local_guard().await {
+    let drained = drain_local_guard().await;
+    if !drained {
         // Its `networksetup` calls are separate from the service's one privileged transaction,
         // so a stale guard write may still land after ours.
         logging!(
@@ -443,7 +536,7 @@ where
             "the system proxy guard did not stop in time; writing through the service anyway"
         );
     }
-    write().await
+    write(drained).await
 }
 
 #[derive(Debug)]
@@ -500,11 +593,30 @@ pub async fn apply() -> Result<()> {
             let proxy = current_service_proxy_config(&verge).await?;
             apply_through_service(
                 || Sysopt::global().stop_proxy_guard(),
-                || async {
+                |drained| async move {
                     SERVICE_PROXY_OPERATIONS
-                        .run_final_service_operation(|| async {
-                            service_apply_result(&proxy, service::set_system_proxy_by_service(&proxy).await?)
-                        })
+                        .run_final_service_apply(
+                            drained,
+                            &proxy,
+                            service::active_service_session,
+                            || async {
+                                #[cfg(target_os = "macos")]
+                                {
+                                    tokio::task::spawn_blocking(sysproxy::Sysproxy::snapshot)
+                                        .await
+                                        .ok()
+                                        .and_then(Result::ok)
+                                }
+                                #[cfg(not(target_os = "macos"))]
+                                {
+                                    None
+                                }
+                            },
+                            |proof| {
+                                let proxy = &proxy;
+                                async move { service::set_system_proxy_by_service_with_session(proxy, &proof).await }
+                            },
+                        )
                         .await
                 },
             )
@@ -642,13 +754,9 @@ struct ServiceGuard {
     interval: Duration,
 }
 
-async fn refresh_guard_proxy(
-    requested: &MacosProxyConfig,
-    snapshot: Option<&sysproxy::ProxySnapshot>,
-    request: impl Future<Output = Result<ProxyApplyOutcome>>,
-) -> Result<ProxyApplyOutcome> {
+fn snapshot_matches_service_proxy(requested: &MacosProxyConfig, snapshot: Option<&sysproxy::ProxySnapshot>) -> bool {
     // The service receipt compares the exact bypass list, not the set used by matches_global.
-    let matches = match (requested, snapshot) {
+    match (requested, snapshot) {
         (MacosProxyConfig::Global { host, port, bypass }, Some(os)) if os.bypass == *bypass => {
             os.matches_global(&sysproxy::Sysproxy {
                 host: host.clone(),
@@ -662,8 +770,15 @@ async fn refresh_guard_proxy(
             enable: true,
         }),
         _ => false,
-    };
-    if matches {
+    }
+}
+
+async fn refresh_guard_proxy(
+    requested: &MacosProxyConfig,
+    snapshot: Option<&sysproxy::ProxySnapshot>,
+    request: impl Future<Output = Result<ProxyApplyOutcome>>,
+) -> Result<ProxyApplyOutcome> {
+    if snapshot_matches_service_proxy(requested, snapshot) {
         Ok(ProxyApplyOutcome::NotRequested)
     } else {
         request.await
@@ -1098,6 +1213,212 @@ mod tests {
         assert!(operations.record_if_current(generation, || true).await);
     }
 
+    #[tokio::test]
+    async fn service_apply_skips_rpc_only_when_owned_session_and_snapshot_match() {
+        async fn apply(
+            ops: &ServiceProxyOperations,
+            drained: bool,
+            session: Option<&OwnerSessionProof>,
+            target: &MacosProxyConfig,
+            snapshot: Option<&sysproxy::ProxySnapshot>,
+            outcome: Result<ProxyApplyOutcome, &'static str>,
+        ) -> (bool, bool) {
+            let mut called = false;
+            let result = ops
+                .run_final_service_apply(
+                    drained,
+                    target,
+                    || session.ok_or_else(|| anyhow::anyhow!("inactive")),
+                    || async { snapshot.cloned() },
+                    |_| {
+                        called = true;
+                        async move { outcome.map_err(|msg| anyhow::anyhow!(msg)) }
+                    },
+                )
+                .await;
+            (called, result.is_ok())
+        }
+
+        async fn guard(
+            ops: &ServiceProxyOperations,
+            session: &OwnerSessionProof,
+            target: &MacosProxyConfig,
+            outcome: ProxyApplyOutcome,
+        ) -> bool {
+            let generation = ops.invalidate_guard();
+            ops.run_guard_request(
+                generation,
+                session,
+                target,
+                || true,
+                || Ok(session),
+                || async { Ok(outcome) },
+            )
+            .await
+            .is_ok()
+        }
+
+        let snapshot_for = |port| {
+            let ep = sysproxy::ProxyEndpoint {
+                host: "127.0.0.1".to_owned(),
+                port,
+                enable: true,
+                switched_on: true,
+            };
+            sysproxy::ProxySnapshot {
+                http: ep.clone(),
+                https: ep.clone(),
+                socks: ep,
+                bypass: "localhost".to_owned(),
+                ..Default::default()
+            }
+        };
+        let target = MacosProxyConfig::Global {
+            host: "127.0.0.1".to_owned(),
+            port: 7897,
+            bypass: "localhost".to_owned(),
+        };
+        let other = MacosProxyConfig::Global {
+            host: "127.0.0.1".to_owned(),
+            port: 7898,
+            bypass: "localhost".to_owned(),
+        };
+        let matching = snapshot_for(7897);
+        let other_matching = snapshot_for(7898);
+        let mut drifted = matching.clone();
+        drifted.https.enable = false;
+
+        let s1 = proof(1, "s1");
+        let s2 = proof(2, "s2");
+        let applied = || Ok(ProxyApplyOutcome::Applied);
+        let fallback = || {
+            Ok(ProxyApplyOutcome::DirectFallback {
+                message: "fallback".to_owned(),
+            })
+        };
+        let ops = ServiceProxyOperations::new();
+
+        assert_eq!(
+            apply(&ops, true, Some(&s1), &target, Some(&matching), applied()).await,
+            (true, true)
+        );
+        assert_eq!(
+            apply(&ops, true, Some(&s1), &target, Some(&matching), applied()).await,
+            (false, true)
+        );
+        assert_eq!(
+            apply(&ops, false, Some(&s1), &target, Some(&matching), applied()).await,
+            (true, true)
+        );
+        assert_eq!(
+            apply(&ops, true, Some(&s1), &target, Some(&matching), applied()).await,
+            (true, true)
+        );
+        assert_eq!(
+            apply(&ops, true, Some(&s1), &target, None, applied()).await,
+            (true, true)
+        );
+        assert_eq!(
+            apply(&ops, true, Some(&s1), &target, Some(&drifted), applied()).await,
+            (true, true)
+        );
+        assert_eq!(
+            apply(&ops, true, Some(&s1), &other, Some(&other_matching), applied()).await,
+            (true, true)
+        );
+
+        let generation = ops.invalidate_guard();
+        assert_eq!(
+            apply(&ops, true, None, &target, Some(&matching), applied()).await,
+            (false, false)
+        );
+        assert!(!guard_generation_is_current(&ops.guard_generation, generation));
+        assert_eq!(
+            apply(&ops, true, Some(&s1), &other, Some(&other_matching), applied()).await,
+            (true, true)
+        );
+
+        assert_eq!(
+            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
+            (true, true)
+        );
+        assert_eq!(
+            apply(&ops, true, Some(&s2), &target, Some(&drifted), Err("ipc")).await,
+            (true, false)
+        );
+        assert_eq!(
+            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
+            (true, true)
+        );
+        assert_eq!(
+            apply(&ops, true, Some(&s2), &target, Some(&drifted), fallback()).await,
+            (true, false)
+        );
+        assert_eq!(
+            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
+            (true, true)
+        );
+
+        assert!(guard(&ops, &s2, &target, ProxyApplyOutcome::NotRequested).await);
+        assert_eq!(
+            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
+            (false, true)
+        );
+        assert!(
+            !guard(
+                &ops,
+                &s2,
+                &target,
+                ProxyApplyOutcome::DirectFallback {
+                    message: "f".to_owned()
+                }
+            )
+            .await
+        );
+        assert!(guard(&ops, &s2, &target, ProxyApplyOutcome::Applied).await);
+        assert_eq!(
+            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
+            (false, true)
+        );
+        assert!(
+            !guard(
+                &ops,
+                &s2,
+                &target,
+                ProxyApplyOutcome::DirectFallback {
+                    message: "f".to_owned()
+                }
+            )
+            .await
+        );
+        assert_eq!(
+            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
+            (true, true)
+        );
+
+        assert_eq!(
+            apply(
+                &ops,
+                true,
+                Some(&s2),
+                &MacosProxyConfig::Disabled,
+                Some(&matching),
+                applied()
+            )
+            .await,
+            (true, true)
+        );
+        assert_eq!(
+            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
+            (true, true)
+        );
+        ops.run_final_service_operation(|| async {}).await;
+        assert_eq!(
+            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
+            (true, true)
+        );
+    }
+
     async fn record_service_apply(drained: bool, write_succeeds: bool) -> (Vec<&'static str>, bool) {
         let calls = Mutex::new(Vec::new());
         let result = super::apply_through_service(
@@ -1105,7 +1426,8 @@ mod tests {
                 calls.lock().push("drain");
                 async move { drained }
             },
-            || {
+            |seen_drained| {
+                assert_eq!(seen_drained, drained);
                 calls.lock().push("write");
                 async move {
                     if write_succeeds {
