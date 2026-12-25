@@ -1445,6 +1445,28 @@ pub(super) async fn set_system_proxy_by_service_with_session(
     response.data.context("Clash Verge Service 未返回系统代理结果")
 }
 
+pub(super) async fn verify_service_session_active(session: &OwnerSessionProof) -> Result<()> {
+    let credentials = current_owner_credentials()?;
+    let response = clash_verge_service_ipc::get_status(&credentials)
+        .await
+        .context("failed to connect to Clash Verge Service")?;
+    if response.code > 0 {
+        logging!(
+            warn,
+            Type::Service,
+            "service session verification rejected by service: code={}, {}",
+            response.code,
+            response.message
+        );
+        bail!(response.message);
+    }
+    let status = response.data.context("Clash Verge Service omitted status data")?;
+    if !session_matches_status(session, status.is_active, status.active_generation) {
+        bail!("service owner session is no longer active");
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct OwnerRecoveryPolicy {
     reset_system_proxy: bool,

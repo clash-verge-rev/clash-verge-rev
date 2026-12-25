@@ -277,12 +277,22 @@ impl ServiceProxyOperations {
         clippy::significant_drop_tightening,
         reason = "the operation lock serializes the snapshot check and RPC with guard updates"
     )]
-    async fn run_final_service_apply<ActiveProof, Proof, Snapshot, SnapshotFuture, Request, RequestFuture>(
+    async fn run_final_service_apply<
+        ActiveProof,
+        Proof,
+        Snapshot,
+        SnapshotFuture,
+        VerifySession,
+        VerifySessionFuture,
+        Request,
+        RequestFuture,
+    >(
         &self,
         drained: bool,
         requested: &MacosProxyConfig,
         active_proof: ActiveProof,
         read_snapshot: Snapshot,
+        verify_session: VerifySession,
         request: Request,
     ) -> Result<()>
     where
@@ -290,6 +300,8 @@ impl ServiceProxyOperations {
         Proof: Borrow<OwnerSessionProof>,
         Snapshot: FnOnce() -> SnapshotFuture,
         SnapshotFuture: Future<Output = Option<sysproxy::ProxySnapshot>>,
+        VerifySession: FnOnce(OwnerSessionProof) -> VerifySessionFuture,
+        VerifySessionFuture: Future<Output = Result<()>>,
         Request: FnOnce(Proof) -> RequestFuture,
         RequestFuture: Future<Output = Result<ProxyApplyOutcome>>,
     {
@@ -302,14 +314,19 @@ impl ServiceProxyOperations {
                 return Err(error);
             }
         };
+        let owned_proof = proof.borrow().clone();
         let already_owned = drained
             && !matches!(requested, MacosProxyConfig::Disabled)
             && applied
                 .as_ref()
-                .is_some_and(|current| current.proof == *proof.borrow() && current.proxy == *requested);
+                .is_some_and(|current| current.proof == owned_proof && current.proxy == *requested);
         if already_owned {
             let snapshot = read_snapshot().await;
             if snapshot_matches_service_proxy(requested, snapshot.as_ref()) {
+                if let Err(error) = verify_session(owned_proof).await {
+                    *applied = None;
+                    return Err(error);
+                }
                 logging!(
                     debug,
                     Type::Core,
@@ -319,7 +336,6 @@ impl ServiceProxyOperations {
             }
         }
         *applied = None;
-        let owned_proof = proof.borrow().clone();
         let outcome = request(proof).await?;
         let recorded = drained
             && matches!(outcome, ProxyApplyOutcome::Applied)
@@ -612,6 +628,7 @@ pub async fn apply() -> Result<()> {
                                     None
                                 }
                             },
+                            |proof| async move { service::verify_service_session_active(&proof).await },
                             |proof| {
                                 let proxy = &proxy;
                                 async move { service::set_system_proxy_by_service_with_session(proxy, &proof).await }
@@ -754,10 +771,17 @@ struct ServiceGuard {
     interval: Duration,
 }
 
+const fn endpoint_is_cleared(endpoint: &sysproxy::ProxyEndpoint) -> bool {
+    !endpoint.switched_on && !endpoint.enable && endpoint.host.is_empty() && endpoint.port == 0
+}
+
 fn snapshot_matches_service_proxy(requested: &MacosProxyConfig, snapshot: Option<&sysproxy::ProxySnapshot>) -> bool {
-    // The service receipt compares the exact bypass list, not the set used by matches_global.
+    // #8729, #9087: the service receipt matches exact bypass and cleared inactive fields,
+    // not only the effective endpoints checked by matches_global/matches_pac.
     match (requested, snapshot) {
-        (MacosProxyConfig::Global { host, port, bypass }, Some(os)) if os.bypass == *bypass => {
+        (MacosProxyConfig::Global { host, port, bypass }, Some(os))
+            if os.bypass == *bypass && !os.auto.enable && os.auto.url.is_empty() =>
+        {
             os.matches_global(&sysproxy::Sysproxy {
                 host: host.clone(),
                 port: *port,
@@ -765,10 +789,17 @@ fn snapshot_matches_service_proxy(requested: &MacosProxyConfig, snapshot: Option
                 enable: true,
             })
         }
-        (MacosProxyConfig::Pac { url }, Some(os)) if os.bypass.is_empty() => os.matches_pac(&sysproxy::Autoproxy {
-            url: url.clone(),
-            enable: true,
-        }),
+        (MacosProxyConfig::Pac { url }, Some(os))
+            if os.bypass.is_empty()
+                && endpoint_is_cleared(&os.http)
+                && endpoint_is_cleared(&os.https)
+                && endpoint_is_cleared(&os.socks) =>
+        {
+            os.matches_pac(&sysproxy::Autoproxy {
+                url: url.clone(),
+                enable: true,
+            })
+        }
         _ => false,
     }
 }
@@ -1126,6 +1157,9 @@ mod tests {
             global.bypass = bypass.to_owned();
             assert!(rpc_called(&target, Some(&global)).await, "{bypass}");
         }
+        global.bypass = "localhost,example.org".to_owned();
+        global.auto.url = "http://127.0.0.1:3333/commands/pac".to_owned();
+        assert!(rpc_called(&target, Some(&global)).await);
 
         let url = "http://127.0.0.1:3333/commands/pac";
         let pac = MacosProxyConfig::Pac { url: url.to_owned() };
@@ -1138,6 +1172,12 @@ mod tests {
             ..Default::default()
         };
         assert!(!rpc_called(&pac, Some(&auto)).await);
+        auto.http.host = "127.0.0.1".to_owned();
+        assert!(rpc_called(&pac, Some(&auto)).await);
+        auto.http.host.clear();
+        auto.https.port = 7897;
+        assert!(rpc_called(&pac, Some(&auto)).await);
+        auto.https.port = 0;
         auto.bypass = " ".to_owned();
         assert!(rpc_called(&pac, Some(&auto)).await);
         assert!(rpc_called(&pac, None).await);
@@ -1221,8 +1261,10 @@ mod tests {
             session: Option<&OwnerSessionProof>,
             target: &MacosProxyConfig,
             snapshot: Option<&sysproxy::ProxySnapshot>,
+            session_check: Result<(), &'static str>,
             outcome: Result<ProxyApplyOutcome, &'static str>,
-        ) -> (bool, bool) {
+        ) -> (bool, bool, bool) {
+            let mut verified = false;
             let mut called = false;
             let result = ops
                 .run_final_service_apply(
@@ -1231,12 +1273,16 @@ mod tests {
                     || session.ok_or_else(|| anyhow::anyhow!("inactive")),
                     || async { snapshot.cloned() },
                     |_| {
+                        verified = true;
+                        async move { session_check.map_err(|msg| anyhow::anyhow!(msg)) }
+                    },
+                    |_| {
                         called = true;
                         async move { outcome.map_err(|msg| anyhow::anyhow!(msg)) }
                     },
                 )
                 .await;
-            (called, result.is_ok())
+            (verified, called, result.is_ok())
         }
 
         async fn guard(
@@ -1287,6 +1333,8 @@ mod tests {
         let other_matching = snapshot_for(7898);
         let mut drifted = matching.clone();
         drifted.https.enable = false;
+        let mut disabled_pac_url_drift = matching.clone();
+        disabled_pac_url_drift.auto.url = "http://127.0.0.1:3333/commands/pac".to_owned();
 
         let s1 = proof(1, "s1");
         let s2 = proof(2, "s2");
@@ -1299,70 +1347,100 @@ mod tests {
         let ops = ServiceProxyOperations::new();
 
         assert_eq!(
-            apply(&ops, true, Some(&s1), &target, Some(&matching), applied()).await,
-            (true, true)
+            apply(&ops, true, Some(&s1), &target, Some(&matching), Ok(()), applied()).await,
+            (false, true, true)
         );
         assert_eq!(
-            apply(&ops, true, Some(&s1), &target, Some(&matching), applied()).await,
-            (false, true)
+            apply(&ops, true, Some(&s1), &target, Some(&matching), Ok(()), applied()).await,
+            (true, false, true)
         );
         assert_eq!(
-            apply(&ops, false, Some(&s1), &target, Some(&matching), applied()).await,
-            (true, true)
+            apply(
+                &ops,
+                true,
+                Some(&s1),
+                &target,
+                Some(&matching),
+                Err("ipc unavailable"),
+                applied()
+            )
+            .await,
+            (true, false, false)
         );
         assert_eq!(
-            apply(&ops, true, Some(&s1), &target, Some(&matching), applied()).await,
-            (true, true)
+            apply(&ops, true, Some(&s1), &target, Some(&matching), Ok(()), applied()).await,
+            (false, true, true)
         );
         assert_eq!(
-            apply(&ops, true, Some(&s1), &target, None, applied()).await,
-            (true, true)
+            apply(
+                &ops,
+                true,
+                Some(&s1),
+                &target,
+                Some(&disabled_pac_url_drift),
+                Ok(()),
+                applied()
+            )
+            .await,
+            (false, true, true)
         );
         assert_eq!(
-            apply(&ops, true, Some(&s1), &target, Some(&drifted), applied()).await,
-            (true, true)
+            apply(&ops, false, Some(&s1), &target, Some(&matching), Ok(()), applied()).await,
+            (false, true, true)
         );
         assert_eq!(
-            apply(&ops, true, Some(&s1), &other, Some(&other_matching), applied()).await,
-            (true, true)
+            apply(&ops, true, Some(&s1), &target, Some(&matching), Ok(()), applied()).await,
+            (false, true, true)
+        );
+        assert_eq!(
+            apply(&ops, true, Some(&s1), &target, None, Ok(()), applied()).await,
+            (false, true, true)
+        );
+        assert_eq!(
+            apply(&ops, true, Some(&s1), &target, Some(&drifted), Ok(()), applied()).await,
+            (false, true, true)
+        );
+        assert_eq!(
+            apply(&ops, true, Some(&s1), &other, Some(&other_matching), Ok(()), applied()).await,
+            (false, true, true)
         );
 
         let generation = ops.invalidate_guard();
         assert_eq!(
-            apply(&ops, true, None, &target, Some(&matching), applied()).await,
-            (false, false)
+            apply(&ops, true, None, &target, Some(&matching), Ok(()), applied()).await,
+            (false, false, false)
         );
         assert!(!guard_generation_is_current(&ops.guard_generation, generation));
         assert_eq!(
-            apply(&ops, true, Some(&s1), &other, Some(&other_matching), applied()).await,
-            (true, true)
+            apply(&ops, true, Some(&s1), &other, Some(&other_matching), Ok(()), applied()).await,
+            (false, true, true)
         );
 
         assert_eq!(
-            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
-            (true, true)
+            apply(&ops, true, Some(&s2), &target, Some(&matching), Ok(()), applied()).await,
+            (false, true, true)
         );
         assert_eq!(
-            apply(&ops, true, Some(&s2), &target, Some(&drifted), Err("ipc")).await,
-            (true, false)
+            apply(&ops, true, Some(&s2), &target, Some(&drifted), Ok(()), Err("ipc")).await,
+            (false, true, false)
         );
         assert_eq!(
-            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
-            (true, true)
+            apply(&ops, true, Some(&s2), &target, Some(&matching), Ok(()), applied()).await,
+            (false, true, true)
         );
         assert_eq!(
-            apply(&ops, true, Some(&s2), &target, Some(&drifted), fallback()).await,
-            (true, false)
+            apply(&ops, true, Some(&s2), &target, Some(&drifted), Ok(()), fallback()).await,
+            (false, true, false)
         );
         assert_eq!(
-            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
-            (true, true)
+            apply(&ops, true, Some(&s2), &target, Some(&matching), Ok(()), applied()).await,
+            (false, true, true)
         );
 
         assert!(guard(&ops, &s2, &target, ProxyApplyOutcome::NotRequested).await);
         assert_eq!(
-            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
-            (false, true)
+            apply(&ops, true, Some(&s2), &target, Some(&matching), Ok(()), applied()).await,
+            (true, false, true)
         );
         assert!(
             !guard(
@@ -1377,8 +1455,8 @@ mod tests {
         );
         assert!(guard(&ops, &s2, &target, ProxyApplyOutcome::Applied).await);
         assert_eq!(
-            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
-            (false, true)
+            apply(&ops, true, Some(&s2), &target, Some(&matching), Ok(()), applied()).await,
+            (true, false, true)
         );
         assert!(
             !guard(
@@ -1392,8 +1470,8 @@ mod tests {
             .await
         );
         assert_eq!(
-            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
-            (true, true)
+            apply(&ops, true, Some(&s2), &target, Some(&matching), Ok(()), applied()).await,
+            (false, true, true)
         );
 
         assert_eq!(
@@ -1403,19 +1481,20 @@ mod tests {
                 Some(&s2),
                 &MacosProxyConfig::Disabled,
                 Some(&matching),
+                Ok(()),
                 applied()
             )
             .await,
-            (true, true)
+            (false, true, true)
         );
         assert_eq!(
-            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
-            (true, true)
+            apply(&ops, true, Some(&s2), &target, Some(&matching), Ok(()), applied()).await,
+            (false, true, true)
         );
         ops.run_final_service_operation(|| async {}).await;
         assert_eq!(
-            apply(&ops, true, Some(&s2), &target, Some(&matching), applied()).await,
-            (true, true)
+            apply(&ops, true, Some(&s2), &target, Some(&matching), Ok(()), applied()).await,
+            (false, true, true)
         );
     }
 
