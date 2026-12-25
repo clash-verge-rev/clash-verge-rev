@@ -131,7 +131,7 @@ async fn coalescing_preserves_one_pending_batch_through_a_panic() -> TestResult 
             let _ = panicked.send(());
         },
     );
-    let mut driver = Box::pin(driver);
+    let mut driver = std::pin::pin!(driver);
 
     assert!(futures::poll!(driver.as_mut()).is_pending());
     job.request();

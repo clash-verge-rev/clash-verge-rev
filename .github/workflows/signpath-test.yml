@@ -21,7 +21,7 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: '1.100.1'
+          toolchain: '1.101.0'
           targets: x86_64-pc-windows-msvc
 
       - name: Install Node
