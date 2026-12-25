@@ -1,0 +1,101 @@
+name: Upgrade agentic workflows
+
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renovate-gh-aw-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  upgrade:
+    if: >-
+      github.actor == 'renovate[bot]' &&
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'renovate/gh-aw'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 50
+          fetch-tags: false
+          show-progress: true
+          persist-credentials: false
+      - name: Fetch pull request head
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          git fetch --no-tags --depth 50 origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pull/${PR_NUMBER}/head"
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          run_install: false
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26.15.1'
+          cache: 'pnpm'
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Validate Renovate update
+        id: update
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node scripts/ci/gh-aw-renovate.mjs inspect "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          cp scripts/ci/gh-aw-renovate.mjs "$RUNNER_TEMP/gh-aw-renovate.mjs"
+      - name: Verify action tag and install matching CLI
+        env:
+          VERSION: ${{ steps.update.outputs.version }}
+          ACTION_SHA: ${{ steps.update.outputs.sha }}
+          XDG_DATA_HOME: ${{ runner.temp }}/gh-aw-data
+          XDG_STATE_HOME: ${{ runner.temp }}/gh-aw-state
+        run: |
+          test "$(gh api "repos/github/gh-aw-actions/commits/$VERSION" --jq .sha)" = "$ACTION_SHA"
+          mkdir -p "$RUNNER_TEMP/gh-aw"
+          gh release download "$VERSION" --repo github/gh-aw --dir "$RUNNER_TEMP/gh-aw" \
+            --pattern linux-amd64 --pattern checksums.txt
+          cd "$RUNNER_TEMP/gh-aw"
+          grep -E '^[0-9a-f]{64}  linux-amd64$' checksums.txt | sha256sum --check
+          mv linux-amd64 gh-aw
+          chmod +x gh-aw
+          gh extension install .
+          gh aw version | grep -F "$VERSION"
+      - name: Upgrade agentic workflows
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          VERSION: ${{ steps.update.outputs.version }}
+          ACTION_SHA: ${{ steps.update.outputs.sha }}
+          XDG_DATA_HOME: ${{ runner.temp }}/gh-aw-data
+          XDG_STATE_HOME: ${{ runner.temp }}/gh-aw-state
+        run: |
+          git switch -c "$HEAD_REF" "$HEAD_SHA"
+          node "$RUNNER_TEMP/gh-aw-renovate.mjs" update "$VERSION"
+          gh aw upgrade --skip-extension-upgrade --yes
+          gh aw version | grep -F "$VERSION"
+          node "$RUNNER_TEMP/gh-aw-renovate.mjs" verify "$VERSION" "$ACTION_SHA"
+          git diff --check
+      - name: Commit upgrade
+        env:
+          GH_TOKEN: ${{ secrets.GH_AW_UPGRADE_TOKEN }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test -n "$GH_TOKEN"
+          git add -A
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          node "$RUNNER_TEMP/gh-aw-renovate.mjs" commit-payload "$HEAD_REF" "$HEAD_SHA" > "$RUNNER_TEMP/commit.json"
+          gh api graphql --input "$RUNNER_TEMP/commit.json" --jq '.data.createCommitOnBranch.commit.oid'
