@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -104,14 +105,73 @@ const buildResourcesFile = (namespaces) => {
   ])
 }
 
+const getLineEndings = async (outputs) => {
+  let hasGit = true
+  try {
+    await fs.access(path.join(ROOT_DIR, '.git'))
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    hasGit = false
+  }
+
+  const paths = outputs.map((output) =>
+    path.relative(ROOT_DIR, output).split(path.sep).join('/'),
+  )
+  const tracked = hasGit
+    ? new Set(
+        execFileSync('git', ['ls-files', '--cached', '-z', '--', ...paths], {
+          cwd: ROOT_DIR,
+          encoding: 'utf8',
+        }).split('\0'),
+      )
+    : new Set()
+
+  return Promise.all(
+    outputs.map(async (output, index) => {
+      let content
+      if (tracked.has(paths[index])) {
+        content = execFileSync(
+          'git',
+          ['cat-file', '--filters', `:${paths[index]}`],
+          {
+            cwd: ROOT_DIR,
+            encoding: 'utf8',
+            maxBuffer: Infinity,
+          },
+        )
+      } else {
+        try {
+          content = await fs.readFile(output, 'utf8')
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error
+          content = ''
+        }
+      }
+      return content.match(/\r?\n/)?.[0] ?? '\n'
+    }),
+  )
+}
+
 const main = async () => {
   const namespaces = await loadNamespaceJson()
   const keys = namespaces.flatMap(({ name, json }) => flattenKeys(json, name))
   const keysContent = buildKeysFile(keys)
   const resourcesContent = buildResourcesFile(namespaces)
+  const [keysLineEnding, resourcesLineEnding] = await getLineEndings([
+    KEY_OUTPUT,
+    RESOURCE_OUTPUT,
+  ])
   await fs.mkdir(path.dirname(KEY_OUTPUT), { recursive: true })
-  await fs.writeFile(KEY_OUTPUT, keysContent, 'utf8')
-  await fs.writeFile(RESOURCE_OUTPUT, resourcesContent, 'utf8')
+  await fs.writeFile(
+    KEY_OUTPUT,
+    keysContent.replaceAll('\n', keysLineEnding),
+    'utf8',
+  )
+  await fs.writeFile(
+    RESOURCE_OUTPUT,
+    resourcesContent.replaceAll('\n', resourcesLineEnding),
+    'utf8',
+  )
   console.log(`Generated ${keys.length} translation keys.`)
 }
 
