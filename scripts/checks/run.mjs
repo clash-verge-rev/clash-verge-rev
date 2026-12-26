@@ -4,6 +4,7 @@ import { parseArgs } from 'node:util'
 
 import { frontendScope } from './frontend.mjs'
 import { changedPaths, pendingPaths, runPush, stagedPaths } from './hooks.mjs'
+import { runWithReceipt } from './receipt.mjs'
 import {
   checkBoundaries,
   checkPlatforms,
@@ -42,7 +43,8 @@ function main(action, args) {
           },
         )
       if (checks.contract) make('contract-check')
-      if (checks.rust.length) validate(plan(workspace(), checks.rust))
+      if (checks.rust.length)
+        validate(plan(workspace(), checks.rust), { push: true, isolated })
       if (checks.frontend)
         make(
           '--allow-private',
@@ -110,7 +112,10 @@ function main(action, args) {
     else console.log(json)
     return
   }
-  validate(result, action === 'crates', values['dry-run'])
+  validate(result, {
+    cratesOnly: action === 'crates',
+    dryRun: values['dry-run'],
+  })
 }
 
 function runPackages(packages, task) {
@@ -128,22 +133,28 @@ function runPackages(packages, task) {
   if (failed.length) throw new Error(`${task} failed: ${failed.join(', ')}`)
 }
 
-function validate(result, cratesOnly, dryRun) {
-  function run(...task) {
-    console.log(`cargo make ${task.join(' ')}`)
-    if (!dryRun) make(...task)
-  }
+function validate(result, { cratesOnly, dryRun, push, isolated }) {
   if (!result.format) return console.log('No Rust changes')
   console.log(`Host: ${result.host}; other platforms require CI`)
-  if (!cratesOnly) run(result.formatTask)
-  if (result.boundaries) run('crate-boundaries')
+  if (result.full) console.log(`Full Rust validation: ${result.fullReason}`)
+  const tasks = []
+  if (!cratesOnly) tasks.push([result.formatTask])
+  if (result.boundaries) tasks.push(['crate-boundaries'])
   for (const pkg of result.crates) {
     if (result.unavailable.includes(pkg))
       console.log(`${pkg} requires Linux; not run`)
-    else run('crate-validate', pkg)
+    else tasks.push(['crate-validate', pkg])
   }
   if (!cratesOnly && result.localDesktop !== 'none')
-    run(`desktop-${result.localDesktop}`)
+    tasks.push([`desktop-${result.localDesktop}`])
+  function run() {
+    for (const task of tasks) {
+      console.log(`cargo make ${task.join(' ')}`)
+      if (!dryRun) make(...task)
+    }
+  }
+  if (dryRun || isolated || cratesOnly || process.env.CI) return run()
+  runWithReceipt(tasks, push, run)
 }
 
 try {
