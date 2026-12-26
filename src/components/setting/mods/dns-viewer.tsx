@@ -145,10 +145,10 @@ function parseHosts(str: string): NameserverPolicy {
   return result
 }
 
-function parseList(str: string): string[] {
+function parseList(str: string, separator = ','): string[] {
   if (!str?.trim()) return []
   return str
-    .split(',')
+    .split(separator)
     .map((item) => item.trim())
     .filter(Boolean)
 }
@@ -159,7 +159,7 @@ const DEFAULT_DNS_CONFIG = {
   'enhanced-mode': 'fake-ip' as 'fake-ip' | 'redir-host',
   'fake-ip-range': '198.18.0.1/16',
   'fake-ip-range6': 'fdfe:dcba:9876::1/64',
-  'fake-ip-filter-mode': 'blacklist' as 'blacklist' | 'whitelist',
+  'fake-ip-filter-mode': 'blacklist' as const,
   'prefer-h3': false,
   'respect-rules': false,
   'use-hosts': false,
@@ -207,7 +207,7 @@ type DnsFormValues = {
   enhancedMode: 'fake-ip' | 'redir-host'
   fakeIpRange: string
   fakeIpRange6: string
-  fakeIpFilterMode: 'blacklist' | 'whitelist'
+  fakeIpFilterMode: FakeIpFilterMode
   preferH3: boolean
   respectRules: boolean
   useHosts: boolean
@@ -274,7 +274,10 @@ function buildDnsConfig(values: DnsFormValues) {
     'use-hosts': values.useHosts,
     'use-system-hosts': values.useSystemHosts,
     ipv6: values.ipv6,
-    'fake-ip-filter': parseList(values.fakeIpFilter),
+    'fake-ip-filter': parseList(
+      values.fakeIpFilter,
+      values.fakeIpFilterMode === 'rule' ? '\n' : ',',
+    ),
     'default-nameserver': parseList(values.defaultNameserver),
     nameserver: parseList(values.nameserver),
     'nameserver-policy': parseNameserverPolicy(values.nameserverPolicy),
@@ -376,11 +379,9 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
         ? enhancedMode
         : DEFAULT_DNS_CONFIG['enhanced-mode']
 
-    const fakeIpFilterMode =
-      dnsConfig['fake-ip-filter-mode'] ||
-      DEFAULT_DNS_CONFIG['fake-ip-filter-mode']
+    const fakeIpFilterMode = dnsConfig['fake-ip-filter-mode']
     const validFakeIpFilterMode =
-      fakeIpFilterMode === 'blacklist' || fakeIpFilterMode === 'whitelist'
+      fakeIpFilterMode === 'rule' || fakeIpFilterMode === 'whitelist'
         ? fakeIpFilterMode
         : DEFAULT_DNS_CONFIG['fake-ip-filter-mode']
 
@@ -401,8 +402,10 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
         dnsConfig['use-system-hosts'] ?? DEFAULT_DNS_CONFIG['use-system-hosts'],
       ipv6: dnsConfig.ipv6 ?? DEFAULT_DNS_CONFIG.ipv6,
       fakeIpFilter:
-        dnsConfig['fake-ip-filter']?.join(', ') ??
-        DEFAULT_DNS_CONFIG['fake-ip-filter'].join(', '),
+        validFakeIpFilterMode === 'rule'
+          ? (dnsConfig['fake-ip-filter']?.join('\n') ?? '')
+          : (dnsConfig['fake-ip-filter']?.join(', ') ??
+            DEFAULT_FORM_VALUES.fakeIpFilter),
       nameserver:
         dnsConfig.nameserver?.join(', ') ??
         DEFAULT_DNS_CONFIG.nameserver.join(', '),
@@ -759,6 +762,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               >
                 <MenuItem value="blacklist">blacklist</MenuItem>
                 <MenuItem value="whitelist">whitelist</MenuItem>
+                <MenuItem value="rule">rule</MenuItem>
               </Select>
             </FormControl>
           </Item>
@@ -956,9 +960,17 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
           >
             <ListItemText
               primary={t('settings.modals.dns.fields.fakeIpFilter.label')}
-              secondary={t(
-                'settings.modals.dns.fields.fakeIpFilter.description',
-              )}
+              secondary={
+                values.fakeIpFilterMode === 'rule' ? (
+                  <>
+                    DOMAIN-SUFFIX,example.test,real-ip
+                    <br />
+                    MATCH,fake-ip
+                  </>
+                ) : (
+                  t('settings.modals.dns.fields.fakeIpFilter.description')
+                )
+              }
             />
             <TextField
               fullWidth
@@ -969,7 +981,11 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               spellCheck="false"
               value={values.fakeIpFilter}
               onChange={handleChange('fakeIpFilter')}
-              placeholder="*.lan, *.local, localhost.ptlogin2.qq.com"
+              placeholder={
+                values.fakeIpFilterMode === 'rule'
+                  ? undefined
+                  : '*.lan, *.local, localhost.ptlogin2.qq.com'
+              }
             />
           </Item>
 
