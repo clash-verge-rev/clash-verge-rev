@@ -487,10 +487,16 @@
       "messages": {
         "durationTooShort": "代理守護間隔時間不得低於 1 秒",
         "invalidBypass": "無效的代理繞過格式",
-        "invalidProxyHost": "代理主機格式無效"
+        "invalidProxyHost": "代理主機格式無效",
+        "effectiveMerged": "Effective: {{total}} entries ({{defaultCount}} default + {{customCount}} custom)",
+        "effectiveDefaultOnly": "Effective: {{defaultCount}} default entries",
+        "effectiveDefaultFallback": "Effective: {{defaultCount}} default entries (empty custom list falls back to defaults)",
+        "effectiveCustomOnly": "Effective: {{customCount}} custom entries"
       },
       "actions": {
-        "editPac": "編輯 PAC"
+        "editPac": "編輯 PAC",
+        "expandDefaults": "Show all",
+        "collapseDefaults": "Collapse"
       }
     },
     "tailscale": {

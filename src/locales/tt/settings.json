@@ -487,10 +487,16 @@
       "messages": {
         "durationTooShort": "Прокси-демон эш вакыты 1 секундтан ким була алмый",
         "invalidBypass": "Дөрес булмаган Bypass форматы",
-        "invalidProxyHost": "Прокси хосты форматы дөрес түгел"
+        "invalidProxyHost": "Прокси хосты форматы дөрес түгел",
+        "effectiveMerged": "Effective: {{total}} entries ({{defaultCount}} default + {{customCount}} custom)",
+        "effectiveDefaultOnly": "Effective: {{defaultCount}} default entries",
+        "effectiveDefaultFallback": "Effective: {{defaultCount}} default entries (empty custom list falls back to defaults)",
+        "effectiveCustomOnly": "Effective: {{customCount}} custom entries"
       },
       "actions": {
-        "editPac": "Үзгәртү PAC"
+        "editPac": "Үзгәртү PAC",
+        "expandDefaults": "Show all",
+        "collapseDefaults": "Collapse"
       }
     },
     "tailscale": {
