@@ -146,6 +146,7 @@ objc2-app-kit = { version = "0.3.2", features = [
 
 [target.'cfg(windows)'.dependencies]
 deelevate = { workspace = true }
+tray-icon = { version = "0.27", default-features = false }
 quick-xml = "0.43.0"
 runas = "=1.2.0"
 winreg = "0.56.0"

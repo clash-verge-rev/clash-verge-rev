@@ -32,7 +32,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     if !cfg!(feature = "headless") {
-        tauri_build::build();
+        let mut windows = tauri_build::WindowsAttributes::new();
+        for (id, path) in [
+            (33001, "icons/tray-icon.ico"),
+            (33002, "icons/tray-icon-sys.ico"),
+            (33003, "icons/tray-icon-tun.ico"),
+        ] {
+            println!("cargo:rerun-if-changed={path}");
+            windows = windows.append_rc_content(format!(r#"{id} ICON "{path}""#));
+        }
+        tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(windows))?;
     }
 
     Ok(())
