@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "Nó atual",
       "actions": {
+        "monitor": "Mostrar ou ocultar o monitor flutuante",
         "refreshDelay": "Teste de latência"
       },
       "labels": {
