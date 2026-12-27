@@ -321,7 +321,14 @@ mod windows_owner {
             return Err(std::io::Error::last_os_error()).context("failed to create private current-user file");
         }
         let file = unsafe { std::fs::File::from_raw_handle(handle) };
-        validate_private_file(&file, descriptor.owner()?)?;
+        let result = descriptor
+            .apply_dacl(file.as_raw_handle())
+            .and_then(|()| validate_private_file(&file, descriptor.owner()?));
+        if let Err(error) = result {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return Err(error);
+        }
         Ok(file)
     }
 
