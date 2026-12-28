@@ -70,7 +70,9 @@ export const TrafficMonitor = () => {
   return (
     <main data-tauri-drag-region>
       <header>
-        <span title={groupName ?? ''}>{groupName}</span>
+        <span data-tauri-drag-region title={groupName ?? ''}>
+          {groupName}
+        </span>
         <button
           type="button"
           aria-label={params.get('close') ?? undefined}
@@ -80,7 +82,9 @@ export const TrafficMonitor = () => {
         </button>
       </header>
       <section>
-        <strong title={name}>{name ?? '—'}</strong>
+        <strong data-tauri-drag-region title={name}>
+          {name ?? '—'}
+        </strong>
         <small>{delay ? `${delay} ms` : '—'}</small>
       </section>
       <footer>

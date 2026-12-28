@@ -27,6 +27,7 @@ footer {
 
 header span,
 strong {
+  pointer-events: auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
