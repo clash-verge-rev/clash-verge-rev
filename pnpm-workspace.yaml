@@ -10,6 +10,7 @@ allowBuilds:
   unrs-resolver: true
 overrides:
   dompurify: ^3.5.0
+  parse5: ^8.1.1
 minimumReleaseAgeExclude:
   - dayjs@1.11.21
   - "@tsrs/darwin-arm64@0.20.0-ts7.1.0-beta"
