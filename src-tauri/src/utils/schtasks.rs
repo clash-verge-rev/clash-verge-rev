@@ -250,11 +250,7 @@ fn task_principal_sid(xml: &str) -> Result<String> {
     }
 
     let task: Task = quick_xml::de::from_str(xml)?;
-    let user = task.principals.principal.user_id;
-    if user.starts_with("S-1-") {
-        return Ok(user);
-    }
-    account_sid(&user)
+    account_sid(&task.principals.principal.user_id)
 }
 
 fn task_missing(error: &WindowsError) -> bool {
@@ -416,5 +412,16 @@ mod tests {
         </Task>"#;
         assert_eq!(task_principal_sid(xml)?, "S-1-5-21-1-2-3-1002");
         Ok(())
+    }
+
+    #[test]
+    fn invalid_principal_never_falls_back_to_logon_trigger() {
+        for principal in ["", "<UserId>S-1-invalid</UserId>", "<UserId>BUILTIN</UserId>"] {
+            let xml = format!(
+                "<Task><Triggers><LogonTrigger><UserId>S-1-5-18</UserId></LogonTrigger></Triggers>\
+                 <Principals><Principal>{principal}</Principal></Principals></Task>"
+            );
+            assert!(task_principal_sid(&xml).is_err());
+        }
     }
 }

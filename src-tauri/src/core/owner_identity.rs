@@ -97,15 +97,15 @@ mod windows_owner {
         ERROR_PATH_NOT_FOUND, GENERIC_READ, GENERIC_WRITE, GetLastError, INVALID_HANDLE_VALUE, LocalFree,
     };
     use windows_sys::Win32::Security::Authorization::{
-        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
-        SE_FILE_OBJECT, SetSecurityInfo,
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
+        GetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT, SetSecurityInfo,
     };
     use windows_sys::Win32::Security::{
         ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetSecurityDescriptorControl,
         GetSecurityDescriptorDacl, GetSecurityDescriptorOwner, GetTokenInformation, IsValidSid, IsWellKnownSid,
         LookupAccountNameW, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
-        PSID, SE_DACL_PROTECTED, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser, WinBuiltinAdministratorsSid,
-        WinLocalSystemSid,
+        PSID, SE_DACL_PROTECTED, SECURITY_ATTRIBUTES, SidTypeUser, TOKEN_QUERY, TOKEN_USER, TokenUser,
+        WinBuiltinAdministratorsSid, WinLocalSystemSid,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, CREATE_NEW, CreateFileW, FILE_ALL_ACCESS, FILE_ATTRIBUTE_DIRECTORY,
@@ -147,7 +147,19 @@ mod windows_owner {
     }
 
     pub(crate) fn account_sid(account: &str) -> Result<String> {
+        if account.is_empty() || account.contains('\0') {
+            bail!("missing or invalid Windows account");
+        }
         let wide_account: Vec<_> = account.encode_utf16().chain([0]).collect();
+        if account.starts_with("S-1-") {
+            let mut sid = std::ptr::null_mut();
+            if unsafe { ConvertStringSidToSidW(wide_account.as_ptr(), &mut sid) } == 0 {
+                return Err(std::io::Error::last_os_error()).context("invalid Windows account SID");
+            }
+            let result = sid_to_string(sid);
+            unsafe { LocalFree(sid) };
+            return result;
+        }
         let mut sid_size = 0;
         let mut domain_len = 0;
         let mut account_type = 0;
@@ -180,6 +192,9 @@ mod windows_owner {
         } == 0
         {
             return Err(std::io::Error::last_os_error()).context("failed to look up account SID");
+        }
+        if account_type != SidTypeUser {
+            bail!("Windows account name did not resolve to a user");
         }
         sid_to_string(sid.as_mut_ptr().cast())
     }
