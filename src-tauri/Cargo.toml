@@ -146,7 +146,7 @@ objc2-app-kit = { version = "0.3.2", features = [
 
 [target.'cfg(windows)'.dependencies]
 deelevate = { workspace = true }
-quick-xml = "0.43.0"
+quick-xml = { version = "0.43.0", features = ["serialize"] }
 runas = "=1.2.0"
 winreg = "0.56.0"
 windows-service = "0.8.1"

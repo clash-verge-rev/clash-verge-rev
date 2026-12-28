@@ -184,17 +184,9 @@ impl ScheduledTasks {
             Err(error) if task_missing(&error) => return Ok(TaskOwner::Missing),
             Err(error) => return Err(error).with_context(|| format!("failed to find the {} task", mode.name())),
         };
-        let principal_sid = (|| {
-            let principal = unsafe { task.Definition()?.Principal()? };
-            let mut user = BSTR::new();
-            unsafe { principal.UserId(&mut user)? };
-            let user = String::try_from(&user)?;
-            if user.starts_with("S-1-") {
-                return Ok(user);
-            }
-            account_sid(&user)
-        })()
-        .with_context(|| format!("failed to identify the owner of the {} task", mode.name()))?;
+        let xml = unsafe { task.Xml() }?;
+        let principal_sid = task_principal_sid(&String::try_from(&xml)?)
+            .with_context(|| format!("failed to identify the owner of the {} task", mode.name()))?;
 
         Ok(if principal_sid == self.user_sid {
             TaskOwner::CurrentUser
@@ -236,6 +228,33 @@ impl ScheduledTasks {
             Err(error) => Err(error).with_context(|| format!("failed to remove the {} task", mode.name())),
         }
     }
+}
+
+fn task_principal_sid(xml: &str) -> Result<String> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Task {
+        principals: Principals,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Principals {
+        principal: Principal,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Principal {
+        user_id: String,
+    }
+
+    let task: Task = quick_xml::de::from_str(xml)?;
+    let user = task.principals.principal.user_id;
+    if user.starts_with("S-1-") {
+        return Ok(user);
+    }
+    account_sid(&user)
 }
 
 fn task_missing(error: &WindowsError) -> bool {
@@ -383,4 +402,19 @@ pub async fn set_auto_launch(enabled: bool, is_admin: bool) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn task_owner_uses_principal_sid_even_when_logon_trigger_differs() -> Result<()> {
+        let xml = r#"<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+            <Triggers><LogonTrigger><UserId>S-1-5-21-1-2-3-1001</UserId></LogonTrigger></Triggers>
+            <Principals><Principal id="Author"><UserId>S-1-5-21-1-2-3-1002</UserId></Principal></Principals>
+        </Task>"#;
+        assert_eq!(task_principal_sid(xml)?, "S-1-5-21-1-2-3-1002");
+        Ok(())
+    }
 }
