@@ -19,6 +19,7 @@ use clash_verge_logging::{Type, logging};
 use std::{
     ffi::OsStr,
     fs::File,
+    io::Write as _,
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
@@ -31,6 +32,7 @@ use binaries::{Archive, Binary, Release, VersionProbe};
 const VERSION_TIMEOUT_SECS: u64 = 20;
 const PROXIES: &[ProxyType] = &[ProxyType::Localhost, ProxyType::System, ProxyType::None];
 const PACKAGE_STALL_SECS: u64 = 30;
+const MAX_VERSION_BYTES: usize = 1024;
 const MAX_PACKAGE_BYTES: usize = 64 * 1024 * 1024;
 
 static STAGING_GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -52,21 +54,24 @@ pub async fn upgrade_core(force: bool) -> Result<CoreUpgradeReport> {
     let target = dirs::clash_core_path(&core)?;
 
     // A core already broken by the in-place updater cannot report a version; upgrading is the repair.
-    let installed = read_core_version(&target, &binary.probe).unwrap_or_else(|error| {
+    let installed = binary.installed_id(&target).await.unwrap_or_else(|error| {
         logging!(warn, Type::Core, "core upgrade: unreadable installed core: {error:#}");
         std::string::String::new()
     });
 
     let span = tracing::Span::current();
     span.record("from", tracing::field::display(&installed));
-    let Some((proxy, release)) = binary.resolve_upgrade(&installed, force, PROXIES).await? else {
-        span.record("to", tracing::field::display(&installed));
+    let PreparedCore { staged, license } = binary.prepare(&target, &installed, force, &|_| {}, PROXIES).await?;
+    let Some(staged) = staged else {
+        if let Some(license) = license {
+            license.save(&target)?;
+        }
         return Ok(CoreUpgradeReport { upgraded: false });
     };
-    span.record("to", tracing::field::display(&release.version));
-    logging!(debug, Type::Core, "core upgrade: latest version resolved via {proxy:?}");
 
-    let staged = binary.stage(proxy, &release, &target, &|_| {}).await?;
+    if binary.compare_sha256 {
+        atomic_write(&target.with_extension("pending"), b"")?;
+    }
 
     let rollback = target.with_file_name(format!(".{core}.rollback"));
     let _ = std::fs::remove_file(&rollback);
@@ -133,6 +138,15 @@ pub async fn upgrade_core(force: bool) -> Result<CoreUpgradeReport> {
     #[cfg(windows)]
     let _ = std::fs::remove_file(target.with_extension("old"));
 
+    if let Some(license) = license {
+        license
+            .save(&target)
+            .context("core restarted but failed to save the core license")?;
+    }
+    if binary.compare_sha256 {
+        std::fs::remove_file(target.with_extension("pending")).context("could not clear the core upgrade marker")?;
+    }
+
     Ok(CoreUpgradeReport { upgraded: true })
 }
 
@@ -179,89 +193,193 @@ pub fn cancel_core_download() {
 
 async fn install_core(core: &str, target: &Path, on_event: &(dyn Fn(DownloadEvent) + Sync)) -> Result<()> {
     let binary = Binary::current(core)?;
-    let (proxy, release) = binary.resolve(PROXIES).await?;
     if let Some(directory) = target.parent() {
         std::fs::create_dir_all(directory).with_context(|| format!("failed to create {}", directory.display()))?;
     }
-    binary.stage(proxy, &release, target, on_event).await?.publish(target)
+    let PreparedCore { staged, license } = binary.prepare(target, "", true, on_event, PROXIES).await?;
+    let staged = staged.context("missing staged core")?;
+    if let Some(license) = license {
+        license.save(target)?;
+    }
+    staged.publish(target)
+}
+
+fn atomic_write(target: &Path, bytes: &[u8]) -> Result<()> {
+    let (path, mut file) = create_staging_file(
+        target.parent().context("missing core directory")?,
+        target.file_name().context("missing file name")?,
+    )?;
+    let staged = StagedCore { path };
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&staged.path, target).with_context(|| format!("failed to publish {}", target.display()))
+}
+
+struct PreparedCore {
+    staged: Option<StagedCore>,
+    license: Option<License>,
+}
+
+struct License {
+    bytes: Vec<u8>,
+    file: String,
+}
+
+impl License {
+    fn save(&self, target: &Path) -> Result<()> {
+        atomic_write(&target.with_file_name(&self.file), &self.bytes)
+    }
 }
 
 impl Binary {
-    async fn stage(
-        &self,
-        proxy: ProxyType,
-        release: &Release,
-        target: &Path,
-        on_event: &(dyn Fn(DownloadEvent) + Sync),
-    ) -> Result<StagedCore> {
-        let package = self.download_from_sources(proxy, release, on_event).await?;
-        let staged = stage_core(self, target, &package, &release.version)?;
-        on_event(DownloadEvent::Finished);
-        Ok(staged)
+    async fn installed_id(&self, target: &Path) -> Result<String> {
+        if self.compare_sha256 {
+            let path = target.to_owned();
+            tokio::task::spawn_blocking(move || clash_verge_service_ipc::management::sha256_file(&path)).await?
+        } else {
+            read_core_version(target, &self.probe)
+        }
     }
 
-    async fn download_from_sources(
+    fn needs_replacement(&self, release: &Release, target: &Path, installed: &str, force: bool) -> Result<bool> {
+        if self.compare_sha256 {
+            Ok(force
+                || Some(installed) != release.sha256.as_deref()
+                || target.with_extension("pending").try_exists()?)
+        } else {
+            Ok(force || installed != release.version)
+        }
+    }
+
+    async fn prepare(
         &self,
-        proxy: ProxyType,
-        release: &Release,
+        target: &Path,
+        installed: &str,
+        force: bool,
         on_event: &(dyn Fn(DownloadEvent) + Sync),
-    ) -> Result<Vec<u8>> {
+        proxies: &[ProxyType],
+    ) -> Result<PreparedCore> {
+        let (proxy, release) = self.resolve(proxies).await?;
+        tracing::Span::current().record("to", tracing::field::display(&release.version));
+        logging!(debug, Type::Core, "core upgrade: latest release resolved via {proxy:?}");
+        let replace = self.needs_replacement(&release, target, installed, force)?;
+        let need_license = release.license.as_ref().is_some_and(|spec| {
+            replace
+                || !std::fs::read(target.with_file_name(&spec.file))
+                    .is_ok_and(|bytes| verify_sha256(&bytes, &spec.sha256, &spec.asset).is_ok())
+        });
+        if !replace && !need_license {
+            return Ok(PreparedCore {
+                staged: None,
+                license: None,
+            });
+        }
+
         let mut errors = Vec::new();
         for source in &self.sources {
-            let url = format!(
-                "{}/download/{}/{}",
-                source.as_str().trim_end_matches('/'),
-                release.tag,
-                release.asset
-            );
-            let result = download_package(proxy, &url, on_event).await.and_then(|package| {
-                if let Some(hash) = &release.sha256 {
-                    verify_sha256(&package, hash, &release.asset)?;
+            let base = format!("{}/download/{}", source.as_str().trim_end_matches('/'), release.tag);
+            match self
+                .prepare_from_source(proxy, &base, &release, target, replace, need_license, on_event)
+                .await
+            {
+                Ok(prepared) => {
+                    if prepared.staged.is_some() {
+                        on_event(DownloadEvent::Finished);
+                    }
+                    return Ok(prepared);
                 }
-                Ok(package)
-            });
-            match result {
-                Ok(package) => return Ok(package),
                 Err(error) => errors.push(format!("{source}: {error:#}")),
             }
         }
         bail!("all core sources failed: {}", errors.join("; "))
     }
 
-    async fn resolve_upgrade(
+    #[allow(clippy::too_many_arguments)]
+    async fn prepare_from_source(
         &self,
-        installed: &str,
-        force: bool,
-        proxies: &[ProxyType],
-    ) -> Result<Option<(ProxyType, Release)>> {
-        let (proxy, release) = self.resolve(proxies).await?;
-        Ok((force || installed != release.version).then_some((proxy, release)))
+        proxy: ProxyType,
+        base: &str,
+        release: &Release,
+        target: &Path,
+        replace: bool,
+        need_license: bool,
+        on_event: &(dyn Fn(DownloadEvent) + Sync),
+    ) -> Result<PreparedCore> {
+        let license = if need_license && let Some(spec) = &release.license {
+            let bytes = download_package(proxy, &format!("{base}/{}", spec.asset), &|_| {}).await?;
+            verify_sha256(&bytes, &spec.sha256, &spec.asset)?;
+            Some(License {
+                bytes,
+                file: spec.file.clone(),
+            })
+        } else {
+            None
+        };
+        if !replace {
+            return Ok(PreparedCore { staged: None, license });
+        }
+
+        let package = download_package(proxy, &format!("{base}/{}", release.asset), on_event).await?;
+        if let Some(hash) = &release.sha256 {
+            verify_sha256(&package, hash, &release.asset)?;
+        }
+        let staged = stage_core(self, target, &package, &release.version)?;
+        Ok(PreparedCore {
+            staged: Some(staged),
+            license,
+        })
     }
 
     #[tracing::instrument(skip_all, level = "debug")]
     async fn resolve(&self, proxies: &[ProxyType]) -> Result<(ProxyType, Release)> {
-        let url = self.release_url().as_str();
         let mut last_error = None;
         for &proxy in proxies {
-            let attempt = NetworkManager::new()
-                .get(url, proxy, Some(VERSION_TIMEOUT_SECS), None, false)
-                .await;
-            let error = match attempt {
-                Ok(response) if response.status().is_success() => match self.parse_release(response.text()) {
-                    Ok(value) => return Ok((proxy, value)),
-                    Err(error) => error.context(format!("invalid metadata from {url}")),
-                },
-                Ok(response) => anyhow!("{url} returned status {}", response.status()),
-                Err(error) => error.context(format!("{proxy:?} could not reach {url}")),
-            };
-            logging!(
-                debug,
-                Type::Core,
-                "core upgrade: metadata via {proxy:?} failed: {error:#}"
-            );
-            last_error = Some(error);
+            match self.fetch_release(proxy).await {
+                Ok(release) => return Ok((proxy, release)),
+                Err(error) => {
+                    logging!(
+                        debug,
+                        Type::Core,
+                        "core upgrade: metadata via {proxy:?} failed: {error:#}"
+                    );
+                    last_error = Some(error);
+                }
+            }
         }
-        Err(last_error.unwrap_or_else(|| anyhow!("failed to read core metadata from {url}")))
+        Err(last_error.unwrap_or_else(|| anyhow!("failed to read core metadata from {}", self.release_url())))
+    }
+
+    async fn fetch_release(&self, proxy: ProxyType) -> Result<Release> {
+        let url = self.release_url().as_str();
+        let network = NetworkManager::new();
+        let response = network
+            .get(url, proxy, Some(VERSION_TIMEOUT_SECS), None, false)
+            .await
+            .with_context(|| format!("{proxy:?} could not reach {url}"))?;
+        anyhow::ensure!(
+            response.status().is_success(),
+            "{url} returned status {}",
+            response.status()
+        );
+        if let Some(version_asset) = self.version_asset() {
+            let version_url = self.release_url().join(version_asset)?;
+            let bytes = network
+                .get_bytes(
+                    version_url.as_str(),
+                    proxy,
+                    VERSION_TIMEOUT_SECS,
+                    MAX_VERSION_BYTES,
+                    &|_, _| {},
+                )
+                .await
+                .with_context(|| format!("failed to download {version_url}"))?;
+            self.parse_release_with_version(response.text(), &bytes)
+                .with_context(|| format!("invalid metadata from {url}"))
+        } else {
+            self.parse_release(response.text())
+                .with_context(|| format!("invalid metadata from {url}"))
+        }
     }
 }
 
@@ -397,6 +515,9 @@ fn unpack(format: Archive, package: &[u8], out: &mut File) -> Result<()> {
         Archive::Gz => {
             let mut decoder = flate2::read::GzDecoder::new(package);
             std::io::copy(&mut decoder, out).context("failed to decompress the core")?;
+        }
+        Archive::Raw => {
+            out.write_all(package).context("failed to write the core")?;
         }
     }
     Ok(())
