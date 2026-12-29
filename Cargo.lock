@@ -1228,6 +1228,7 @@ dependencies = [
  "tracing",
  "tristr",
  "warp",
+ "win-custody",
  "windows 0.101.0",
  "windows-service",
  "windows-sys 0.101.0",
@@ -9343,6 +9344,15 @@ name = "widestring"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72069c3113ab32ab29e5584db3c6ec55d416895e60715417b5b883a357c3e471"
+
+[[package]]
+name = "win-custody"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cfa7047ab48b00da23546f909c4572feb8224775afba7ed14570b0c5503f1b9d"
+dependencies = [
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "winapi"

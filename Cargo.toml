@@ -129,7 +129,6 @@ windows-sys = { version = "0.101.0", features = [
   "Win32_Storage_FileSystem",
   "Win32_System_Threading",
   "Win32_System_Diagnostics_ToolHelp",
-  "Win32_System_JobObjects",
 ] }
 # *********************************
 

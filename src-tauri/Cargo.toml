@@ -148,6 +148,7 @@ objc2-app-kit = { version = "0.3.2", features = [
 deelevate = { workspace = true }
 quick-xml = "0.43.0"
 runas = "=1.2.0"
+win-custody = "0.1.7"
 winreg = "0.56.0"
 windows-service = "0.8.1"
 windows = { version = "0.101.0", features = [

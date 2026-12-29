@@ -20,8 +20,14 @@ use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
 use tauri_plugin_mihomo::MihomoExt as _;
+#[cfg(not(windows))]
 use tauri_plugin_shell::process::CommandChild;
 use tokio::task::{JoinError, JoinHandle};
+#[cfg(windows)]
+use windows_sidecar::Child as CommandChild;
+
+#[cfg(windows)]
+mod windows_sidecar;
 
 pub(super) fn explain_core_occupancy(error: anyhow::Error) -> anyhow::Error {
     let detail = error.to_string();
@@ -160,24 +166,7 @@ pub(super) struct SidecarSession {
 struct SidecarProcess {
     generation: u64,
     child: CommandChild,
-    #[cfg(target_os = "windows")]
-    job: OwnedHandle,
 }
-
-#[cfg(target_os = "windows")]
-use {
-    std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle},
-    windows_sys::Win32::{
-        Foundation::HANDLE,
-        System::{
-            JobObjects::{
-                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
-            },
-            Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE},
-        },
-    },
-};
 
 #[cfg(unix)]
 struct PreviousUmask(libc::mode_t);
@@ -227,9 +216,7 @@ impl CoreManager {
         #[cfg(unix)]
         discard_unwritable_core_cache(&config_dir);
 
-        let command = super::core_command(clash_core.as_str())
-            .map_err(|error| anyhow::anyhow!("failed to build sidecar command for core {clash_core:?}: {error:#}"))?;
-        let command = command.args([
+        let args = [
             "-d",
             dirs::path_to_str(&config_dir)?,
             "-f",
@@ -240,13 +227,19 @@ impl CoreManager {
                 "-ext-ctl-unix"
             },
             dirs::path_to_str(&sidecar_ipc)?,
-        ]);
+        ];
         #[cfg(windows)]
-        let command = command.env(
-            "LISTEN_NAMEDPIPE_SDDL",
-            crate::core::owner_identity::current_user_pipe_sddl()?,
+        let spawned = windows_sidecar::spawn(
+            &dirs::clash_core_path(clash_core.as_str())?,
+            &args,
+            &crate::core::owner_identity::current_user_pipe_sddl()?,
         );
+        #[cfg(not(windows))]
         let spawned = {
+            let command = super::core_command(clash_core.as_str()).map_err(|error| {
+                anyhow::anyhow!("failed to build sidecar command for core {clash_core:?}: {error:#}")
+            })?;
+            let command = command.args(args);
             #[cfg(unix)]
             // SAFETY: 0o077 is a valid file creation mask; umask takes no pointers.
             let _previous_mask = PreviousUmask(unsafe { libc::umask(0o077) });
@@ -262,26 +255,6 @@ impl CoreManager {
         let (terminated, termination) = tokio::sync::oneshot::channel();
         let exit = execution.release_after_exit(child.pid(), termination);
         self.sidecar.lock().exit = Some(share_exit(exit));
-        #[cfg(target_os = "windows")]
-        let job = {
-            match create_and_assign_sidecar_job(child.pid()) {
-                Ok(job) => job,
-                Err(job_error) => {
-                    let pid = child.pid();
-
-                    let error = match child.kill() {
-                        Ok(()) => job_error,
-                        Err(kill_error) => anyhow::anyhow!(
-                            "failed to configure Job Object for sidecar PID {pid}: \
-                            {job_error:#}; failed to terminate child: {kill_error:#}"
-                        ),
-                    };
-
-                    logging!(error, Type::Core, "Failed to start sidecar: {error:#}");
-                    return Err(error);
-                }
-            }
-        };
 
         let pid = child.pid();
         tracing::Span::current().record("pid", pid);
@@ -343,8 +316,6 @@ impl CoreManager {
         self.sidecar.lock().process = Some(SidecarProcess {
             generation: core_readiness_generation,
             child,
-            #[cfg(target_os = "windows")]
-            job,
         });
         self.core_started(RunningMode::Sidecar);
         self.restore_selected_nodes().await;
@@ -356,8 +327,6 @@ impl CoreManager {
         let process = self.sidecar.lock().process.take();
         if let Some(process) = process {
             let pid = process.child.pid();
-            #[cfg(target_os = "windows")]
-            drop(process.job);
 
             if let Err(error) = process.child.kill() {
                 logging!(warn, Type::Core, "failed to terminate sidecar PID {pid}: {error:#}");
@@ -619,111 +588,5 @@ mod readiness_tests {
 
         assert_eq!(*manager.get_running_mode(), RunningMode::Service);
         assert_eq!(manager.current_core_readiness_generation(), None);
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn create_and_assign_sidecar_job(child_pid: u32) -> Result<OwnedHandle> {
-    unsafe {
-        let raw_job: HANDLE = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-        if raw_job.is_null() {
-            return Err(last_win32_error("CreateJobObjectW failed"));
-        }
-        let job = OwnedHandle::from_raw_handle(raw_job);
-        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-
-        let set_info_result = SetInformationJobObject(
-            job.as_raw_handle() as HANDLE,
-            JobObjectExtendedLimitInformation,
-            &mut info as *mut _ as *mut _,
-            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-        );
-        if set_info_result == 0 {
-            return Err(last_win32_error("SetInformationJobObject failed"));
-        }
-
-        let raw_process_handle = OpenProcess(
-            PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_INFORMATION,
-            0,
-            child_pid,
-        );
-        if raw_process_handle.is_null() {
-            return Err(last_win32_error("OpenProcess failed"));
-        }
-        let process_handle = OwnedHandle::from_raw_handle(raw_process_handle);
-
-        let assign_result = AssignProcessToJobObject(job.as_raw_handle(), process_handle.as_raw_handle());
-        if assign_result == 0 {
-            return Err(last_win32_error("AssignProcessToJobObject failed"));
-        }
-
-        Ok(job)
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn last_win32_error(operation: &'static str) -> anyhow::Error {
-    anyhow::Error::new(std::io::Error::last_os_error()).context(operation)
-}
-
-#[cfg(all(test, target_os = "windows"))]
-mod tests {
-    use super::create_and_assign_sidecar_job;
-    use anyhow::Result;
-    use std::{
-        process::{Child, Command, Stdio},
-        thread::sleep,
-        time::{Duration, Instant},
-    };
-
-    // Use ping directly as a long-lived process without a cmd.exe intermediary.
-    fn spawn_long_lived() -> Result<Child> {
-        let child = Command::new("ping")
-            .args(["-n", "999", "127.0.0.1"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
-        Ok(child)
-    }
-
-    fn wait_until_exited(child: &mut Child, timeout: Duration) -> Result<bool> {
-        let deadline = Instant::now() + timeout;
-        loop {
-            if child.try_wait()?.is_some() {
-                return Ok(true);
-            }
-            if Instant::now() >= deadline {
-                return Ok(false);
-            }
-            sleep(Duration::from_millis(50));
-        }
-    }
-
-    #[test]
-    fn job_kills_child_on_handle_drop() -> Result<()> {
-        let mut child = spawn_long_lived()?;
-
-        let job = create_and_assign_sidecar_job(child.id())?;
-
-        assert!(
-            child.try_wait()?.is_none(),
-            "child should still be running after being assigned to the job"
-        );
-
-        drop(job);
-
-        assert!(
-            wait_until_exited(&mut child, Duration::from_secs(5))?,
-            "child should be terminated after the job handle is dropped"
-        );
-
-        Ok(())
-    }
-
-    #[test]
-    fn returns_err_for_invalid_pid() {
-        let result = create_and_assign_sidecar_job(0xFFFF_FFFC);
-        assert!(result.is_err(), "expected Err for a non-existent PID");
     }
 }
