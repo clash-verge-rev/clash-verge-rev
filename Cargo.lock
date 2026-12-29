@@ -1179,6 +1179,7 @@ dependencies = [
  "gethostname",
  "getrandom 0.4.4",
  "gtk",
+ "hex",
  "ipnet",
  "libc",
  "log",
@@ -1190,6 +1191,7 @@ dependencies = [
  "open",
  "parking_lot 0.13.0",
  "quick-xml 0.43.0",
+ "regex",
  "reqwest 0.13.5",
  "reqwest_dav",
  "rfd",
@@ -1225,6 +1227,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-util",
+ "toml 1.2.1+spec-1.1.0",
  "tracing",
  "tristr",
  "warp",
@@ -1419,7 +1422,7 @@ dependencies = [
 [[package]]
 name = "clash_verge_service_ipc"
 version = "2.8.2"
-source = "git+https://github.com/clash-verge-rev/clash-verge-service-ipc.git?branch=main#3e06ff153e9cb19ae20e0a61f861b371d3f7b2aa"
+source = "git+https://github.com/Itsusinn/clash-verge-service-ipc.git?rev=58ec3925b0da4c43a9ea0e1006353ce91d5c2fb5#58ec3925b0da4c43a9ea0e1006353ce91d5c2fb5"
 dependencies = [
  "anyhow",
  "kode-bridge",
@@ -1435,7 +1438,7 @@ dependencies = [
  "tokio",
  "url",
  "windows-service",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

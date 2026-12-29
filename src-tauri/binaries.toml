@@ -1,0 +1,132 @@
+# Embedded at build time. Each Rust OS and architecture must match one group.
+# List trusted HTTPS release roots in priority order. All must serve the same release.
+# The asset template uses the mapped {target}, {archive} format and one {version}.
+# version_pattern matches the entire version. The tag can be fixed or use {version}.
+# Set exactly one of checksums (SHA-256 list) or version_file (version only).
+# Always verify the extracted executable with the configured version probe.
+# probe.field counts whitespace-separated stdout fields starting at 1.
+
+# Stable Mihomo publishes version.txt without a checksum list.
+[core.mihomo]
+asset = "mihomo-{target}-{version}.{archive}"
+version_pattern = 'v[0-9]+(?:\.[0-9]+)+(?:-[0-9A-Za-z.-]+)?'
+tag = "{version}"
+probe = { arg = "-v", field = 3 }
+version_file = "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt"
+
+[[core.mihomo.windows]]
+archive = "zip"
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "windows-amd64-v2"
+targets.x86 = "windows-386"
+targets.aarch64 = "windows-arm64"
+
+[[core.mihomo.linux]]
+archive = "gz"
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "linux-amd64-v2"
+targets.x86 = "linux-386"
+targets.aarch64 = "linux-arm64"
+targets.arm = "linux-armv7"
+targets.riscv64 = "linux-riscv64"
+targets.loongarch64 = "linux-loong64-abi2"
+
+[[core.mihomo.macos]]
+archive = "gz"
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "darwin-amd64-v2-go122"
+targets.aarch64 = "darwin-arm64-go122"
+
+[core.mihomo-alpha]
+asset = "mihomo-{target}-{version}.{archive}"
+version_pattern = 'alpha-[0-9a-f]+'
+tag = "Prerelease-Alpha"
+probe = { arg = "-v", field = 3 }
+checksums = "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/checksums.txt"
+
+[[core.mihomo-alpha.windows]]
+archive = "zip"
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "windows-amd64-v2"
+targets.x86 = "windows-386"
+targets.aarch64 = "windows-arm64"
+
+[[core.mihomo-alpha.linux]]
+archive = "gz"
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "linux-amd64-v2"
+targets.x86 = "linux-386"
+targets.aarch64 = "linux-arm64"
+targets.arm = "linux-armv7"
+targets.riscv64 = "linux-riscv64"
+targets.loongarch64 = "linux-loong64-abi2"
+
+[[core.mihomo-alpha.macos]]
+archive = "gz"
+sources = ["https://github.com/MetaCubeX/mihomo/releases"]
+targets.x86_64 = "darwin-amd64-v1-go122"
+targets.aarch64 = "darwin-arm64-go122"
+
+[core.clash-rs]
+asset = "clash-rs-{target}"
+version_pattern = '[0-9]+\.[0-9]+\.[0-9]+'
+tag = "v{version}"
+probe = { arg = "-v", field = 2, prefix = "clash-rs", fields = 2 }
+checksums = "https://github.com/oxi-proxy/clash-rs/releases/latest/download/SHA256SUMS"
+version_asset = "version.txt"
+license = { asset = "LICENSE", file = "ClashRS-LICENSE.txt" }
+compare_sha256 = true
+
+[[core.clash-rs.windows]]
+archive = "raw"
+sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
+targets.x86_64 = "x86_64-pc-windows-msvc-static-crt.exe"
+targets.x86 = "i686-pc-windows-msvc-static-crt.exe"
+targets.aarch64 = "aarch64-pc-windows-msvc-static-crt.exe"
+
+[[core.clash-rs.linux]]
+archive = "raw"
+sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
+targets.x86_64 = "x86_64-unknown-linux-gnu"
+targets.x86 = "i686-unknown-linux-gnu"
+targets.aarch64 = "aarch64-unknown-linux-gnu"
+targets.arm = "armv7-unknown-linux-gnueabihf"
+targets.riscv64 = "riscv64gc-unknown-linux-gnu"
+
+[[core.clash-rs.macos]]
+archive = "raw"
+sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
+targets.x86_64 = "x86_64-apple-darwin"
+targets.aarch64 = "aarch64-apple-darwin"
+
+[core.clash-rs-alpha]
+asset = "clash-rs-{target}"
+version_pattern = '[0-9]+\.[0-9]+\.[0-9]+-alpha\+sha\.[0-9a-f]{7}'
+tag = "latest"
+probe = { arg = "-v", field = 2, prefix = "clash-rs", fields = 2 }
+checksums = "https://github.com/oxi-proxy/clash-rs/releases/download/latest/SHA256SUMS"
+version_asset = "version.txt"
+license = { asset = "LICENSE", file = "ClashRS-Alpha-LICENSE.txt" }
+compare_sha256 = true
+
+[[core.clash-rs-alpha.windows]]
+archive = "raw"
+sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
+targets.x86_64 = "x86_64-pc-windows-msvc-static-crt.exe"
+targets.x86 = "i686-pc-windows-msvc-static-crt.exe"
+targets.aarch64 = "aarch64-pc-windows-msvc-static-crt.exe"
+
+[[core.clash-rs-alpha.linux]]
+archive = "raw"
+sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
+targets.x86_64 = "x86_64-unknown-linux-gnu"
+targets.x86 = "i686-unknown-linux-gnu"
+targets.aarch64 = "aarch64-unknown-linux-gnu"
+targets.arm = "armv7-unknown-linux-gnueabihf"
+targets.riscv64 = "riscv64gc-unknown-linux-gnu"
+
+[[core.clash-rs-alpha.macos]]
+archive = "raw"
+sources = ["https://github.com/oxi-proxy/clash-rs/releases"]
+targets.x86_64 = "x86_64-apple-darwin"
+targets.aarch64 = "aarch64-apple-darwin"
