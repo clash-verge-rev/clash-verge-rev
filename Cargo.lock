@@ -1190,7 +1190,7 @@ dependencies = [
  "open",
  "parking_lot 0.13.0",
  "quick-xml 0.43.0",
- "reqwest 0.13.5",
+ "reqwest 0.13.6",
  "reqwest_dav",
  "rfd",
  "runas",
@@ -1313,7 +1313,7 @@ dependencies = [
  "chrono",
  "clash-verge-logging",
  "log",
- "reqwest 0.13.5",
+ "reqwest 0.13.6",
  "rust_iso3166",
  "serde",
  "serde_json",
@@ -1331,7 +1331,7 @@ dependencies = [
  "http-body-util",
  "percent-encoding",
  "rcgen",
- "reqwest 0.13.5",
+ "reqwest 0.13.6",
  "rustls",
  "tokio",
  "tokio-rustls",
@@ -2154,7 +2154,7 @@ dependencies = [
  "tonic",
  "tonic-health",
  "tonic-web",
- "tower-http",
+ "tower-http 0.6.11",
  "tower-layer",
  "tracing",
  "tracing-core",
@@ -3494,23 +3494,25 @@ dependencies = [
 
 [[package]]
 name = "hyper-util"
-version = "0.1.20"
+version = "0.1.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96547c2556ec9d12fb1578c4eaf448b04993e7fb79cbaad930a656880a6bdfa0"
+checksum = "3ed6bc133d1596e01ed1c7cffec4c4e3cf6de9ff0e22bd3e805c89977614a2a7"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "futures-channel",
  "futures-util",
  "http",
  "http-body",
+ "httparse",
  "hyper",
  "ipnet",
  "libc",
  "percent-encoding",
  "pin-project-lite",
  "socket2",
- "system-configuration",
+ "sync_wrapper",
+ "system-configuration 0.8.0",
  "tokio",
  "tower-service",
  "tracing",
@@ -6075,7 +6077,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower",
- "tower-http",
+ "tower-http 0.6.11",
  "tower-service",
  "url",
  "wasm-bindgen",
@@ -6086,9 +6088,9 @@ dependencies = [
 
 [[package]]
 name = "reqwest"
-version = "0.13.5"
+version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
+checksum = "0e0653e9e1f72c9407e6ce9b60f1b71b1a8a1d73ad6ba82a8060205ac785ebe6"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -6121,7 +6123,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "tower",
- "tower-http",
+ "tower-http 0.7.1",
  "tower-service",
  "url",
  "wasm-bindgen",
@@ -6142,7 +6144,7 @@ dependencies = [
  "digest_auth",
  "http",
  "httpdate",
- "reqwest 0.13.5",
+ "reqwest 0.13.6",
  "serde",
  "serde-xml-rs",
  "serde_derive",
@@ -7257,7 +7259,7 @@ source = "git+https://github.com/clash-verge-rev/sysproxy-rs.git?rev=2c9d0a53805
 dependencies = [
  "log",
  "serde",
- "system-configuration",
+ "system-configuration 0.7.0",
  "thiserror 2.0.27",
  "url",
  "which 8.0.5",
@@ -7273,7 +7275,7 @@ source = "git+https://github.com/clash-verge-rev/sysproxy-rs.git?rev=995ad8130bc
 dependencies = [
  "iptools",
  "log",
- "system-configuration",
+ "system-configuration 0.7.0",
  "thiserror 2.0.27",
  "tokio",
  "url",
@@ -7291,6 +7293,17 @@ checksum = "a13f3d0daba03132c0aa9767f98351b3488edc2c100cda2d2ec2b04f3d8d3c8b"
 dependencies = [
  "bitflags 2.13.2",
  "core-foundation 0.9.4",
+ "system-configuration-sys",
+]
+
+[[package]]
+name = "system-configuration"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "501336eb7ba9e417300a6a0fa985721065467aa83a6dcf0422a8e43e4c0328fa"
+dependencies = [
+ "bitflags 2.13.2",
+ "core-foundation 0.10.1",
  "system-configuration-sys",
 ]
 
@@ -7452,7 +7465,7 @@ dependencies = [
  "percent-encoding",
  "plist",
  "raw-window-handle",
- "reqwest 0.13.5",
+ "reqwest 0.13.6",
  "serde",
  "serde_json",
  "serde_repr",
@@ -7734,7 +7747,7 @@ dependencies = [
  "log",
  "percent-encoding",
  "pin-project",
- "reqwest 0.13.5",
+ "reqwest 0.13.6",
  "serde",
  "serde_json",
  "tauri",
@@ -7829,7 +7842,7 @@ dependencies = [
  "minisign-verify",
  "osakit",
  "percent-encoding",
- "reqwest 0.13.5",
+ "reqwest 0.13.6",
  "rustls",
  "semver 1.0.28",
  "serde",
@@ -8563,6 +8576,24 @@ version = "0.6.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4cfcf7e2740e6fc6d4d688b4ef00650406bb94adf4731e43c096c3a19fe40840"
 dependencies = [
+ "bitflags 2.13.2",
+ "bytes",
+ "futures-util",
+ "http",
+ "http-body",
+ "pin-project-lite",
+ "tower",
+ "tower-layer",
+ "tower-service",
+ "url",
+]
+
+[[package]]
+name = "tower-http"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08a05a66a4fdd61cbbe0a1d755ffe0ca6aba159dd4820936a0ff8a8278245b9c"
+dependencies = [
  "async-compression",
  "bitflags 2.13.2",
  "bytes",
@@ -8571,6 +8602,7 @@ dependencies = [
  "http",
  "http-body",
  "http-body-util",
+ "percent-encoding",
  "pin-project-lite",
  "tokio",
  "tokio-util",
