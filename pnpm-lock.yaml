@@ -356,8 +356,8 @@ importers:
         specifier: ^6.1.1
         version: 6.1.1(vite@8.3.7(@types/node@26.6.5)(jiti@2.7.0)(sass@1.104.1)(terser@5.51.3)(yaml@2.9.1))
       adm-zip:
-        specifier: ^0.6.1
-        version: 0.6.1
+        specifier: ^0.7.0
+        version: 0.7.2
       axios:
         specifier: ^1.20.0
         version: 1.22.0(debug@4.4.3)
@@ -2402,8 +2402,8 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
-  adm-zip@0.6.1:
-    resolution: {integrity: sha512-Xwrja8nx9e5o2N1my4DsKCeKpdrnACyr1wtbPxBDgGzKzKyE9kRtBFA8mWldI+RVlD7CBZNWY/wQ2+ydwOR6kQ==}
+  adm-zip@0.7.2:
+    resolution: {integrity: sha512-CJF4QmAfkrlQOAiIspSQ7q7YKDJBRrWfl3Su+X2+icwjRR9s6n/3ImYIhKnFF8yUJM19SDEaTn0XXciQdN6bwQ==}
     engines: {node: '>=14.0'}
 
   agent-base@6.0.2:
@@ -6130,7 +6130,7 @@ snapshots:
 
   acorn@8.18.0: {}
 
-  adm-zip@0.6.1: {}
+  adm-zip@0.7.2: {}
 
   agent-base@6.0.2:
     dependencies:
