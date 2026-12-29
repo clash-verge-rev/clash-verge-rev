@@ -19,6 +19,8 @@ use tauri_plugin_mihomo::models::Proxies;
 use tokio::fs;
 
 use super::handle;
+#[cfg(target_os = "windows")]
+use super::sysopt::Sysopt;
 use anyhow::Result;
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -91,6 +93,10 @@ enum IconKind {
 
 pub struct Tray {
     limiter: SystemLimiter,
+    #[cfg(target_os = "windows")]
+    system_proxy_item: parking_lot::Mutex<Option<CheckMenuItem<Wry>>>,
+    #[cfg(target_os = "windows")]
+    system_proxy_monitor: std::sync::OnceLock<()>,
     #[cfg(target_os = "macos")]
     speed_controller: speed_task::TraySpeedController,
 }
@@ -156,6 +162,10 @@ impl Default for Tray {
     fn default() -> Self {
         Self {
             limiter: Limiter::new(Duration::from_millis(TRAY_CLICK_DEBOUNCE_MS), SystemClock),
+            #[cfg(target_os = "windows")]
+            system_proxy_item: parking_lot::Mutex::new(None),
+            #[cfg(target_os = "windows")]
+            system_proxy_monitor: std::sync::OnceLock::new(),
             #[cfg(target_os = "macos")]
             speed_controller: speed_task::TraySpeedController::new(),
         }
@@ -180,6 +190,10 @@ impl Tray {
         match self.create_tray_from_handle(app_handle).await {
             Ok(_) => {
                 logging!(info, Type::Tray, "System tray created successfully");
+                #[cfg(target_os = "windows")]
+                self.system_proxy_monitor.get_or_init(|| {
+                    AsyncHandler::spawn(Self::monitor_system_proxy);
+                });
             }
             Err(e) => {
                 logging!(
@@ -246,6 +260,8 @@ impl Tray {
 
         let clash = Config::clash().await;
         let profiles = Config::profiles().await;
+        #[cfg(target_os = "windows")]
+        let system_proxy_enabled = Sysopt::system_proxy_indicator(&verge.latest_arc()).await;
 
         let (tx, rx) = tokio::sync::oneshot::channel();
         let dispatch_handle = app_handle.clone();
@@ -259,6 +275,9 @@ impl Tray {
                         &dispatch_handle,
                         TrayMenuOptions {
                             mode: Some(mode),
+                            #[cfg(target_os = "windows")]
+                            system_proxy_enabled,
+                            #[cfg(not(target_os = "windows"))]
                             system_proxy_enabled: verge.enable_system_proxy.unwrap_or(false),
                             tun_mode_enabled: verge.enable_tun_mode.unwrap_or(false),
                             is_lightweight_mode: is_in_lightweight_mode(),
@@ -269,7 +288,17 @@ impl Tray {
                         runtime_proxy_groups_order,
                         proxy_nodes_data,
                     )?;
-                    logging_error!(Type::Tray, tray.set_menu(Some(menu)));
+                    #[cfg(target_os = "windows")]
+                    let system_proxy_item = match menu.get(MenuIds::SYSTEM_PROXY) {
+                        Some(tauri::menu::MenuItemKind::Check(item)) => Some(item),
+                        _ => None,
+                    };
+                    let result = tray.set_menu(Some(menu));
+                    #[cfg(target_os = "windows")]
+                    if result.is_ok() {
+                        *Self::global().system_proxy_item.lock() = system_proxy_item;
+                    }
+                    logging_error!(Type::Tray, result);
                     Ok(())
                 })());
             })
@@ -279,6 +308,61 @@ impl Tray {
 
         logging!(debug, Type::Tray, "托盘菜单更新成功");
         Ok(())
+    }
+
+    #[cfg(target_os = "windows")]
+    async fn monitor_system_proxy() {
+        use crate::config::MixedPort;
+        use std::sync::Arc;
+
+        loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if handle::Handle::global().is_exiting() || Self::global().system_proxy_item.lock().is_none() {
+                continue;
+            }
+            let Ok(config_write) = Config::try_lock_config_write() else {
+                continue;
+            };
+            let verge = Config::verge().await;
+            let clash = Config::clash().await;
+            let verge_snapshot = verge.latest_arc();
+            let clash_snapshot = clash.latest_arc();
+            let session_fallback = MixedPort::session_fallback();
+            let enabled = Sysopt::system_proxy_indicator(&verge_snapshot).await;
+            drop(config_write);
+            let app_handle = handle::Handle::app_handle();
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            if app_handle
+                .run_on_main_thread(move || {
+                    let Ok(config_write) = Config::try_lock_config_write() else {
+                        return;
+                    };
+                    if handle::Handle::global().is_exiting()
+                        || !Arc::ptr_eq(&verge_snapshot, &verge.latest_arc())
+                        || !Arc::ptr_eq(&clash_snapshot, &clash.latest_arc())
+                        || session_fallback != MixedPort::session_fallback()
+                    {
+                        return;
+                    }
+                    let item = Self::global().system_proxy_item.lock().clone();
+                    if let Some(item) = item {
+                        let result = item.is_checked().and_then(|checked| {
+                            if checked != enabled {
+                                item.set_checked(enabled)
+                            } else {
+                                Ok(())
+                            }
+                        });
+                        logging_error!(Type::Tray, result);
+                    }
+                    drop(config_write);
+                    let _ = tx.send(());
+                })
+                .is_ok()
+            {
+                let _ = rx.await;
+            }
+        }
     }
 
     pub async fn update_icon(&self, verge: &IVerge) -> Result<()> {

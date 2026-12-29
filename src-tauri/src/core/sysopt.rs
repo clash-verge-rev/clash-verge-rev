@@ -15,6 +15,9 @@ use sysproxy::{Autoproxy, GuardMonitor, GuardType, Sysproxy};
 use tokio::sync::Mutex as TokioMutex;
 use tristr::alias::String;
 
+#[cfg(any(target_os = "windows", test))]
+mod indicator;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ProxyApplyStep {
     Sysproxy,
@@ -348,6 +351,57 @@ impl Sysopt {
 
     pub(crate) async fn wait_idle(&self) {
         let _ = self.proxy_state_lock.lock().await;
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) async fn system_proxy_indicator(verge: &crate::config::IVerge) -> bool {
+        use indicator::ProxyTarget;
+
+        let configured = verge.enable_system_proxy.unwrap_or(false);
+        Self::global().wait_idle().await;
+        let host = verge
+            .proxy_host
+            .as_deref()
+            .filter(|host| !host.is_empty())
+            .unwrap_or("127.0.0.1")
+            .to_owned();
+        let pac_port = if verge.proxy_auto_config.unwrap_or(false) {
+            match server::embedded_server_port() {
+                Ok(port) => Some(port),
+                Err(_) => return configured,
+            }
+        } else {
+            None
+        };
+        let port = MixedPort::desired().await;
+        tokio::task::spawn_blocking(move || {
+            if let Some(pac_port) = pac_port {
+                let url = format!("http://{host}:{pac_port}/commands/pac");
+                let observed = Autoproxy::get_auto_proxy().ok();
+                ProxyTarget::Pac { url: &url }.indicator(
+                    configured,
+                    observed
+                        .as_ref()
+                        .map(|proxy| (proxy.enable, ProxyTarget::Pac { url: &proxy.url })),
+                )
+            } else {
+                let observed = Sysproxy::get_system_proxy().ok();
+                ProxyTarget::Global { host: &host, port }.indicator(
+                    configured,
+                    observed.as_ref().map(|proxy| {
+                        (
+                            proxy.enable,
+                            ProxyTarget::Global {
+                                host: &proxy.host,
+                                port: proxy.port,
+                            },
+                        )
+                    }),
+                )
+            }
+        })
+        .await
+        .unwrap_or(configured)
     }
 
     #[allow(
