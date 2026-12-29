@@ -3,7 +3,9 @@ import {
   healthcheckNodeInProvider,
 } from 'tauri-plugin-mihomo-api'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import type { InteractableProxyMember } from '@/types/proxy-view'
+
 import delayManager from './delay'
 vi.mock('tauri-plugin-mihomo-api', () => ({
   delayProxyByName: vi.fn(),
