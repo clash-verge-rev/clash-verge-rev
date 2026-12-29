@@ -101,7 +101,7 @@ tokio = { version = "1.55.1", features = [
 ] }
 flexi_logger = "0.32.1"
 log = "0.4.35"
-reqwest = { version = "0.13.5", features = [
+reqwest = { version = "0.13.6", features = [
   "json",
   "cookies",
   "gzip",
