@@ -29,6 +29,7 @@ export interface DelayUpdate {
 }
 
 const CACHE_TTL = 30 * 60 * 1000
+const MAX_CONCURRENT_MEASUREMENTS = 10
 
 class DelayManager {
   private cache = new Map<string, DelayUpdate>()
@@ -47,6 +48,8 @@ class DelayManager {
 
   private pendingItemUpdates = new Map<string, DelayUpdate[]>()
   private pendingGroupUpdates = new Set<string>()
+  private activeMeasurements = 0
+  private measurementWaiters: Array<() => void> = []
   private itemFlushScheduled = false
   private groupFlushScheduled = false
 
@@ -283,7 +286,28 @@ class DelayManager {
     member: InteractableProxyMember,
     group: string,
     timeout: number,
-    onRetry?: () => void,
+  ): Promise<DelayUpdate> {
+    if (this.activeMeasurements >= MAX_CONCURRENT_MEASUREMENTS) {
+      await new Promise<void>((resolve) =>
+        this.measurementWaiters.push(resolve),
+      )
+    } else {
+      this.activeMeasurements++
+    }
+
+    try {
+      return await this.measureWithSlot(member, group, timeout)
+    } finally {
+      const next = this.measurementWaiters.shift()
+      if (next) next()
+      else this.activeMeasurements--
+    }
+  }
+
+  private async measureWithSlot(
+    member: InteractableProxyMember,
+    group: string,
+    timeout: number,
   ): Promise<DelayUpdate> {
     const name = member.ref.name
     const providerName =
@@ -303,24 +327,37 @@ class DelayManager {
       debugLog(`[DelayManager] 调用API测试延迟，代理: ${name}, URL: ${url}`)
 
       const attempt = async () => {
+        const request = this.unifiedDelayCheck(
+          apiName,
+          url,
+          timeout,
+          providerName,
+        )
+        const settled = request.then(
+          () => undefined,
+          () => undefined,
+        )
         let timer: ReturnType<typeof setTimeout> | undefined
         try {
-          return await Promise.race([
-            this.unifiedDelayCheck(apiName, url, timeout, providerName),
+          const result = await Promise.race([
+            request,
             new Promise<ProxyDelay>((resolve) => {
               timer = setTimeout(() => resolve({ delay: 0 }), timeout)
             }),
           ])
+          return { result, settled }
         } finally {
           clearTimeout(timer)
         }
       }
 
-      let result = await attempt()
-      if (classifyDelay(result.delay, timeout) === 'timeout') {
-        onRetry?.()
-        result = await attempt()
+      let measurement = await attempt()
+      // The UI timeout does not cancel the native request (#9088).
+      if (classifyDelay(measurement.result.delay, timeout) === 'timeout') {
+        await measurement.settled
+        measurement = await attempt()
       }
+      const { result, settled } = measurement
 
       const elapsedTime = Date.now() - startTime
       if (elapsedTime < 500) {
@@ -331,7 +368,9 @@ class DelayManager {
       const elapsed = elapsedTime
       debugLog(`[DelayManager] 延迟测试完成，代理: ${name}, 结果: ${delay}ms`)
 
-      return this.setDelay(name, group, delay, { elapsed })
+      const update = this.setDelay(name, group, delay, { elapsed })
+      await settled
+      return update
     } catch (error) {
       await new Promise((resolve) => setTimeout(resolve, 500))
       console.error(`[DelayManager] 延迟测试出错，代理: ${name}`, error)
@@ -359,14 +398,12 @@ class DelayManager {
     })
 
     let index = 0
-    let detached = 0
     const startTime = Date.now()
 
     const help = async (): Promise<void> => {
       const currMember = proxies[index++]
       if (!currMember) return
       const currName = currMember.ref.name
-      let next: Promise<void> | undefined
 
       try {
         if (index > 1) {
@@ -375,11 +412,7 @@ class DelayManager {
           )
         }
 
-        await this.measureDelay(currMember, group, timeout, () => {
-          if (detached >= actualConcurrency) return
-          detached++
-          next = help()
-        })
+        await this.measureDelay(currMember, group, timeout)
       } catch (error) {
         console.error(
           `[DelayManager] 批量测试单个代理出错，代理: ${currName}`,
@@ -388,11 +421,14 @@ class DelayManager {
         this.setDelay(currName, group, 1e6)
       }
 
-      if (next) detached--
-      return next ?? help()
+      return help()
     }
 
-    const actualConcurrency = Math.min(concurrency, names.length, 10)
+    const actualConcurrency = Math.min(
+      concurrency,
+      names.length,
+      MAX_CONCURRENT_MEASUREMENTS,
+    )
     debugLog(`[DelayManager] 实际并发数: ${actualConcurrency}`)
 
     const promiseList: Promise<void>[] = []
