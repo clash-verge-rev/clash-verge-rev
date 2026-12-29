@@ -28,7 +28,7 @@
     "duplicates",
     "cycles"
   ],
-  "ignoreBinaries": ["diff", "rustc"],
+  "ignoreBinaries": ["rustc"],
   "ignoreDependencies": ["lint-staged"],
   "treatConfigHintsAsErrors": true,
   "ignoreIssues": {
