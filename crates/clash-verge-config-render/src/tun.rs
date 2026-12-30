@@ -44,6 +44,19 @@ pub(crate) fn use_tun(mut config: Mapping, enable: bool) -> Mapping {
     config
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn apply_native_dns_default(config: &mut Mapping) {
+    if let Some(dns) = config.get("dns")
+        && dns.get("enable").and_then(Value::as_bool) == Some(true)
+        && dns.get("enhanced-mode").and_then(Value::as_str) == Some("fake-ip")
+        && let Some(Value::Mapping(tun)) = config.get_mut("tun")
+        && tun.get("enable").and_then(Value::as_bool) == Some(true)
+        && tun.get("dns-mode").is_none_or(|mode| mode.as_str() == Some(""))
+    {
+        tun.insert("dns-mode".into(), "native".into());
+    }
+}
+
 pub(super) const DEFAULT_MTU: u16 = 1500;
 
 /// Saved dialog fields; `enable` belongs to the verge switch.

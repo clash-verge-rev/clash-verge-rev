@@ -805,7 +805,9 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
     }
 
     let discarded_keys = authoritative.overridden(&authoritative.fingerprints, &authoritative.current(&config));
-    let config = authoritative.enforce(config);
+    config = authoritative.enforce(config);
+    #[cfg(target_os = "macos")]
+    tun::apply_native_dns_default(&mut config);
     let config = ensure_tun_default_mtu(config);
     let config = ensure_lan_bind_address(config);
 
@@ -1338,6 +1340,57 @@ mod tests {
         let mut config: Mapping = serde_json::from_value(input).expect("script input should be a mapping");
         config.extend(mapping(script.as_str()));
         ready((Ok(config), vec![]))
+    }
+
+    #[tokio::test]
+    async fn tun_dns_mode_follows_the_final_fake_ip_config() {
+        let native_default = cfg!(target_os = "macos").then_some("native");
+        for (enable_tun, saved, merged, expected) in [
+            (true, "{}", "tun: {enable: false}", native_default),
+            (
+                true,
+                "tun: {dns-mode: ''}",
+                "tun: {dns-mode: hijack}",
+                native_default.or(Some("")),
+            ),
+            (true, "{}", "tun: {dns-mode: native}", Some("native")),
+            (true, "{}", "tun: {dns-mode: disabled}", Some("disabled")),
+            (true, "{}", "tun: {dns-mode: hijack}", Some("hijack")),
+            (false, "{}", "tun: {enable: true}", None),
+            (true, "{}", "dns: {enable: false}", None),
+            (true, "{}", "dns: {enhanced-mode: redir-host}", None),
+        ] {
+            let profile = super::RenderProfile::new(
+                mapping("dns: {enable: true, enhanced-mode: fake-ip}"),
+                "dns-mode".into(),
+                super::RenderChain {
+                    merge_item: Some(Arc::new(ChainItem {
+                        uid: "merge".into(),
+                        data: ChainType::Merge(mapping(merged)),
+                    })),
+                    ..Default::default()
+                },
+            );
+            let settings = super::RenderSettings {
+                compute_prepend_end: false,
+                clash_config: mapping(saved),
+                enable_tun,
+                enable_builtin: false,
+                socks_enabled: false,
+                http_enabled: false,
+                enable_external_controller: false,
+                #[cfg(not(target_os = "windows"))]
+                redir_enabled: false,
+                #[cfg(target_os = "linux")]
+                tproxy_enabled: false,
+            };
+            let result = super::render(profile, settings, None, apply_script_fixture).await;
+            assert_eq!(
+                result.config["tun"].get("dns-mode"),
+                expected.map(serde_yaml_ng::Value::from).as_ref(),
+                "enable_tun={enable_tun}, saved={saved}, merged={merged}"
+            );
+        }
     }
 
     #[tokio::test]
