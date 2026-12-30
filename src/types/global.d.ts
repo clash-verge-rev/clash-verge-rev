@@ -15,6 +15,8 @@ declare const OS_PLATFORM: Platform
 
 type ValidationOutcome = import('@/services/bindings').ValidationOutcome
 
+type FakeIpFilterMode = 'blacklist' | 'whitelist' | 'rule'
+
 interface IConfigData {
   port: number
   mode: string
@@ -52,7 +54,7 @@ interface IConfigData {
     'fake-ip-range'?: string
     'fake-ip-range6'?: string
     'fake-ip-filter'?: string[]
-    'fake-ip-filter-mode'?: 'blacklist' | 'whitelist'
+    'fake-ip-filter-mode'?: FakeIpFilterMode
     'prefer-h3'?: boolean
     'respect-rules'?: boolean
     nameserver?: string[]
