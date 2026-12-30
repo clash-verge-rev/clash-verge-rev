@@ -40,8 +40,9 @@ for dir in "$PWD" "$legacy_dir"; do
         result=1
         continue
     fi
-    matches_placeholder "$current_dns" "$original_dns" "$1" || continue
-    if ! mkdir -p "$dir/.original_dns"; then
+    if ! matches_placeholder "$current_dns" "$original_dns" "$1"; then
+        rm -f "$dir/.original_dns.txt" || result=1
+    elif ! mkdir -p "$dir/.original_dns"; then
         result=1
     elif [ -f "$dir/.original_dns/$service_id" ]; then
         rm -f "$dir/.original_dns.txt" || result=1
