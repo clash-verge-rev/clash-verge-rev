@@ -117,6 +117,7 @@
       }
     },
     "tests": {
+      "compactView": "Tampilan ringkas",
       "title": "Website Tests"
     },
     "traffic": {

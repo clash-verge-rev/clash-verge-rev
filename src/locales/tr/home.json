@@ -117,6 +117,7 @@
       }
     },
     "tests": {
+      "compactView": "Kompakt görünüm",
       "title": "Web Sitesi Testleri"
     },
     "traffic": {

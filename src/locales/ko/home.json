@@ -117,6 +117,7 @@
       }
     },
     "tests": {
+      "compactView": "간략히 보기",
       "title": "웹사이트 테스트"
     },
     "traffic": {

@@ -117,6 +117,7 @@
       }
     },
     "tests": {
+      "compactView": "コンパクト表示",
       "title": "ウェブサイトテスト"
     },
     "traffic": {

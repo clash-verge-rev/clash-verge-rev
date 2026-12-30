@@ -117,6 +117,7 @@
       }
     },
     "tests": {
+      "compactView": "نمای فشرده",
       "title": "Website Tests"
     },
     "traffic": {

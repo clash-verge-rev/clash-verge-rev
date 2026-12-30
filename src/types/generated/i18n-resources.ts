@@ -180,6 +180,7 @@ export interface TranslationResources {
           title: string
         }
         tests: {
+          compactView: string
           title: string
         }
         traffic: {
