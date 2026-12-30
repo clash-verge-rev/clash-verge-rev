@@ -230,18 +230,12 @@ where
         .map_err(|error| error.context(format!("Sidecar fallback failed after Service failure: {reason}")))
 }
 
-async fn run_sidecar_termination_transition<Clear, ClearFuture, Terminate, TerminateFuture>(
-    clear_proxy: Clear,
-    terminate_sidecar: Terminate,
-) -> Result<()>
-where
-    Clear: FnOnce() -> ClearFuture,
-    ClearFuture: std::future::Future<Output = Result<()>>,
-    Terminate: FnOnce() -> TerminateFuture,
-    TerminateFuture: std::future::Future<Output = Result<()>>,
-{
-    clear_proxy().await?;
-    terminate_sidecar().await
+async fn run_sidecar_termination_transition(
+    clear_proxy: impl Future<Output = Result<()>>,
+    terminate_sidecar: impl Future<Output = Result<()>>,
+) -> Result<()> {
+    clear_proxy.await?;
+    terminate_sidecar.await
 }
 
 async fn run_service_config_replacement_transition<
@@ -504,14 +498,10 @@ impl CoreManager {
 
     async fn rollback_failed_sidecar_transition(&self) -> Result<()> {
         if matches!(*self.get_running_mode(), RunningMode::Sidecar) {
-            self.stop_sidecar_after_proxy_clear().await?;
+            run_sidecar_termination_transition(proxy_control::clear(), self.stop_core_by_sidecar_unprepared()).await?;
         }
         self.rollback_failed_start().await;
         Ok(())
-    }
-
-    async fn stop_sidecar_after_proxy_clear(&self) -> Result<()> {
-        run_sidecar_termination_transition(proxy_control::clear, || self.stop_core_by_sidecar_unprepared()).await
     }
 
     pub(super) async fn replace_service_core_with_config(&self, config_file: &Path) -> Result<()> {
@@ -1105,15 +1095,13 @@ mod tests {
             let calls = Arc::new(Mutex::new(Vec::new()));
             let sidecar_alive = AtomicBool::new(true);
 
-            let result = run_sidecar_termination_transition(
-                || transition_step(&calls, "handoff-proxy-clear", fail_at),
-                || async {
+            let result =
+                run_sidecar_termination_transition(transition_step(&calls, "handoff-proxy-clear", fail_at), async {
                     sidecar_alive.store(false, Ordering::Release);
                     calls.lock().push("handoff-sidecar-stop");
                     Ok(())
-                },
-            )
-            .await;
+                })
+                .await;
 
             if fail_at.is_some() {
                 assert!(result.is_err());
