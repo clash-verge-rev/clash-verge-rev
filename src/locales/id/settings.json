@@ -487,10 +487,16 @@
       "messages": {
         "durationTooShort": "Durasi Daemon Proksi Tidak Boleh Kurang dari 1 Detik",
         "invalidBypass": "Format Bypass Tidak Valid",
-        "invalidProxyHost": "Format Host Proksi Tidak Valid"
+        "invalidProxyHost": "Format Host Proksi Tidak Valid",
+        "effectiveMerged": "Effective: {{total}} entries ({{defaultCount}} default + {{customCount}} custom)",
+        "effectiveDefaultOnly": "Effective: {{defaultCount}} default entries",
+        "effectiveDefaultFallback": "Effective: {{defaultCount}} default entries (empty custom list falls back to defaults)",
+        "effectiveCustomOnly": "Effective: {{customCount}} custom entries"
       },
       "actions": {
-        "editPac": "Ubah PAC"
+        "editPac": "Ubah PAC",
+        "expandDefaults": "Show all",
+        "collapseDefaults": "Collapse"
       }
     },
     "tailscale": {

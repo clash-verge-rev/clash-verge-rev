@@ -487,10 +487,16 @@
       "messages": {
         "durationTooShort": "プロキシデーモンの間隔は1秒以上に設定する必要があります。",
         "invalidBypass": "無効なバイパス形式",
-        "invalidProxyHost": "プロキシホストの形式が無効です"
+        "invalidProxyHost": "プロキシホストの形式が無効です",
+        "effectiveMerged": "Effective: {{total}} entries ({{defaultCount}} default + {{customCount}} custom)",
+        "effectiveDefaultOnly": "Effective: {{defaultCount}} default entries",
+        "effectiveDefaultFallback": "Effective: {{defaultCount}} default entries (empty custom list falls back to defaults)",
+        "effectiveCustomOnly": "Effective: {{customCount}} custom entries"
       },
       "actions": {
-        "editPac": "編集 PAC"
+        "editPac": "編集 PAC",
+        "expandDefaults": "Show all",
+        "collapseDefaults": "Collapse"
       }
     },
     "tailscale": {

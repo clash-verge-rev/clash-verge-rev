@@ -1205,7 +1205,9 @@ export interface TranslationResources {
         }
         sysproxy: {
           actions: {
+            collapseDefaults: string
             editPac: string
+            expandDefaults: string
           }
           fields: {
             alwaysUseDefaultBypass: string
@@ -1226,6 +1228,10 @@ export interface TranslationResources {
           }
           messages: {
             durationTooShort: string
+            effectiveCustomOnly: string
+            effectiveDefaultFallback: string
+            effectiveDefaultOnly: string
+            effectiveMerged: string
             invalidBypass: string
             invalidProxyHost: string
           }

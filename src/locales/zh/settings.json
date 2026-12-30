@@ -475,10 +475,10 @@
         "usePacMode": "使用 PAC 模式",
         "proxyGuard": "系统代理守卫",
         "guardDuration": "代理守卫间隔",
-        "alwaysUseDefaultBypass": "始终使用默认绕过",
+        "alwaysUseDefaultBypass": "包含默认绕过",
         "enableBypassCheck": "验证代理绕过格式",
-        "proxyBypass": "代理绕过设置：",
-        "bypass": "当前绕过：",
+        "proxyBypass": "自定义代理绕过",
+        "bypass": "默认绕过：",
         "pacScriptContent": "PAC 脚本内容"
       },
       "tooltips": {
@@ -487,10 +487,16 @@
       "messages": {
         "durationTooShort": "代理守护间隔时间不得低于 1 秒",
         "invalidBypass": "无效的代理绕过格式",
-        "invalidProxyHost": "代理主机格式无效"
+        "invalidProxyHost": "代理主机格式无效",
+        "effectiveMerged": "实际生效：{{total}} 项（默认 {{defaultCount}} + 自定义 {{customCount}}）",
+        "effectiveDefaultOnly": "实际生效：{{defaultCount}} 项默认绕过",
+        "effectiveDefaultFallback": "实际生效：{{defaultCount}} 项默认绕过（自定义为空时回退至默认）",
+        "effectiveCustomOnly": "实际生效：{{customCount}} 项自定义绕过"
       },
       "actions": {
-        "editPac": "编辑 PAC"
+        "editPac": "编辑 PAC",
+        "expandDefaults": "展开全部",
+        "collapseDefaults": "收起"
       }
     },
     "tailscale": {

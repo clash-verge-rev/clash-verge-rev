@@ -487,10 +487,16 @@
       "messages": {
         "durationTooShort": "مدت زمان دیمن پراکسی نمی‌تواند کمتر از 1 ثانیه باشد",
         "invalidBypass": "فرمت عبور نامعتبر است",
-        "invalidProxyHost": "فرمت میزبان پراکسی نامعتبر است"
+        "invalidProxyHost": "فرمت میزبان پراکسی نامعتبر است",
+        "effectiveMerged": "Effective: {{total}} entries ({{defaultCount}} default + {{customCount}} custom)",
+        "effectiveDefaultOnly": "Effective: {{defaultCount}} default entries",
+        "effectiveDefaultFallback": "Effective: {{defaultCount}} default entries (empty custom list falls back to defaults)",
+        "effectiveCustomOnly": "Effective: {{customCount}} custom entries"
       },
       "actions": {
-        "editPac": "ویرایش PAC"
+        "editPac": "ویرایش PAC",
+        "expandDefaults": "Show all",
+        "collapseDefaults": "Collapse"
       }
     },
     "tailscale": {

@@ -487,10 +487,16 @@
       "messages": {
         "durationTooShort": "Thời gian của tiến trình bảo vệ proxy không được nhỏ hơn 1 giây",
         "invalidBypass": "Định dạng danh sách loại trừ không hợp lệ",
-        "invalidProxyHost": "Định dạng máy chủ proxy không hợp lệ"
+        "invalidProxyHost": "Định dạng máy chủ proxy không hợp lệ",
+        "effectiveMerged": "Effective: {{total}} entries ({{defaultCount}} default + {{customCount}} custom)",
+        "effectiveDefaultOnly": "Effective: {{defaultCount}} default entries",
+        "effectiveDefaultFallback": "Effective: {{defaultCount}} default entries (empty custom list falls back to defaults)",
+        "effectiveCustomOnly": "Effective: {{customCount}} custom entries"
       },
       "actions": {
-        "editPac": "Sửa PAC"
+        "editPac": "Sửa PAC",
+        "expandDefaults": "Show all",
+        "collapseDefaults": "Collapse"
       }
     },
     "tailscale": {

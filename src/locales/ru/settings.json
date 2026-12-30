@@ -487,10 +487,16 @@
       "messages": {
         "durationTooShort": "Продолжительность работы прокси-демона не может быть меньше 1 секунды",
         "invalidBypass": "Неверный формат обхода",
-        "invalidProxyHost": "Неверный формат хоста прокси"
+        "invalidProxyHost": "Неверный формат хоста прокси",
+        "effectiveMerged": "Effective: {{total}} entries ({{defaultCount}} default + {{customCount}} custom)",
+        "effectiveDefaultOnly": "Effective: {{defaultCount}} default entries",
+        "effectiveDefaultFallback": "Effective: {{defaultCount}} default entries (empty custom list falls back to defaults)",
+        "effectiveCustomOnly": "Effective: {{customCount}} custom entries"
       },
       "actions": {
-        "editPac": "Редактировать PAC"
+        "editPac": "Редактировать PAC",
+        "expandDefaults": "Show all",
+        "collapseDefaults": "Collapse"
       }
     },
     "tailscale": {

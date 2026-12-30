@@ -487,10 +487,16 @@
       "messages": {
         "durationTooShort": "A duração do daemon do proxy não pode ser menor que 1 segundo",
         "invalidBypass": "Formato de Bypass inválido",
-        "invalidProxyHost": "Formato de host do proxy inválido"
+        "invalidProxyHost": "Formato de host do proxy inválido",
+        "effectiveMerged": "Effective: {{total}} entries ({{defaultCount}} default + {{customCount}} custom)",
+        "effectiveDefaultOnly": "Effective: {{defaultCount}} default entries",
+        "effectiveDefaultFallback": "Effective: {{defaultCount}} default entries (empty custom list falls back to defaults)",
+        "effectiveCustomOnly": "Effective: {{customCount}} custom entries"
       },
       "actions": {
-        "editPac": "Editar PAC"
+        "editPac": "Editar PAC",
+        "expandDefaults": "Show all",
+        "collapseDefaults": "Collapse"
       }
     },
     "tailscale": {

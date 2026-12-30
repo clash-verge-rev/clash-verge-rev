@@ -475,10 +475,10 @@
         "usePacMode": "Use PAC Mode",
         "proxyGuard": "Proxy Guard",
         "guardDuration": "Guard Duration",
-        "alwaysUseDefaultBypass": "Always use Default Bypass",
+        "alwaysUseDefaultBypass": "Include Default Bypass",
         "enableBypassCheck": "Validate Proxy Bypass Format",
-        "proxyBypass": "Proxy Bypass Settings: ",
-        "bypass": "Bypass: ",
+        "proxyBypass": "Custom Proxy Bypass",
+        "bypass": "Default Bypass: ",
         "pacScriptContent": "PAC Script Content"
       },
       "tooltips": {
@@ -487,10 +487,16 @@
       "messages": {
         "durationTooShort": "Proxy Daemon Duration Cannot be Less than 1 Second",
         "invalidBypass": "Invalid Bypass Format",
-        "invalidProxyHost": "Invalid Proxy Host Format"
+        "invalidProxyHost": "Invalid Proxy Host Format",
+        "effectiveMerged": "Effective: {{total}} entries ({{defaultCount}} default + {{customCount}} custom)",
+        "effectiveDefaultOnly": "Effective: {{defaultCount}} default entries",
+        "effectiveDefaultFallback": "Effective: {{defaultCount}} default entries (empty custom list falls back to defaults)",
+        "effectiveCustomOnly": "Effective: {{customCount}} custom entries"
       },
       "actions": {
-        "editPac": "Edit PAC"
+        "editPac": "Edit PAC",
+        "expandDefaults": "Show all",
+        "collapseDefaults": "Collapse"
       }
     },
     "tailscale": {

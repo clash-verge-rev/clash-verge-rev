@@ -487,10 +487,16 @@
       "messages": {
         "durationTooShort": "لا يمكن أن تقل مدة خادم الوكيل عن ثانية واحدة",
         "invalidBypass": "تنسيق التخطي غير صالح",
-        "invalidProxyHost": "تنسيق مضيف الوكيل غير صالح"
+        "invalidProxyHost": "تنسيق مضيف الوكيل غير صالح",
+        "effectiveMerged": "Effective: {{total}} entries ({{defaultCount}} default + {{customCount}} custom)",
+        "effectiveDefaultOnly": "Effective: {{defaultCount}} default entries",
+        "effectiveDefaultFallback": "Effective: {{defaultCount}} default entries (empty custom list falls back to defaults)",
+        "effectiveCustomOnly": "Effective: {{customCount}} custom entries"
       },
       "actions": {
-        "editPac": "تعديل PAC"
+        "editPac": "تعديل PAC",
+        "expandDefaults": "Show all",
+        "collapseDefaults": "Collapse"
       }
     },
     "tailscale": {
