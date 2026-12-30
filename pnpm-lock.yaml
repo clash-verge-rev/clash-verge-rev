@@ -414,7 +414,7 @@ importers:
         version: 1.104.1
       tar:
         specifier: ^8.0.0
-        version: 8.0.2
+        version: 8.1.9
       terser:
         specifier: ^5.51.2
         version: 5.51.3
@@ -3836,8 +3836,8 @@ packages:
   systemjs@6.15.1:
     resolution: {integrity: sha512-Nk8c4lXvMB98MtbmjX7JwJRgJOL8fluecYCfCeYBznwmpOs8Bf15hLM6z4z71EDAhQVrQrI+wt1aLWSXZq+hXA==}
 
-  tar@8.0.2:
-    resolution: {integrity: sha512-1keL/dBVXwzliTinVjILeV/qZ2K3NNVFpg4JM1h3REOUJFamSLZmzVbCJXS6mF91//NwSaCbQ0gqmNwzE+ExCA==}
+  tar@8.1.9:
+    resolution: {integrity: sha512-Plyss5boVYRxjz6MJKWsEvXdCsIHqIheY/E/ZqbNIbsPhh0IBIvfumnSHzjeZT3tNV3k5+37+YR5sGoFi9ZIBg==}
     engines: {node: '>=22'}
 
   tauri-plugin-mihomo-api@https://codeload.github.com/clash-verge-rev/tauri-plugin-mihomo/tar.gz/43648f00f599762d7db96179d6737046cbf293b4:
@@ -7838,7 +7838,7 @@ snapshots:
 
   systemjs@6.15.1: {}
 
-  tar@8.0.2: {}
+  tar@8.1.9: {}
 
   tauri-plugin-mihomo-api@https://codeload.github.com/clash-verge-rev/tauri-plugin-mihomo/tar.gz/43648f00f599762d7db96179d6737046cbf293b4:
     dependencies:
