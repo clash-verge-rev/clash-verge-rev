@@ -559,7 +559,7 @@
       },
       "tooltips": {
         "dnsHijack": "請用半形逗號來區隔多個 DNS 伺服器",
-        "dnsMode": "Auto 保持舊行為；hijack 需 Windows 開啟嚴格路由或 Linux 開啟自動重導",
+        "dnsMode": "在 macOS 上啟用 Fake-IP DNS 時，Auto 使用 native；hijack 需 Windows 開啟嚴格路由或 Linux 開啟自動重導",
         "autoRedirect": "自動配置 nftables/iptables 的 TCP 重導"
       },
       "messages": {

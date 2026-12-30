@@ -559,7 +559,7 @@
       },
       "tooltips": {
         "dnsHijack": "여러 DNS 서버는 쉼표(,)로 구분하세요",
-        "dnsMode": "Auto는 기존 동작을 유지합니다. hijack은 Windows에서 엄격 라우팅 또는 Linux에서 Auto Redirect가 필요합니다",
+        "dnsMode": "macOS에서 Fake-IP DNS를 활성화하면 Auto는 native를 사용합니다. hijack은 Windows에서 엄격 라우팅 또는 Linux에서 Auto Redirect가 필요합니다",
         "autoRedirect": "nftables/iptables TCP 리디렉션을 자동으로 구성합니다"
       },
       "messages": {
