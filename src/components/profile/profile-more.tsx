@@ -18,6 +18,7 @@ import { viewProfile, readProfileFile, saveProfileFile } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 
+import { DEFAULT_SCRIPT } from './default-script'
 import { EnhanceHint } from './enhance-hint'
 import { LogViewer } from './log-viewer'
 import { ProfileBox } from './profile-box'
@@ -29,13 +30,6 @@ interface Props {
 }
 
 const EMPTY_LOG_INFO: [string, string][] = []
-
-const DEFAULT_SCRIPT = `// Define main function (script entry)
-
-function main(config, profileName) {
-  return config;
-}
-`
 
 export const ProfileMore = (props: Props) => {
   const { id, logInfo, onSave } = props

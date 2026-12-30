@@ -52,6 +52,7 @@ import { isValidUrl } from '@/utils/network'
 import { openExternalUrl } from '@/utils/open-external-url'
 import parseTraffic from '@/utils/parse-traffic'
 
+import { DEFAULT_SCRIPT } from './default-script'
 import { EnhanceHint } from './enhance-hint'
 import { ProfileBox } from './profile-box'
 import { ProxiesEditorViewer } from './proxies-editor-viewer'
@@ -636,6 +637,11 @@ const ProfileItemBase = (props: ProfileItemProps) => {
     return true
   }
 
+  const { setValue: setScriptValue } = scriptDocument
+  const handleResetScriptToDefault = useCallback(() => {
+    setScriptValue(DEFAULT_SCRIPT)
+  }, [setScriptValue])
+
   return (
     <Box ref={setElement} sx={{ position: 'relative', borderRadius: '8px' }}>
       <ProfileBox
@@ -952,6 +958,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
           dirty={scriptDocument.dirty}
           onChange={scriptDocument.setValue}
           onSave={handleSaveScriptDocument}
+          onResetToDefault={handleResetScriptToDefault}
           onClose={() => setScriptOpen(false)}
         />
       )}
