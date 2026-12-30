@@ -117,6 +117,7 @@
       }
     },
     "tests": {
+      "compactView": "紧凑视图",
       "title": "网站测试"
     },
     "traffic": {

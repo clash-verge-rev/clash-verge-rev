@@ -14,17 +14,24 @@ import { useTestAllCounter } from '@/store/app-store-context'
 import { TestBox } from './test-box'
 
 interface Props {
+  compact: boolean
   itemData: IVergeTestItem
   onEdit: () => void
   onDelete: (uid: string) => void
 }
 
-export const TestItem = ({ itemData, onEdit, onDelete: removeTest }: Props) => {
+export const TestItem = ({
+  compact,
+  itemData,
+  onEdit,
+  onDelete: removeTest,
+}: Props) => {
   const { t } = useTranslation()
   const [anchorEl, setAnchorEl] = useState<any>(null)
   const [position, setPosition] = useState({ left: 0, top: 0 })
   const [delay, setDelay] = useState(-1)
   const { uid, name, icon, url } = itemData
+  const iconSize = compact ? 24 : 40
   const iconCachePath = useIconCache({ icon: icon!, cacheKey: uid! })
 
   const onDelay = useCallback(async () => {
@@ -72,6 +79,11 @@ export const TestItem = ({ itemData, onEdit, onDelete: removeTest }: Props) => {
   return (
     <Box>
       <TestBox
+        sx={
+          compact
+            ? { p: 0.5, '& img': { maxWidth: '100%', objectFit: 'contain' } }
+            : undefined
+        }
         onContextMenu={(event) => {
           const { clientX, clientY } = event
           setPosition({ top: clientY, left: clientX })
@@ -86,34 +98,54 @@ export const TestItem = ({ itemData, onEdit, onDelete: removeTest }: Props) => {
                 <img
                   alt={name!}
                   src={iconCachePath === '' ? icon : iconCachePath}
-                  height="40px"
+                  height={iconSize}
                 />
               )}
               {icon.trim().startsWith('data') && (
-                <img alt={name!} src={icon!} height="40px" />
+                <img alt={name!} src={icon!} height={iconSize} />
               )}
               {icon.trim().startsWith('<svg') && (
                 <img
                   alt={name!}
                   src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(icon)}`}
-                  height="40px"
+                  height={iconSize}
                 />
               )}
             </Box>
           ) : (
             <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-              <LanguageRounded sx={{ height: '40px' }} fontSize="large" />
+              <LanguageRounded
+                sx={{ height: iconSize }}
+                fontSize={compact ? 'medium' : 'large'}
+              />
             </Box>
           )}
 
-          <Box sx={{ display: 'flex', justifyContent: 'center' }}>{name}</Box>
+          <Box
+            title={name ?? undefined}
+            sx={
+              compact
+                ? {
+                    textAlign: 'center',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    fontSize: 12,
+                    lineHeight: '18px',
+                  }
+                : { display: 'flex', justifyContent: 'center' }
+            }
+          >
+            {name}
+          </Box>
         </Box>
-        <Divider sx={{ marginTop: '8px' }} />
+        {!compact && <Divider sx={{ marginTop: '8px' }} />}
         <Box
           sx={{
             display: 'flex',
             justifyContent: 'center',
-            marginTop: '8px',
+            mt: compact ? 0 : 1,
+            ...(compact && { '& > div': { fontSize: 12, px: 0 } }),
             color: 'primary.main',
           }}
         >

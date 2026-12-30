@@ -117,6 +117,7 @@
       }
     },
     "tests": {
+      "compactView": "عرض مضغوط",
       "title": "Website Tests"
     },
     "traffic": {

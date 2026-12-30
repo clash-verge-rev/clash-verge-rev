@@ -4,7 +4,7 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/react'
 import { isSortable } from '@dnd-kit/react/sortable'
-import { Add, NetworkCheck } from '@mui/icons-material'
+import { Add, NetworkCheck, ViewCompact } from '@mui/icons-material'
 import { Box, IconButton, Tooltip, alpha, styled } from '@mui/material'
 import { nanoid } from 'nanoid'
 import { useEffect, useRef, useMemo, useCallback } from 'react'
@@ -17,6 +17,7 @@ import youtube from '@/assets/image/test/youtube.svg?raw'
 import { SortableItem } from '@/components/base'
 import { TestItem } from '@/components/test/test-item'
 import { TestViewer, type TestViewerRef } from '@/components/test/test-viewer'
+import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useVerge } from '@/hooks/use-verge'
 import { emitTestAll } from '@/services/bus'
 import { showNotice } from '@/services/notice-service'
@@ -68,6 +69,7 @@ const DEFAULT_TEST_LIST = [
 export const TestCard = () => {
   const { t } = useTranslation()
   const { verge, mutateVerge, patchVerge } = useVerge()
+  const [compact, setCompact] = useLocalStorage('test-card-compact', false)
   const viewerRef = useRef<TestViewerRef>(null)
 
   const testList = useMemo(() => {
@@ -149,16 +151,17 @@ export const TestCard = () => {
     () => (
       <Box
         sx={{
-          mb: 1.5,
+          mb: compact ? 0 : 1.5,
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))',
-          gap: 1,
+          gridTemplateColumns: `repeat(auto-fill, minmax(${compact ? 68 : 80}px, 1fr))`,
+          gap: compact ? 0.5 : 1,
           px: 1,
         }}
       >
         {testList.map((item, index) => (
           <SortableItem key={item.uid} id={item.uid!} index={index}>
             <TestItem
+              compact={compact}
               itemData={item}
               onEdit={() => viewerRef.current?.edit(item)}
               onDelete={onDeleteTestListItem}
@@ -167,7 +170,7 @@ export const TestCard = () => {
         ))}
       </Box>
     ),
-    [testList, onDeleteTestListItem],
+    [compact, testList, onDeleteTestListItem],
   )
 
   const handleTestAll = useCallback(() => {
@@ -184,6 +187,16 @@ export const TestCard = () => {
       icon={<NetworkCheck />}
       action={
         <Box sx={{ display: 'flex', gap: 1 }}>
+          <Tooltip title={t('home.components.tests.compactView')} arrow>
+            <IconButton
+              size="small"
+              aria-pressed={compact}
+              color={compact ? 'primary' : 'default'}
+              onClick={() => setCompact((current) => !current)}
+            >
+              <ViewCompact fontSize="small" />
+            </IconButton>
+          </Tooltip>
           <Tooltip title={t('tests.page.actions.testAll')} arrow>
             <IconButton size="small" onClick={handleTestAll}>
               <NetworkCheck fontSize="small" />

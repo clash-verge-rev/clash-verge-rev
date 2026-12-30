@@ -117,6 +117,7 @@
       }
     },
     "tests": {
+      "compactView": "精簡檢視",
       "title": "網站測試"
     },
     "traffic": {

@@ -117,6 +117,7 @@
       }
     },
     "tests": {
+      "compactView": "Chế độ thu gọn",
       "title": "Kiểm tra website"
     },
     "traffic": {

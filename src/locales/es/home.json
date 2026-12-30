@@ -117,6 +117,7 @@
       }
     },
     "tests": {
+      "compactView": "Vista compacta",
       "title": "Pruebas de sitios web"
     },
     "traffic": {
