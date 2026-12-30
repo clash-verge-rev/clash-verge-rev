@@ -1,20 +1,21 @@
-//! Re-apply the system proxy when macOS gains or switches its primary network service.
+//! Reconcile networking after macOS gains or switches its primary network service.
 //!
 //! Proxy settings live per network service. A write that found no service wrote nothing, and a
 //! switch to another service leaves the proxy on the old one; both need the write repeated.
 
 use crate::{
     config::Config,
-    core::{CoreManager, proxy_control},
+    core::{CoreManager, handle::Handle, manager::RunningMode, proxy_control},
     process::AsyncHandler,
 };
 use clash_verge_logging::{Type, logging};
 use clash_verge_task::scheduled_task::{self, CoalescingJob};
 use parking_lot::Mutex;
-use std::sync::LazyLock;
+use std::{sync::LazyLock, time::Duration};
 use sysproxy::NetworkServiceMonitor;
 
 static MONITOR: Mutex<Option<NetworkServiceMonitor>> = Mutex::new(None);
+static PRIMARY_INTERFACE: Mutex<Option<String>> = Mutex::new(None);
 
 static REAPPLY: LazyLock<CoalescingJob> = LazyLock::new(|| {
     AsyncHandler::start_driver(scheduled_task::coalescing(reapply, || {
@@ -32,6 +33,7 @@ pub fn start() {
     }) {
         Ok(monitor) => {
             *MONITOR.lock() = Some(monitor);
+            REAPPLY.request();
             logging!(
                 debug,
                 Type::Core,
@@ -47,18 +49,46 @@ pub fn start() {
 }
 
 async fn reapply() {
-    // Config lock first, then lifecycle: the repo's order. Holding both also means the config
-    // read below is committed state, not a patch that may still roll back.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let interface = physical_default_interface().await;
+    // Keep the last interface across the gap between disconnect and reconnect.
+    let handoff = interface.and_then(|current| {
+        let previous = PRIMARY_INTERFACE.lock().replace(current.clone())?;
+        (previous != current).then_some((previous, current))
+    });
+    // The config lock keeps a concurrent settings change from invalidating the restart decision.
     let _config_write = Config::lock_config_write().await;
     let manager = CoreManager::global();
-    let _life = manager.lifecycle_lock.lock().await;
-    // Checked under the locks: a task that queued behind a restart may be stale by now.
-    if !Config::verge()
-        .await
-        .latest_arc()
-        .enable_system_proxy
-        .unwrap_or_default()
+    let verge = Config::verge().await.latest_arc();
+    let system_proxy = verge.enable_system_proxy.unwrap_or_default();
+    if let Some((previous, current)) = handoff
+        && !system_proxy
+        && verge.enable_tun_mode.unwrap_or_default()
+        && !Handle::global().is_exiting()
+        && !matches!(*manager.get_running_mode(), RunningMode::NotRunning)
+        && Config::runtime()
+            .await
+            .latest_arc()
+            .config
+            .as_ref()
+            .and_then(|config| config.get("tun"))
+            .and_then(|tun| tun.get("dns-mode"))
+            .and_then(serde_yaml_ng::Value::as_str)
+            == Some("native")
     {
+        logging!(
+            info,
+            Type::Core,
+            "restarting TUN after network handoff: {previous} -> {current}"
+        );
+        // restart_core acquires the lifecycle lock itself.
+        match manager.restart_core().await {
+            Ok(()) => return,
+            Err(error) => logging!(warn, Type::Core, "TUN recovery after network handoff failed: {error:#}"),
+        }
+    }
+    let _life = manager.lifecycle_lock.lock().await;
+    if !system_proxy {
         crate::utils::resolve::dns::sync_public_dns().await;
         return;
     }
@@ -77,4 +107,26 @@ async fn reapply() {
             "failed to re-apply the system proxy after a network change: {error:#}"
         );
     }
+}
+
+async fn physical_default_interface() -> Option<String> {
+    let output = tokio::task::spawn_blocking(|| {
+        std::process::Command::new("/sbin/route")
+            .args(["-n", "get", "-inet", "default"])
+            .output()
+    })
+    .await
+    .ok()?
+    .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("interface:").map(str::trim))
+        .filter(|name| {
+            name.strip_prefix("en")
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .map(str::to_owned)
 }
