@@ -668,15 +668,16 @@ fn cleanup_proxy_groups(mut config: Mapping) -> Mapping {
     config
 }
 
+const fn is_fake_ip(mode: &str) -> bool {
+    mode.eq_ignore_ascii_case("fake-ip")
+}
+
 /// fake-ip + IPv6 缺少 `fake-ip-range6` 时补默认值，否则 AAAA 无法解析（#7373）。
 fn ensure_fake_ip_range6(dns: &mut Mapping) {
     use serde_yaml_ng::Value;
 
     let ipv6_enabled = dns.get("ipv6").and_then(|v| v.as_bool()).unwrap_or(false);
-    let is_fake_ip = dns
-        .get("enhanced-mode")
-        .and_then(|v| v.as_str())
-        .is_none_or(|m| m == "fake-ip");
+    let fake_ip = dns.get("enhanced-mode").and_then(Value::as_str).is_none_or(is_fake_ip);
 
     // Hand-edited YAML may leave the key present but empty.
     let range6_missing = dns
@@ -684,7 +685,7 @@ fn ensure_fake_ip_range6(dns: &mut Mapping) {
         .and_then(|v| v.as_str())
         .is_none_or(|s| s.trim().is_empty());
 
-    if ipv6_enabled && is_fake_ip && range6_missing {
+    if ipv6_enabled && fake_ip && range6_missing {
         dns.insert(Value::from("fake-ip-range6"), Value::from("2001:2::0/64"));
     }
 }
@@ -967,6 +968,22 @@ mod use_tun_tests {
             dns.get(Value::from("fake-ip-range")),
             Some(&Value::from("198.18.0.1/16"))
         );
+    }
+
+    #[test]
+    fn mixed_case_fake_ip_gets_tun_dns_defaults_without_rewriting_the_mode() {
+        let config = mapping(&[
+            ("ipv6", Value::from(true)),
+            (
+                "dns",
+                Value::Mapping(mapping(&[("enhanced-mode", Value::from("Fake-IP"))])),
+            ),
+        ]);
+        let result = use_tun(config, true);
+        let dns = dns_of(&result).expect("dns should be present");
+        assert_eq!(dns["enhanced-mode"], Value::from("Fake-IP"));
+        assert_eq!(dns.get("enable"), Some(&Value::from(true)));
+        assert_eq!(dns.get("fake-ip-range6"), Some(&Value::from("2001:2::0/64")));
     }
 
     #[tokio::test]
@@ -1347,6 +1364,7 @@ mod tests {
         let native_default = cfg!(target_os = "macos").then_some("native");
         for (enable_tun, saved, merged, expected) in [
             (true, "{}", "tun: {enable: false}", native_default),
+            (true, "{}", "dns: {enhanced-mode: FAKE-IP}", native_default),
             (
                 true,
                 "tun: {dns-mode: ''}",

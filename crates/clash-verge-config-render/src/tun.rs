@@ -15,12 +15,11 @@ pub(crate) fn use_tun(mut config: Mapping, enable: bool) -> Mapping {
         let ipv6_key = Value::from("ipv6");
         let ipv6_val = config.get(&ipv6_key).and_then(|v| v.as_bool()).unwrap_or(false);
 
-        let current_mode = dns_val
-            .get(Value::from("enhanced-mode"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("fake-ip");
-
-        if current_mode == "fake-ip" {
+        if dns_val
+            .get("enhanced-mode")
+            .and_then(Value::as_str)
+            .is_none_or(super::is_fake_ip)
+        {
             revise!(dns_val, "enable", true);
             revise!(dns_val, "ipv6", ipv6_val);
 
@@ -48,7 +47,10 @@ pub(crate) fn use_tun(mut config: Mapping, enable: bool) -> Mapping {
 pub(super) fn apply_native_dns_default(config: &mut Mapping) {
     if let Some(dns) = config.get("dns")
         && dns.get("enable").and_then(Value::as_bool) == Some(true)
-        && dns.get("enhanced-mode").and_then(Value::as_str) == Some("fake-ip")
+        && dns
+            .get("enhanced-mode")
+            .and_then(Value::as_str)
+            .is_some_and(super::is_fake_ip)
         && let Some(Value::Mapping(tun)) = config.get_mut("tun")
         && tun.get("enable").and_then(Value::as_bool) == Some(true)
         && tun.get("dns-mode").is_none_or(|mode| mode.as_str() == Some(""))
