@@ -559,7 +559,7 @@
       },
       "tooltips": {
         "dnsHijack": "Birden fazla DNS sunucusunu ayırmak için lütfen , kullanın",
-        "dnsMode": "Auto eski davranışı korur; hijack için Windows'ta Katı Yönlendirme veya Linux'ta Otomatik Yönlendirme gerekir",
+        "dnsMode": "macOS'ta Fake-IP DNS etkinken Auto, native modunu kullanır; hijack için Windows'ta Katı Yönlendirme veya Linux'ta Otomatik Yönlendirme gerekir",
         "autoRedirect": "nftables/iptables TCP yönlendirmelerini otomatik olarak yapılandırır"
       },
       "messages": {

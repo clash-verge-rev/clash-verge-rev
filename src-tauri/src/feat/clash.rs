@@ -3,7 +3,6 @@ use crate::core::notify::{Refresh, announce};
 use crate::{
     config::{Config, MixedPort},
     core::{CoreManager, handle, tray},
-    feat::run_exit_cleanup_flow,
     process::AsyncHandler,
     utils,
 };
@@ -32,9 +31,7 @@ pub async fn restart_clash_core() {
 
 pub async fn restart_app() {
     logging!(debug, Type::System, "启动重启应用流程");
-    let cleanup_result = run_exit_cleanup_flow(NoticeStatus::AppRestartCoreStopFailed).await;
-
-    if !cleanup_result.core_stopped {
+    if !super::window::run_exit_cleanup_flow(NoticeStatus::AppRestartCoreStopFailed).await {
         return;
     }
 

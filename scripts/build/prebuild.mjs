@@ -642,16 +642,13 @@ const resolveEnableLoopback = () =>
     downloadURL: `https://github.com/Kuingsmile/uwp-tool/releases/download/latest/enableLoopback.exe`,
   })
 
-const resolveSetDnsScript = () =>
-  resolveResource({
-    file: 'set_dns.sh',
-    localPath: path.join(cwd, 'scripts/macos/set_dns.sh'),
-  })
-const resolveUnSetDnsScript = () =>
-  resolveResource({
+const resolveUnSetDnsScript = async () => {
+  await fsp.rm(path.join(RESOURCES_DIR, 'set_dns.sh'), { force: true })
+  await resolveResource({
     file: 'unset_dns.sh',
     localPath: path.join(cwd, 'scripts/macos/unset_dns.sh'),
   })
+}
 
 const tasks = [
   {
@@ -678,12 +675,6 @@ const tasks = [
     func: resolveServicePermission,
     retry: 5,
     unixOnly: platform === 'linux' || platform === 'darwin',
-  },
-  {
-    name: 'set_dns_script',
-    func: resolveSetDnsScript,
-    retry: 5,
-    macosOnly: true,
   },
   {
     name: 'unset_dns_script',

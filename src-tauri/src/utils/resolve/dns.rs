@@ -1,118 +1,76 @@
+use crate::{core::handle::Handle, process::AsyncHandler, utils::dirs};
 use anyhow::{Context as _, bail, ensure};
 use clash_verge_logging::{Type, logging};
-use serde_yaml_ng::{Mapping, Value};
+use parking_lot::Mutex;
 use std::{
-    io::Read as _,
+    io::{self, Read as _},
     os::unix::process::CommandExt as _,
-    path::PathBuf,
+    path::Path,
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
-use tokio::sync::{Mutex, MutexGuard};
 
-const PLACEHOLDER_DNS: &str = "114.114.114.114\n223.5.5.5\n1.1.1.1";
-// Scripts run under lifecycle_lock, and networksetup waits for other preference writers without a limit.
-pub(crate) const DNS_SCRIPT_TIMEOUT: Duration = Duration::from_secs(5);
+const LEGACY_PLACEHOLDER_DNS: &str = "114.114.114.114\n223.5.5.5\n1.1.1.1";
+const DNS_SCRIPT_TIMEOUT: Duration = Duration::from_secs(5);
+static RECOVERY_PENDING: Mutex<bool> = Mutex::new(true);
 
-static DNS_LOCK: Mutex<()> = Mutex::const_new(());
-
-fn dns_state_dir() -> anyhow::Result<PathBuf> {
-    // The DNS scripts persist their backups relative to their working directory.
-    let dir = crate::utils::dirs::app_home_dir()?;
-    std::fs::create_dir_all(&dir).with_context(|| format!("failed to create DNS state directory {}", dir.display()))?;
-    Ok(dir)
+pub(crate) fn wait_for_dns_recovery_exit() {
+    if RECOVERY_PENDING.try_lock_for(Duration::from_secs(1)).is_none() {
+        logging!(warn, Type::Setup, "DNS recovery did not stop before exit");
+    }
 }
 
-// Without the placeholder, a LAN resolver is reached outside TUN and fake-ip is bypassed.
-fn needs_public_dns(config: &Mapping) -> bool {
-    let section = |name: &str| config.get(name).and_then(Value::as_mapping);
-    let enabled = |name: &str| {
-        section(name)
-            .and_then(|map| map.get("enable"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
+fn has_backup(dir: &Path) -> io::Result<bool> {
+    if dir.join(".original_dns.txt").is_file() {
+        return Ok(true);
+    }
+    let entries = match std::fs::read_dir(dir.join(".original_dns")) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
     };
-    enabled("tun")
-        && enabled("dns")
-        && section("dns")
-            .and_then(|dns| dns.get("enhanced-mode"))
-            .and_then(Value::as_str)
-            == Some("fake-ip")
+    for entry in entries {
+        let entry = entry?;
+        if !entry.file_name().as_encoded_bytes().starts_with(b".") && entry.path().is_file() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
-/// Sets the placeholder DNS while the running config needs it, and restores the system DNS otherwise.
-#[allow(
-    clippy::significant_drop_tightening,
-    reason = "the DNS lock covers the state read and is transferred to the script worker"
-)]
-pub async fn sync_public_dns() {
-    use crate::{
-        config::Config,
-        core::{CoreManager, handle::Handle, manager::RunningMode},
-    };
-
-    let guard = DNS_LOCK.lock().await;
-    // Exit cleanup restores DNS on its own budget; a sync queued behind it must not undo that.
-    if Handle::global().is_exiting() {
+pub(crate) async fn restore_legacy_dns() {
+    if RECOVERY_PENDING.try_lock().is_some_and(|pending| !*pending) {
         return;
     }
-    let core_running = !matches!(*CoreManager::global().get_running_mode(), RunningMode::NotRunning);
-    let runtime = Config::runtime().await.latest_arc();
-    if core_running && runtime.config.as_ref().is_some_and(needs_public_dns) {
-        set_public_dns(guard).await;
-    } else {
-        let _ = unset_public_dns(guard).await;
-    }
-}
-
-pub async fn restore_public_dns() -> anyhow::Result<()> {
-    unset_public_dns(DNS_LOCK.lock().await).await
-}
-
-async fn set_public_dns(guard: MutexGuard<'static, ()>) {
-    logging!(debug, Type::Config, "try to set system dns");
-    let result = run_dns_script(DnsScript::Set, guard).await;
-    match result {
-        Ok(DnsScriptOutcome::Complete) => logging!(info, Type::Config, "set system dns successfully"),
-        Ok(DnsScriptOutcome::Deferred) => {
-            logging!(debug, Type::Config, "system DNS waits for a primary network service")
+    if let Err(error) = AsyncHandler::spawn_blocking(|| {
+        let dir = dirs::app_home_dir()?;
+        let resource_dir = dirs::app_resources_dir()?;
+        let mut pending = RECOVERY_PENDING.lock();
+        if has_backup(&dir)? || has_backup(&resource_dir)? {
+            run_recovery_script(&dir, &resource_dir)?;
+            *pending = has_backup(&dir)? || has_backup(&resource_dir)?;
+        } else {
+            *pending = false;
         }
-        Err(err) => logging!(error, Type::Config, "set system dns failed: {err:#}"),
+        drop(pending);
+        Ok(())
+    })
+    .await
+    .context("DNS script task failed")
+    .and_then(|result| result)
+    {
+        logging!(warn, Type::Setup, "Legacy DNS recovery failed: {error:#}");
     }
 }
 
-async fn unset_public_dns(guard: MutexGuard<'static, ()>) -> anyhow::Result<()> {
-    logging!(debug, Type::Config, "try to unset system dns");
-    let result = run_dns_script(DnsScript::Restore, guard).await.map(|_| ());
-    match &result {
-        Ok(()) => logging!(info, Type::Config, "unset system dns successfully"),
-        Err(err) => logging!(error, Type::Config, "unset system dns failed: {err:#}"),
+fn run_recovery_script(dir: &Path, resource_dir: &Path) -> anyhow::Result<()> {
+    let script = resource_dir.join("unset_dns.sh");
+    if Handle::global().is_exiting() {
+        return Ok(());
     }
-    result
-}
-
-enum DnsScript {
-    Set,
-    Restore,
-}
-
-enum DnsScriptOutcome {
-    Complete,
-    Deferred,
-}
-
-async fn run_dns_script(action: DnsScript, guard: MutexGuard<'static, ()>) -> anyhow::Result<DnsScriptOutcome> {
-    let script_name = match action {
-        DnsScript::Set => "set_dns.sh",
-        DnsScript::Restore => "unset_dns.sh",
-    };
-    let resource_dir = crate::utils::dirs::app_resources_dir()?;
-    let script = resource_dir.join(script_name);
-    let dir = dns_state_dir()?;
-    ensure!(script.exists(), "DNS script not found: {}", script.display());
-    let mut child = Command::new("bash")
+    let mut child = Command::new("/bin/bash")
         .arg(&script)
-        .arg(PLACEHOLDER_DNS)
+        .arg(LEGACY_PLACEHOLDER_DNS)
         .arg(resource_dir)
         .current_dir(dir)
         .stdout(Stdio::null())
@@ -120,37 +78,31 @@ async fn run_dns_script(action: DnsScript, guard: MutexGuard<'static, ()>) -> an
         .process_group(0)
         .spawn()
         .with_context(|| format!("failed to run {}", script.display()))?;
-    crate::process::AsyncHandler::spawn_blocking(move || {
-        // The caller can time out while the child is still running.
-        let _guard = guard;
-        let deadline = Instant::now() + DNS_SCRIPT_TIMEOUT;
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            if Instant::now() >= deadline {
-                unsafe { libc::killpg(libc::pid_t::try_from(child.id())?, libc::SIGKILL) };
-                child.wait()?;
-                bail!("timed out after {} s", DNS_SCRIPT_TIMEOUT.as_secs());
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        let mut stderr = String::new();
-        if let Some(mut pipe) = child.stderr.take() {
-            pipe.read_to_string(&mut stderr)?;
+    let deadline = Instant::now() + DNS_SCRIPT_TIMEOUT;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
         }
-        // EX_TEMPFAIL is reserved by set_dns.sh for a network service that is not ready.
-        if matches!(action, DnsScript::Set) && status.code() == Some(75) {
-            return Ok(DnsScriptOutcome::Deferred);
+        let exiting = Handle::global().is_exiting();
+        if exiting || Instant::now() >= deadline {
+            unsafe { libc::killpg(libc::pid_t::try_from(child.id())?, libc::SIGKILL) };
+            child.wait()?;
+            if exiting {
+                return Ok(());
+            }
+            bail!("timed out after {} s", DNS_SCRIPT_TIMEOUT.as_secs());
         }
-        ensure!(
-            status.success(),
-            "exit code {}: {}",
-            status.code().unwrap_or(-1),
-            stderr.trim()
-        );
-        Ok(DnsScriptOutcome::Complete)
-    })
-    .await
-    .context("DNS script task failed")?
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let mut stderr = String::new();
+    if let Some(mut pipe) = child.stderr.take() {
+        pipe.read_to_string(&mut stderr)?;
+    }
+    ensure!(
+        status.success(),
+        "exit code {}: {}",
+        status.code().unwrap_or(-1),
+        stderr.trim()
+    );
+    Ok(())
 }

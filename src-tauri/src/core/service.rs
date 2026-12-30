@@ -1682,11 +1682,6 @@ async fn recover_after_owner_loss_while_locked(reason: OwnerRecoveryReason) {
     }
     clear_active_service_session();
     CoreManager::global().core_stopped();
-    // A displaced Service may still run TUN for its new owner, and DNS settings are system-wide.
-    #[cfg(target_os = "macos")]
-    if policy.reset_system_proxy {
-        crate::utils::resolve::dns::sync_public_dns().await;
-    }
 }
 
 async fn clear_proxy_after_owner_loss() {

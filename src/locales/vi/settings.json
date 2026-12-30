@@ -559,7 +559,7 @@
       },
       "tooltips": {
         "dnsHijack": "Dùng dấu , để phân tách nhiều máy chủ DNS",
-        "dnsMode": "Tự động giữ hành vi cũ; chặn bắt cần Định tuyến nghiêm ngặt trên Windows hoặc Tự động chuyển hướng trên Linux",
+        "dnsMode": "Trên macOS, Tự động dùng native khi bật DNS Fake-IP; chặn bắt cần Định tuyến nghiêm ngặt trên Windows hoặc Tự động chuyển hướng trên Linux",
         "autoRedirect": "Tự động cấu hình chuyển hướng TCP bằng nftables/iptables"
       },
       "messages": {

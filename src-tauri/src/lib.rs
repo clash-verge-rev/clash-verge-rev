@@ -375,16 +375,10 @@ pub fn run() -> std::process::ExitCode {
             // destroys the loop without a preventable ExitRequested event.
             if !handle::Handle::global().is_exiting() {
                 handle::Handle::global().set_is_exiting();
-                if let Some(cleanup_result) = feat::clean_session_ending_with_hard_deadline() {
-                    logging!(
-                        info,
-                        Type::System,
-                        "Unpreventable session-ending best-effort cleanup returned - core stopped: {}, all cleanup successful: {}",
-                        cleanup_result.core_stopped,
-                        cleanup_result.all_success
-                    );
-                }
+                feat::clean_session_ending_with_hard_deadline();
             }
+            #[cfg(target_os = "macos")]
+            resolve::wait_for_dns_recovery_exit();
             logging!(info, Type::System, "Application exited");
             crate::core::logger::Logger::global().flush_logs();
         }

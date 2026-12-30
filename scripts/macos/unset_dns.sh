@@ -24,30 +24,50 @@ function dns_of() {
 }
 
 backup_header='# clash-verge-dns-managed'
-completed_backups=()
+legacy_dir=${2:-$PWD}
+result=0
+
+function matches_placeholder() {
+    [ "$1" = "$3" ] || { [[ "$2" != "$backup_header"$'\n'* ]] && [ "$1" = "114.114.114.114" ]; }
+}
+
+# Older releases kept a single backup for whichever service was primary.
+for dir in "$PWD" "$legacy_dir"; do
+    [ -f "$dir/.original_dns.txt" ] || continue
+    service_id=$(sc_value State:/Network/Global/IPv4 PrimaryService)
+    if [ -z "$service_id" ] || ! hardware_port=$(sc_value "Setup:/Network/Service/$service_id" UserDefinedName) ||
+        [ -z "$hardware_port" ] || ! current_dns=$(dns_of "$hardware_port") || ! original_dns=$(cat "$dir/.original_dns.txt"); then
+        result=1
+        continue
+    fi
+    if ! matches_placeholder "$current_dns" "$original_dns" "$1"; then
+        rm -f "$dir/.original_dns.txt" || result=1
+    elif ! mkdir -p "$dir/.original_dns"; then
+        result=1
+    elif [ -f "$dir/.original_dns/$service_id" ]; then
+        rm -f "$dir/.original_dns.txt" || result=1
+    elif ! mv "$dir/.original_dns.txt" "$dir/.original_dns/$service_id"; then
+        result=1
+    fi
+done
+
+function pending_backup_matches() {
+    local slot saved
+    for slot in .original_dns.txt "$legacy_dir/.original_dns.txt"; do
+        [ -f "$slot" ] || continue
+        saved=$(cat "$slot") || saved=
+        matches_placeholder "$1" "$saved" "$2" && return 0
+    done
+    return 1
+}
 
 function restore_dns() {
-    local result=0
-    # Older releases kept a single backup for whichever service was primary.
-    if [ -f .original_dns.txt ]; then
-        service_id=$(sc_value State:/Network/Global/IPv4 PrimaryService)
-        if [ -z "$service_id" ] || ! mkdir -p .original_dns; then
-            result=1
-        elif [ -f ".original_dns/$service_id" ]; then
-            rm -f .original_dns.txt || result=1
-        elif ! mv .original_dns.txt ".original_dns/$service_id"; then
-            result=1
-        fi
-    fi
-
-    for backup in .original_dns/*; do
+    local dir=$1 placeholder=$2 backup service_id
+    for backup in "$dir"/.original_dns/*; do
         [ -f "$backup" ] || continue
-        # Current backups take precedence even after their DNS has already been restored.
-        if [ "$PWD" != "$state_dir" ] && [ -f "$state_dir/$backup" ]; then
-            completed_backups+=("$PWD/$backup")
-            continue
-        fi
-        hardware_port=$(sc_value "Setup:/Network/Service/${backup##*/}" UserDefinedName) || { result=1; continue; }
+        service_id=${backup##*/}
+        [ "$dir" != "$PWD" ] && [ -f ".original_dns/$service_id" ] && continue
+        hardware_port=$(sc_value "Setup:/Network/Service/$service_id" UserDefinedName) || { result=1; continue; }
         # Kept for a service that is gone: there is nothing to write it back to.
         [ -n "$hardware_port" ] || continue
         if ! current_dns=$(dns_of "$hardware_port"); then
@@ -56,36 +76,26 @@ function restore_dns() {
             continue
         fi
         original_dns=$(cat "$backup") || { result=1; continue; }
-        legacy_backup=false
-        case "$original_dns" in
-            "$backup_header"$'\n'*) original_dns=${original_dns#*$'\n'} ;;
-            *) legacy_backup=true ;;
-        esac
         # A service no longer on its recorded placeholder was changed by someone else.
-        if [ "$current_dns" = "$1" ] || { [ "$legacy_backup" = true ] && [ "$current_dns" = "114.114.114.114" ]; }; then
+        if matches_placeholder "$current_dns" "$original_dns" "$placeholder"; then
+            original_dns=${original_dns#"$backup_header"$'\n'}
             networksetup -setdnsservers "$hardware_port" $original_dns
             if [ "$(dns_of "$hardware_port")" != "$original_dns" ]; then
                 echo "Failed to restore DNS for $hardware_port." >&2
                 result=1
                 continue
             fi
+            current_dns=$original_dns
         fi
-        completed_backups+=("$PWD/$backup")
+        pending_backup_matches "$current_dns" "$placeholder" && continue
+        if [ "$dir" != "$legacy_dir" ] && [ -f "$legacy_dir/.original_dns/$service_id" ]; then
+            rm -f "$legacy_dir/.original_dns/$service_id" || { result=1; continue; }
+        fi
+        rm -f "$backup" || result=1
     done
-    return $result
 }
 
-result=0
-state_dir=$PWD
-restore_dns "$1" || result=1
-if [ -n "$2" ] && [ "$2" != "$PWD" ]; then
-    { cd "$2" && restore_dns "$1"; } || result=1
-fi
-# Remove superseded legacy backups first; a cleanup failure must leave current authority intact.
-if [ "$result" -eq 0 ]; then
-    for ((index=${#completed_backups[@]}-1; index>=0; index--)); do
-        rm -f "${completed_backups[index]}" || { result=1; break; }
-    done
-fi
-rmdir "$state_dir/.original_dns" "${2:-$state_dir}/.original_dns" 2>/dev/null
+restore_dns "$PWD" "$1"
+[ "$legacy_dir" = "$PWD" ] || restore_dns "$legacy_dir" "$1"
+rmdir "$PWD/.original_dns" "$legacy_dir/.original_dns" 2>/dev/null
 exit $result

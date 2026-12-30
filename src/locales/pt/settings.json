@@ -559,7 +559,7 @@
       },
       "tooltips": {
         "dnsHijack": "Use , para separar vários servidores DNS",
-        "dnsMode": "Auto mantém o comportamento antigo; hijack requer Rota Estrita no Windows ou Redirecionamento Automático no Linux",
+        "dnsMode": "No macOS, Auto usa native quando o DNS Fake-IP está ativado; hijack requer Rota Estrita no Windows ou Redirecionamento Automático no Linux",
         "autoRedirect": "Configura automaticamente os redirecionamentos TCP do nftables/iptables"
       },
       "messages": {

@@ -47,6 +47,7 @@ pub fn start() {
 }
 
 async fn reapply() {
+    crate::utils::resolve::restore_legacy_dns().await;
     // Config lock first, then lifecycle: the repo's order. Holding both also means the config
     // read below is committed state, not a patch that may still roll back.
     let _config_write = Config::lock_config_write().await;
@@ -59,7 +60,6 @@ async fn reapply() {
         .enable_system_proxy
         .unwrap_or_default()
     {
-        crate::utils::resolve::dns::sync_public_dns().await;
         return;
     }
     if !proxy_control::has_network_service().await {

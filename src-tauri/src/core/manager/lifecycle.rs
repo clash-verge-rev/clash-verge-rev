@@ -230,18 +230,12 @@ where
         .map_err(|error| error.context(format!("Sidecar fallback failed after Service failure: {reason}")))
 }
 
-async fn run_sidecar_termination_transition<Clear, ClearFuture, Terminate, TerminateFuture>(
-    clear_proxy: Clear,
-    terminate_sidecar: Terminate,
-) -> Result<()>
-where
-    Clear: FnOnce() -> ClearFuture,
-    ClearFuture: std::future::Future<Output = Result<()>>,
-    Terminate: FnOnce() -> TerminateFuture,
-    TerminateFuture: std::future::Future<Output = Result<()>>,
-{
-    clear_proxy().await?;
-    terminate_sidecar().await
+async fn run_sidecar_termination_transition(
+    clear_proxy: impl Future<Output = Result<()>>,
+    terminate_sidecar: impl Future<Output = Result<()>>,
+) -> Result<()> {
+    clear_proxy.await?;
+    terminate_sidecar.await
 }
 
 async fn run_service_config_replacement_transition<
@@ -504,20 +498,10 @@ impl CoreManager {
 
     async fn rollback_failed_sidecar_transition(&self) -> Result<()> {
         if matches!(*self.get_running_mode(), RunningMode::Sidecar) {
-            self.stop_sidecar_after_proxy_clear().await?;
+            run_sidecar_termination_transition(proxy_control::clear(), self.stop_core_by_sidecar_unprepared()).await?;
         }
         self.rollback_failed_start().await;
         Ok(())
-    }
-
-    async fn stop_sidecar_after_proxy_clear(&self) -> Result<()> {
-        let result =
-            run_sidecar_termination_transition(proxy_control::clear, || self.stop_core_by_sidecar_unprepared()).await;
-        #[cfg(target_os = "macos")]
-        if matches!(*self.get_running_mode(), RunningMode::NotRunning) {
-            crate::utils::resolve::dns::sync_public_dns().await;
-        }
-        result
     }
 
     pub(super) async fn replace_service_core_with_config(&self, config_file: &Path) -> Result<()> {
@@ -546,8 +530,6 @@ impl CoreManager {
         .ok_or_else(|| {
             anyhow::anyhow!("cannot apply system proxy before core readiness").context(SysproxyFailure::CoreNotReady)
         })?;
-        #[cfg(target_os = "macos")]
-        crate::utils::resolve::dns::sync_public_dns().await;
         // Only automatic restores can wait for the watcher; explicit requests must report failure.
         #[cfg(target_os = "macos")]
         let defer_until_network = crate::core::network_watch::is_armed()
@@ -632,8 +614,6 @@ impl CoreManager {
         tracing::Span::current().record("decision", tracing::field::debug(&startup));
         if matches!(startup, StartupDecision::Wait) {
             self.rollback_failed_start().await;
-            #[cfg(target_os = "macos")]
-            crate::utils::resolve::dns::sync_public_dns().await;
             #[cfg(target_os = "windows")]
             self.try_sidecar_after_service_unavailable().await?;
             return Ok(());
@@ -672,9 +652,6 @@ impl CoreManager {
         // A failed start must not leave a locally reported running mode.
         if result.is_err() {
             self.rollback_failed_start().await;
-            #[cfg(target_os = "macos")]
-            crate::utils::resolve::dns::sync_public_dns().await;
-            return result;
         }
 
         result
@@ -760,17 +737,11 @@ impl CoreManager {
 
     async fn stop_core_unprepared_inner(&self) -> Result<()> {
         CLASH_LOGGER.clear_logs();
-        let result = match *self.get_running_mode() {
+        match *self.get_running_mode() {
             RunningMode::Service => self.stop_core_by_service().await,
             RunningMode::Sidecar => self.stop_core_by_sidecar_unprepared().await,
             RunningMode::NotRunning => Ok(()),
-        };
-        // A Sidecar whose exit wait failed is already marked stopped; a core still running keeps its DNS.
-        #[cfg(target_os = "macos")]
-        if matches!(*self.get_running_mode(), RunningMode::NotRunning) {
-            crate::utils::resolve::dns::sync_public_dns().await;
         }
-        result
     }
 
     #[tracing::instrument(skip_all, level = "info")]
@@ -1124,15 +1095,13 @@ mod tests {
             let calls = Arc::new(Mutex::new(Vec::new()));
             let sidecar_alive = AtomicBool::new(true);
 
-            let result = run_sidecar_termination_transition(
-                || transition_step(&calls, "handoff-proxy-clear", fail_at),
-                || async {
+            let result =
+                run_sidecar_termination_transition(transition_step(&calls, "handoff-proxy-clear", fail_at), async {
                     sidecar_alive.store(false, Ordering::Release);
                     calls.lock().push("handoff-sidecar-stop");
                     Ok(())
-                },
-            )
-            .await;
+                })
+                .await;
 
             if fail_at.is_some() {
                 assert!(result.is_err());

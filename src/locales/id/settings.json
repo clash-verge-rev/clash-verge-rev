@@ -559,7 +559,7 @@
       },
       "tooltips": {
         "dnsHijack": "Please use , to separate multiple DNS servers",
-        "dnsMode": "Auto mempertahankan perilaku lama; hijack memerlukan Rute Ketat di Windows atau Auto Redirect di Linux",
+        "dnsMode": "Di macOS, Auto menggunakan native saat DNS Fake-IP aktif; hijack memerlukan Rute Ketat di Windows atau Auto Redirect di Linux",
         "autoRedirect": "Automatically configures nftables/iptables TCP redirects"
       },
       "messages": {

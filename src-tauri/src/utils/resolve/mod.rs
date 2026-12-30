@@ -20,7 +20,9 @@ use crate::{
 use clash_verge_logging::{Type, logging, logging_error};
 
 #[cfg(target_os = "macos")]
-pub mod dns;
+mod dns;
+#[cfg(target_os = "macos")]
+pub(crate) use dns::{restore_legacy_dns, wait_for_dns_recovery_exit};
 mod scheme;
 pub(crate) mod window;
 mod window_script;
@@ -73,7 +75,13 @@ async fn resolve_setup() {
     Config::verify_config_initialization().await;
 
     #[cfg(target_os = "macos")]
-    crate::core::network_watch::start();
+    {
+        crate::core::network_watch::start();
+        restore_legacy_dns().await;
+        if Handle::global().is_exiting() {
+            return;
+        }
+    }
 
     let core_init = AsyncHandler::spawn(|| async {
         init_core_manager().await;
