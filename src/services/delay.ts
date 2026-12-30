@@ -277,15 +277,20 @@ class DelayManager {
     timeout: number,
   ): Promise<DelayUpdate> {
     this.setDelay(member.ref.name, group, -2)
-    const update = await this.measureDelay(member, group, timeout)
-    this.queueGroupNotification(group)
-    return update
+    const publishedUpdate = await this.measureDelay(
+      member,
+      group,
+      timeout,
+      () => this.queueGroupNotification(group),
+    )
+    return this.getDelayUpdate(member.ref.name, group) ?? publishedUpdate
   }
 
   private async measureDelay(
     member: InteractableProxyMember,
     group: string,
     timeout: number,
+    onPublished?: () => void,
   ): Promise<DelayUpdate> {
     if (this.activeMeasurements >= MAX_CONCURRENT_MEASUREMENTS) {
       await new Promise<void>((resolve) =>
@@ -296,7 +301,7 @@ class DelayManager {
     }
 
     try {
-      return await this.measureWithSlot(member, group, timeout)
+      return await this.measureWithSlot(member, group, timeout, onPublished)
     } finally {
       const next = this.measurementWaiters.shift()
       if (next) next()
@@ -308,8 +313,14 @@ class DelayManager {
     member: InteractableProxyMember,
     group: string,
     timeout: number,
+    onPublished?: () => void,
   ): Promise<DelayUpdate> {
     const name = member.ref.name
+    const publish = (delay: number, elapsed: number) => {
+      const update = this.setDelay(name, group, delay, { elapsed })
+      onPublished?.()
+      return update
+    }
     const providerName =
       member.kind === 'node' ? providerNameOf(member.node) : undefined
     const apiName =
@@ -368,7 +379,7 @@ class DelayManager {
       const elapsed = elapsedTime
       debugLog(`[DelayManager] 延迟测试完成，代理: ${name}, 结果: ${delay}ms`)
 
-      const update = this.setDelay(name, group, delay, { elapsed })
+      const update = publish(delay, elapsed)
       await settled
       return update
     } catch (error) {
@@ -377,7 +388,7 @@ class DelayManager {
       const delay = 1e6
       const elapsed = Date.now() - startTime
 
-      return this.setDelay(name, group, delay, { elapsed })
+      return publish(delay, elapsed)
     }
   }
 
