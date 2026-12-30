@@ -520,9 +520,8 @@ fn create_subcreate_proxy_menu_item(
                             .map_or_else(
                                 || "-ms".into(),
                                 |h| match h.delay {
-                                    0 => "-ms".into(),
-                                    delay if delay >= 10000 => "-ms".into(),
-                                    _ => format!("{}ms", h.delay),
+                                    0 | 10000.. => "-ms".into(),
+                                    delay => format!("{delay}ms"),
                                 },
                             );
 
@@ -981,11 +980,7 @@ fn on_menu_event(_: &AppHandle, event: MenuEvent) {
             MenuIds::EXIT => {
                 feat::quit().await;
             }
-            id if id.starts_with("profiles_") => {
-                let profile_index = match id.strip_prefix("profiles_") {
-                    Some(index_str) => index_str,
-                    None => return,
-                };
+            id if let Some(profile_index) = id.strip_prefix("profiles_") => {
                 feat::toggle_proxy_profile(profile_index.into()).await;
             }
             id if id.starts_with("proxy_node:") => {

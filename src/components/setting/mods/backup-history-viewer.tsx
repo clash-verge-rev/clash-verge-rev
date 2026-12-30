@@ -20,7 +20,13 @@ import { useLockFn } from 'ahooks'
 import dayjs from 'dayjs'
 import customParseFormat from 'dayjs/plugin/customParseFormat'
 import relativeTime from 'dayjs/plugin/relativeTime'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BaseDialog, BaseLoadingOverlay } from '@/components/base'
@@ -73,6 +79,36 @@ interface BackupRow {
   sort_value: number
 }
 
+interface BackupRowsState {
+  loading: boolean
+  rows: BackupRow[]
+}
+
+const createBackupRowsStore = () => {
+  let state: BackupRowsState = { loading: false, rows: [] }
+  const listeners = new Set<() => void>()
+  const apply = (next: BackupRowsState) => {
+    state = next
+    listeners.forEach((listener) => listener())
+  }
+  return {
+    getSnapshot: () => state,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    setLoading: (loading: boolean) => {
+      if (state.loading === loading) return
+      apply({ loading, rows: state.rows })
+    },
+    setRows: (rows: BackupRow[]) => {
+      apply({ loading: state.loading, rows })
+    },
+  }
+}
+
 export const BackupHistoryViewer = ({
   open,
   source,
@@ -83,16 +119,19 @@ export const BackupHistoryViewer = ({
 }: BackupHistoryViewerProps) => {
   const { t } = useTranslation()
   const { verge } = useVerge()
-  const [rows, setRows] = useState<BackupRow[]>([])
-  const [loading, setLoading] = useState(false)
   const [isRestoring, setIsRestoring] = useState(false)
   const [isRestarting, setIsRestarting] = useState(false)
   const [isConfirming, setIsConfirming] = useState(false)
   const [pendingConfirmation, setPendingConfirmation] =
     useState<PendingConfirmation>(null)
+  const rowsStore = useMemo(createBackupRowsStore, [])
+  const { rows, loading } = useSyncExternalStore(
+    rowsStore.subscribe,
+    rowsStore.getSnapshot,
+  )
   const isLocal = source === 'local'
   const isWebDavConfigured = Boolean(
-    verge?.webdav_url && verge?.webdav_username && verge?.webdav_password,
+    verge?.webdav_url && verge.webdav_username && verge.webdav_password,
   )
   const webdavSignature = buildWebdavSignature(verge)
   const webdavStatus = getWebdavStatus(webdavSignature)
@@ -143,7 +182,7 @@ export const BackupHistoryViewer = ({
     async (options?: { force?: boolean }) => {
       if (!open) return
       if (shouldSkipWebDav) {
-        setRows([])
+        rowsStore.setRows([])
         return
       }
       // Read the status here: as a dependency, the write below re-runs the fetch.
@@ -152,11 +191,11 @@ export const BackupHistoryViewer = ({
         getWebdavStatus(webdavSignature) === 'failed' &&
         !options?.force
       ) {
-        setRows([])
+        rowsStore.setRows([])
         return
       }
 
-      setLoading(true)
+      rowsStore.setLoading(true)
       try {
         const list = isLocal
           ? await listLocalBackup()
@@ -164,7 +203,7 @@ export const BackupHistoryViewer = ({
         if (!isLocal) {
           setWebdavStatus(webdavSignature, 'ready')
         }
-        setRows(
+        rowsStore.setRows(
           list
             .map((item) => buildRow(item))
             .filter((item): item is BackupRow => item !== null)
@@ -179,13 +218,13 @@ export const BackupHistoryViewer = ({
           setWebdavStatus(webdavSignature, 'failed')
         }
         console.error(error)
-        setRows([])
+        rowsStore.setRows([])
         showNotice.error(error)
       } finally {
-        setLoading(false)
+        rowsStore.setLoading(false)
       }
     },
-    [buildRow, isLocal, open, shouldSkipWebDav, webdavSignature],
+    [buildRow, isLocal, open, rowsStore, shouldSkipWebDav, webdavSignature],
   )
 
   useEffect(() => {
@@ -206,7 +245,7 @@ export const BackupHistoryViewer = ({
     }
     if (!total) return t('settings.modals.backup.history.empty')
     const recent =
-      rows[0]?.backup_time?.fromNow() ?? rows[0]?.display_time ?? ''
+      rows.at(0)?.backup_time?.fromNow() ?? rows.at(0)?.display_time ?? ''
     return t('settings.modals.backup.history.summary', {
       count: total,
       recent,
@@ -342,9 +381,10 @@ export const BackupHistoryViewer = ({
           >
             <Tabs
               value={source}
-              onChange={(_, val) => {
+              onChange={(_, val: unknown) => {
                 if (isBusy) return
-                onSourceChange(val as BackupSource)
+                if (val !== 'webdav' && val !== 'local') return
+                onSourceChange(val)
                 onPageChange(0)
               }}
               textColor="primary"

@@ -115,8 +115,8 @@ class TrafficWorkerClient {
     this.post({
       type: 'append',
       payload: {
-        up: traffic?.up ?? 0,
-        down: traffic?.down ?? 0,
+        up: traffic.up,
+        down: traffic.down,
         timestamp: Date.now(),
       },
     })

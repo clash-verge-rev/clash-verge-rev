@@ -40,15 +40,21 @@ export const ProviderButton = () => {
   const { ruleProviders } = useRulesData()
 
   const sortedProviderEntries = useMemo(
-    () => Object.entries(ruleProviders || {}).sort(),
+    () =>
+      Object.entries(ruleProviders)
+        .filter(
+          (entry): entry is [string, NonNullable<(typeof entry)[1]>] =>
+            entry[1] !== undefined,
+        )
+        .sort(),
     [ruleProviders],
   )
 
-  const hasProviders = Object.keys(ruleProviders || {}).length > 0
+  const hasProviders = Object.keys(ruleProviders).length > 0
 
   const { updating, updateProvider, updateAllProviders } = useProviderUpdates(
     'rule',
-    () => Object.keys(ruleProviders || {}),
+    () => Object.keys(ruleProviders),
   )
 
   const handleClose = () => {

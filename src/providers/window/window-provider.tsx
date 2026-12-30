@@ -60,12 +60,6 @@ export const WindowProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, [currentWindow])
 
-  const refreshDecorated = useCallback(async () => {
-    const val = await currentWindow.isDecorated()
-    setDecorated(val)
-    return val
-  }, [currentWindow])
-
   const toggleDecorations = useCallback(async () => {
     const currentVal = await currentWindow.isDecorated()
     await currentWindow.setDecorations(!currentVal)
@@ -73,9 +67,9 @@ export const WindowProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [currentWindow])
 
   useEffect(() => {
-    refreshDecorated().catch(console.warn)
-    currentWindow.setMinimizable?.(true).catch(console.warn)
-  }, [currentWindow, refreshDecorated])
+    currentWindow.isDecorated().then(setDecorated).catch(console.warn)
+    currentWindow.setMinimizable(true).catch(console.warn)
+  }, [currentWindow])
 
   const contextValue = useMemo(
     () => ({

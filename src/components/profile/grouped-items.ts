@@ -49,7 +49,8 @@ export function getGroupedMove<T>(
   id: string | number,
 ) {
   const source = snapshot.find((entry) => entry.id === id)
-  const target = snapshot[items.findIndex((entry) => entry.id === id)]
+  const index = items.findIndex((entry) => entry.id === id)
+  const target = index < 0 ? undefined : snapshot.at(index)
   if (
     !source ||
     !target ||

@@ -133,7 +133,7 @@ impl IClashTemp {
         config.insert("mixed-port".into(), mixed_port.into());
         config.insert("socks-port".into(), socks_port.into());
         config.insert("port".into(), port.into());
-        config.insert("external-controller".into(), ctrl.into());
+        config.insert("external-controller".into(), ctrl.to_string().into());
 
         #[cfg(unix)]
         config.insert("external-controller-unix".into(), external_controller_unix.into());
@@ -218,36 +218,28 @@ impl IClashTemp {
         Self::guard_port_value(config, "port", network::ports::DEFAULT_HTTP)
     }
 
-    pub(super) fn guard_server_ctrl(config: &Mapping) -> String {
+    pub(super) fn guard_server_ctrl(config: &Mapping) -> SocketAddr {
         config
             .get("external-controller")
-            .and_then(|value| match value.as_str() {
-                Some(val_str) => {
-                    let val_str = val_str.trim();
-
-                    let val = match val_str.starts_with(':') {
-                        true => Cow::Owned(format!("127.0.0.1{val_str}")),
-                        false => Cow::Borrowed(val_str),
-                    };
-
-                    SocketAddr::from_str(&val).ok().map(|s| s.to_string())
-                }
-                None => None,
+            .and_then(Value::as_str)
+            .and_then(|value| {
+                let value = value.trim();
+                let address = if value.starts_with(':') {
+                    Cow::Owned(format!("127.0.0.1{value}"))
+                } else {
+                    Cow::Borrowed(value)
+                };
+                SocketAddr::from_str(&address).ok()
             })
-            .unwrap_or_else(|| "127.0.0.1:9097".into())
+            .unwrap_or_else(|| SocketAddr::from((Ipv4Addr::LOCALHOST, 9097)))
     }
 
     fn guard_client_ctrl(config: &Mapping) -> String {
-        let value = Self::guard_server_ctrl(config);
-        match SocketAddr::from_str(value.as_str()) {
-            Ok(mut socket) => {
-                if socket.ip().is_unspecified() {
-                    socket.set_ip(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
-                }
-                socket.to_string()
-            }
-            Err(_) => "127.0.0.1:9097".into(),
+        let mut socket = Self::guard_server_ctrl(config);
+        if socket.ip().is_unspecified() {
+            socket.set_ip(IpAddr::V4(Ipv4Addr::LOCALHOST));
         }
+        socket.to_string()
     }
 
     pub(crate) fn guard_external_controller_ipc() -> String {
@@ -302,6 +294,8 @@ fn test_clash_info() {
     assert_eq!(get_case(8888, "127.0.0.1:8888"), get_result(8888, "127.0.0.1:8888"));
 
     assert_eq!(get_case(8888, "   :98888 "), get_result(8888, "127.0.0.1:9097"));
+
+    assert_eq!(get_case(8888, ":8080"), get_result(8888, "127.0.0.1:8080"));
 
     assert_eq!(get_case(8888, "0.0.0.0:8080  "), get_result(8888, "127.0.0.1:8080"));
 

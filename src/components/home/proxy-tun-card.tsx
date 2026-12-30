@@ -18,6 +18,7 @@ import { useState, useMemo, useCallback, memo, FC } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import ProxyControlSwitches from '@/components/shared/proxy-control-switches'
+import { readStorageItem, writeStorageItem } from '@/hooks/use-local-storage'
 import { useSystemProxyState } from '@/hooks/use-system-proxy-state'
 import { useSystemState } from '@/hooks/use-system-state'
 import { useVerge } from '@/hooks/use-verge'
@@ -136,7 +137,7 @@ export const ProxyTunCard: FC = () => {
   const { t } = useTranslation()
   const theme = useTheme()
   const [activeTab, setActiveTab] = useState<string>(
-    () => localStorage.getItem(LOCAL_STORAGE_TAB_KEY) || 'system',
+    () => readStorageItem(LOCAL_STORAGE_TAB_KEY) || 'system',
   )
 
   const { verge } = useVerge()
@@ -152,12 +153,12 @@ export const ProxyTunCard: FC = () => {
 
   const handleSystemTabClick = useCallback(() => {
     setActiveTab('system')
-    localStorage.setItem(LOCAL_STORAGE_TAB_KEY, 'system')
+    writeStorageItem(LOCAL_STORAGE_TAB_KEY, 'system')
   }, [])
 
   const handleTunTabClick = useCallback(() => {
     setActiveTab('tun')
-    localStorage.setItem(LOCAL_STORAGE_TAB_KEY, 'tun')
+    writeStorageItem(LOCAL_STORAGE_TAB_KEY, 'tun')
   }, [])
 
   const tabDescription = useMemo(() => {

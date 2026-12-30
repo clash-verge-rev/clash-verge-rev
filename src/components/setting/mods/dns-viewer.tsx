@@ -40,6 +40,7 @@ import { showNotice } from '@/services/notice-service'
 import { useThemeMode } from '@/services/states'
 import type { MonacoEditorInstance } from '@/types/monaco'
 import { MONACO_FONT_FAMILY } from '@/utils/font-family'
+import { isRecord, stringValue, booleanValue } from '@/utils/values'
 
 import { useSettingDialog } from '../settings-search-context'
 
@@ -68,7 +69,7 @@ const MONACO_OPTIONS = {
   smoothScrolling: true,
 } as const
 
-type NameserverPolicy = Record<string, any>
+type NameserverPolicy = Record<string, string | string[]>
 
 function parseNameserverPolicy(str: string): NameserverPolicy {
   const result: NameserverPolicy = {}
@@ -91,34 +92,15 @@ function parseNameserverPolicy(str: string): NameserverPolicy {
   return result
 }
 
-function formatNameserverPolicy(policy: unknown): string {
-  if (!policy || typeof policy !== 'object') return ''
+function formatEntries(value: unknown): string {
+  if (!value || typeof value !== 'object') return ''
 
-  return Object.entries(policy as Record<string, unknown>)
-    .map(([domain, servers]) => {
-      const serversStr = Array.isArray(servers) ? servers.join(';') : servers
-      return `${domain}=${serversStr}`
-    })
+  return Object.entries(value)
+    .map(
+      ([key, entry]) =>
+        `${key}=${Array.isArray(entry) ? entry.join(';') : entry}`,
+    )
     .join(', ')
-}
-
-function formatHosts(hosts: unknown): string {
-  if (!hosts || typeof hosts !== 'object') return ''
-
-  const result: string[] = []
-
-  Object.entries(hosts as Record<string, unknown>).forEach(
-    ([domain, value]) => {
-      if (Array.isArray(value)) {
-        const ipsStr = value.join(';')
-        result.push(`${domain}=${ipsStr}`)
-      } else {
-        result.push(`${domain}=${value}`)
-      }
-    },
-  )
-
-  return result.join(', ')
 }
 
 function parseHosts(str: string): NameserverPolicy {
@@ -145,8 +127,14 @@ function parseHosts(str: string): NameserverPolicy {
   return result
 }
 
+function formatList(value: unknown) {
+  if (value == null) return undefined
+  if (!Array.isArray(value)) throw new TypeError('Expected DNS list')
+  return value.join(', ')
+}
+
 function parseList(str: string): string[] {
-  if (!str?.trim()) return []
+  if (!str.trim()) return []
   return str
     .split(',')
     .map((item) => item.trim())
@@ -201,65 +189,93 @@ const DEFAULT_DNS_CONFIG = {
   },
 }
 
-type DnsFormValues = {
-  enable: boolean
-  listen: string
-  enhancedMode: 'fake-ip' | 'redir-host'
-  fakeIpRange: string
-  fakeIpRange6: string
-  fakeIpFilterMode: 'blacklist' | 'whitelist'
-  preferH3: boolean
-  respectRules: boolean
-  useHosts: boolean
-  useSystemHosts: boolean
-  ipv6: boolean
-  fakeIpFilter: string
-  nameserver: string
-  fallback: string
-  defaultNameserver: string
-  proxyServerNameserver: string
-  directNameserver: string
-  directNameserverFollowPolicy: boolean
-  fallbackGeoip: boolean
-  fallbackGeoipCode: string
-  fallbackIpcidr: string
-  fallbackDomain: string
-  nameserverPolicy: string
-  hosts: string
-}
-
-const DEFAULT_FORM_VALUES: DnsFormValues = {
-  enable: DEFAULT_DNS_CONFIG.enable,
-  listen: DEFAULT_DNS_CONFIG.listen,
-  enhancedMode: DEFAULT_DNS_CONFIG['enhanced-mode'],
-  fakeIpRange: DEFAULT_DNS_CONFIG['fake-ip-range'],
-  fakeIpRange6: DEFAULT_DNS_CONFIG['fake-ip-range6'],
-  fakeIpFilterMode: DEFAULT_DNS_CONFIG['fake-ip-filter-mode'],
-  preferH3: DEFAULT_DNS_CONFIG['prefer-h3'],
-  respectRules: DEFAULT_DNS_CONFIG['respect-rules'],
-  useHosts: DEFAULT_DNS_CONFIG['use-hosts'],
-  useSystemHosts: DEFAULT_DNS_CONFIG['use-system-hosts'],
-  ipv6: DEFAULT_DNS_CONFIG.ipv6,
-  fakeIpFilter: DEFAULT_DNS_CONFIG['fake-ip-filter'].join(', '),
-  defaultNameserver: DEFAULT_DNS_CONFIG['default-nameserver'].join(', '),
-  nameserver: DEFAULT_DNS_CONFIG.nameserver.join(', '),
-  fallback: DEFAULT_DNS_CONFIG.fallback.join(', '),
-  proxyServerNameserver:
-    DEFAULT_DNS_CONFIG['proxy-server-nameserver']?.join(', ') || '',
-  directNameserver: DEFAULT_DNS_CONFIG['direct-nameserver']?.join(', ') || '',
-  directNameserverFollowPolicy:
-    DEFAULT_DNS_CONFIG['direct-nameserver-follow-policy'] || false,
-  fallbackGeoip: DEFAULT_DNS_CONFIG['fallback-filter'].geoip,
-  fallbackGeoipCode: DEFAULT_DNS_CONFIG['fallback-filter']['geoip-code'],
-  fallbackIpcidr:
-    DEFAULT_DNS_CONFIG['fallback-filter'].ipcidr?.join(', ') || '',
-  fallbackDomain:
-    DEFAULT_DNS_CONFIG['fallback-filter'].domain?.join(', ') || '',
-  nameserverPolicy: '',
-  hosts: '',
-}
-
 const DEFAULT_CONFIG = { dns: DEFAULT_DNS_CONFIG, hosts: {} }
+
+function projectDnsFormValues(
+  dnsConfig: Record<string, unknown>,
+  filter: Record<string, unknown>,
+  hosts: unknown,
+) {
+  const enhancedMode =
+    dnsConfig['enhanced-mode'] || DEFAULT_DNS_CONFIG['enhanced-mode']
+  const validEnhancedMode =
+    enhancedMode === 'fake-ip' || enhancedMode === 'redir-host'
+      ? enhancedMode
+      : DEFAULT_DNS_CONFIG['enhanced-mode']
+
+  const fakeIpFilterMode =
+    dnsConfig['fake-ip-filter-mode'] ||
+    DEFAULT_DNS_CONFIG['fake-ip-filter-mode']
+  const validFakeIpFilterMode =
+    fakeIpFilterMode === 'blacklist' || fakeIpFilterMode === 'whitelist'
+      ? fakeIpFilterMode
+      : DEFAULT_DNS_CONFIG['fake-ip-filter-mode']
+
+  return {
+    enable: booleanValue(dnsConfig.enable) ?? DEFAULT_DNS_CONFIG.enable,
+    listen: stringValue(dnsConfig.listen) ?? DEFAULT_DNS_CONFIG.listen,
+    enhancedMode: validEnhancedMode,
+    fakeIpRange:
+      stringValue(dnsConfig['fake-ip-range']) ??
+      DEFAULT_DNS_CONFIG['fake-ip-range'],
+    fakeIpRange6:
+      stringValue(dnsConfig['fake-ip-range6']) ??
+      DEFAULT_DNS_CONFIG['fake-ip-range6'],
+    fakeIpFilterMode: validFakeIpFilterMode,
+    preferH3:
+      booleanValue(dnsConfig['prefer-h3']) ?? DEFAULT_DNS_CONFIG['prefer-h3'],
+    respectRules:
+      booleanValue(dnsConfig['respect-rules']) ??
+      DEFAULT_DNS_CONFIG['respect-rules'],
+    useHosts:
+      booleanValue(dnsConfig['use-hosts']) ?? DEFAULT_DNS_CONFIG['use-hosts'],
+    useSystemHosts:
+      booleanValue(dnsConfig['use-system-hosts']) ??
+      DEFAULT_DNS_CONFIG['use-system-hosts'],
+    ipv6: booleanValue(dnsConfig.ipv6) ?? DEFAULT_DNS_CONFIG.ipv6,
+    fakeIpFilter:
+      formatList(dnsConfig['fake-ip-filter']) ??
+      DEFAULT_DNS_CONFIG['fake-ip-filter'].join(', '),
+    nameserver:
+      formatList(dnsConfig.nameserver) ??
+      DEFAULT_DNS_CONFIG.nameserver.join(', '),
+    fallback:
+      formatList(dnsConfig.fallback) ?? DEFAULT_DNS_CONFIG.fallback.join(', '),
+    defaultNameserver:
+      formatList(dnsConfig['default-nameserver']) ??
+      DEFAULT_DNS_CONFIG['default-nameserver'].join(', '),
+    proxyServerNameserver:
+      formatList(dnsConfig['proxy-server-nameserver']) ??
+      DEFAULT_DNS_CONFIG['proxy-server-nameserver'].join(', '),
+    directNameserver:
+      formatList(dnsConfig['direct-nameserver']) ??
+      DEFAULT_DNS_CONFIG['direct-nameserver'].join(', '),
+    directNameserverFollowPolicy:
+      booleanValue(dnsConfig['direct-nameserver-follow-policy']) ??
+      DEFAULT_DNS_CONFIG['direct-nameserver-follow-policy'],
+    fallbackGeoip:
+      booleanValue(filter.geoip) ?? DEFAULT_DNS_CONFIG['fallback-filter'].geoip,
+    fallbackGeoipCode:
+      stringValue(filter['geoip-code']) ??
+      DEFAULT_DNS_CONFIG['fallback-filter']['geoip-code'],
+    fallbackIpcidr:
+      formatList(filter.ipcidr) ??
+      DEFAULT_DNS_CONFIG['fallback-filter'].ipcidr.join(', '),
+    fallbackDomain:
+      formatList(filter.domain) ??
+      DEFAULT_DNS_CONFIG['fallback-filter'].domain.join(', '),
+    nameserverPolicy: formatEntries(dnsConfig['nameserver-policy']),
+    hosts: formatEntries(hosts),
+  }
+}
+
+type DnsFormValues = ReturnType<typeof projectDnsFormValues>
+
+const DEFAULT_FORM_VALUES: DnsFormValues = projectDnsFormValues(
+  DEFAULT_DNS_CONFIG,
+  DEFAULT_DNS_CONFIG['fallback-filter'],
+  DEFAULT_CONFIG.hosts,
+)
 
 function buildDnsConfig(values: DnsFormValues) {
   return {
@@ -303,7 +319,7 @@ function changedFields(
   )
 }
 
-function isLegacyDnsConfig(config: Record<string, any>) {
+function isLegacyDnsConfig(config: Record<string, unknown>) {
   return (
     !Object.hasOwn(config, 'dns') &&
     Object.keys(config).some((key) => key !== 'hosts')
@@ -330,7 +346,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const [yamlContent, setYamlContent] = useState('')
   const loadIdRef = useRef(0)
   const baselineRef = useRef<{
-    config: Record<string, any>
+    config: Record<string, unknown>
     values: DnsFormValues
   }>({
     config: DEFAULT_CONFIG,
@@ -346,10 +362,12 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
     const changes = changedFields(initialDns, dns)
     const filterChanges = changedFields(initialFilter, filter)
     const legacy = isLegacyDnsConfig(config)
-    const originalDns = legacy ? config : config.dns
+    const originalDns = legacy ? config : isRecord(config.dns) ? config.dns : {}
     if (Object.keys(filterChanges).length) {
       changes['fallback-filter'] = {
-        ...originalDns?.['fallback-filter'],
+        ...(isRecord(originalDns['fallback-filter'])
+          ? originalDns['fallback-filter']
+          : {}),
         ...filterChanges,
       }
     }
@@ -365,81 +383,23 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
     return next
   }
 
-  const updateValuesFromConfig = useCallback((config: Record<string, any>) => {
-    const dnsConfig = (isLegacyDnsConfig(config) ? config : config.dns) || {}
-    const hostsConfig = config.hosts || {}
+  const updateValuesFromConfig = useCallback(
+    (config: Record<string, unknown>) => {
+      const dnsConfig = isLegacyDnsConfig(config)
+        ? config
+        : isRecord(config.dns)
+          ? config.dns
+          : {}
+      const filter = isRecord(dnsConfig['fallback-filter'])
+        ? dnsConfig['fallback-filter']
+        : {}
 
-    const enhancedMode =
-      dnsConfig['enhanced-mode'] || DEFAULT_DNS_CONFIG['enhanced-mode']
-    const validEnhancedMode =
-      enhancedMode === 'fake-ip' || enhancedMode === 'redir-host'
-        ? enhancedMode
-        : DEFAULT_DNS_CONFIG['enhanced-mode']
-
-    const fakeIpFilterMode =
-      dnsConfig['fake-ip-filter-mode'] ||
-      DEFAULT_DNS_CONFIG['fake-ip-filter-mode']
-    const validFakeIpFilterMode =
-      fakeIpFilterMode === 'blacklist' || fakeIpFilterMode === 'whitelist'
-        ? fakeIpFilterMode
-        : DEFAULT_DNS_CONFIG['fake-ip-filter-mode']
-
-    const next: DnsFormValues = {
-      enable: dnsConfig.enable ?? DEFAULT_DNS_CONFIG.enable,
-      listen: dnsConfig.listen ?? DEFAULT_DNS_CONFIG.listen,
-      enhancedMode: validEnhancedMode,
-      fakeIpRange:
-        dnsConfig['fake-ip-range'] ?? DEFAULT_DNS_CONFIG['fake-ip-range'],
-      fakeIpRange6:
-        dnsConfig['fake-ip-range6'] ?? DEFAULT_DNS_CONFIG['fake-ip-range6'],
-      fakeIpFilterMode: validFakeIpFilterMode,
-      preferH3: dnsConfig['prefer-h3'] ?? DEFAULT_DNS_CONFIG['prefer-h3'],
-      respectRules:
-        dnsConfig['respect-rules'] ?? DEFAULT_DNS_CONFIG['respect-rules'],
-      useHosts: dnsConfig['use-hosts'] ?? DEFAULT_DNS_CONFIG['use-hosts'],
-      useSystemHosts:
-        dnsConfig['use-system-hosts'] ?? DEFAULT_DNS_CONFIG['use-system-hosts'],
-      ipv6: dnsConfig.ipv6 ?? DEFAULT_DNS_CONFIG.ipv6,
-      fakeIpFilter:
-        dnsConfig['fake-ip-filter']?.join(', ') ??
-        DEFAULT_DNS_CONFIG['fake-ip-filter'].join(', '),
-      nameserver:
-        dnsConfig.nameserver?.join(', ') ??
-        DEFAULT_DNS_CONFIG.nameserver.join(', '),
-      fallback:
-        dnsConfig.fallback?.join(', ') ??
-        DEFAULT_DNS_CONFIG.fallback.join(', '),
-      defaultNameserver:
-        dnsConfig['default-nameserver']?.join(', ') ??
-        DEFAULT_DNS_CONFIG['default-nameserver'].join(', '),
-      proxyServerNameserver:
-        dnsConfig['proxy-server-nameserver']?.join(', ') ??
-        (DEFAULT_DNS_CONFIG['proxy-server-nameserver']?.join(', ') || ''),
-      directNameserver:
-        dnsConfig['direct-nameserver']?.join(', ') ??
-        (DEFAULT_DNS_CONFIG['direct-nameserver']?.join(', ') || ''),
-      directNameserverFollowPolicy:
-        dnsConfig['direct-nameserver-follow-policy'] ??
-        DEFAULT_DNS_CONFIG['direct-nameserver-follow-policy'],
-      fallbackGeoip:
-        dnsConfig['fallback-filter']?.geoip ??
-        DEFAULT_DNS_CONFIG['fallback-filter'].geoip,
-      fallbackGeoipCode:
-        dnsConfig['fallback-filter']?.['geoip-code'] ??
-        DEFAULT_DNS_CONFIG['fallback-filter']['geoip-code'],
-      fallbackIpcidr:
-        dnsConfig['fallback-filter']?.ipcidr?.join(', ') ??
-        DEFAULT_DNS_CONFIG['fallback-filter'].ipcidr.join(', '),
-      fallbackDomain:
-        dnsConfig['fallback-filter']?.domain?.join(', ') ??
-        DEFAULT_DNS_CONFIG['fallback-filter'].domain.join(', '),
-      nameserverPolicy:
-        formatNameserverPolicy(dnsConfig['nameserver-policy']) || '',
-      hosts: formatHosts(hostsConfig) || '',
-    }
-    baselineRef.current = { config, values: next }
-    setValues(next)
-  }, [])
+      const next = projectDnsFormValues(dnsConfig, filter, config.hosts)
+      baselineRef.current = { config, values: next }
+      setValues(next)
+    },
+    [],
+  )
 
   const resetToDefaults = useCallback(() => {
     updateValuesFromConfig(DEFAULT_CONFIG)
@@ -449,10 +409,10 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const parseConfig = useCallback(
     (content: string) => {
       const config = yaml.load(content)
-      if (!isPlainObject(config)) {
+      if (!isPlainObject(config) || !isRecord(config)) {
         throw new Error(t('settings.modals.dns.errors.invalid'))
       }
-      return config as Record<string, any>
+      return config
     },
     [t],
   )
@@ -580,17 +540,21 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
     [],
   )
 
-  const handleChange = (field: string) => (event: any) => {
-    const value =
-      event.target.type === 'checkbox'
-        ? event.target.checked
-        : event.target.value
+  const handleChange =
+    (field: keyof DnsFormValues) =>
+    (event: {
+      target: { value: string; type?: string; checked?: boolean }
+    }) => {
+      const value =
+        event.target.type === 'checkbox'
+          ? event.target.checked
+          : event.target.value
 
-    setValues((prev) => ({
-      ...prev,
-      [field]: value,
-    }))
-  }
+      setValues((prev) => ({
+        ...prev,
+        [field]: value,
+      }))
+    }
 
   return (
     <BaseDialog

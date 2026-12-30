@@ -11,7 +11,6 @@ import pluginUnusedImports from 'eslint-plugin-unused-imports'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
-const report = process.env.CVR_LINT_REPORT === '1'
 const nodeScripts = [
   'scripts-workflow/release.mjs',
   '.githooks/setup.mjs',
@@ -21,6 +20,8 @@ const localStorageRestriction = {
   globals: ['localStorage'],
   checkGlobalObject: true,
 }
+const localStorageDestructuringMessage =
+  'Keep the localStorage reference in the storage implementation (src/hooks/use-local-storage.ts).'
 
 const serviceBoundary = {
   target: './src/services',
@@ -39,14 +40,19 @@ const storageHook = {
 
 const boundaryRules = (
   layer?: 'services' | 'store',
-  { allowCommands = false, allowInvoke = false, allowEvents = false } = {},
+  {
+    allowCommands = false,
+    allowInvoke = false,
+    allowEvents = false,
+    logTransport = false,
+  } = {},
 ) => {
   const staticImport = (value: string) =>
     layer
       ? `ImportExpression[source.value=${value}]`
       : `ImportExpression:matches([source.value=${value}], [source.expressions.length=0][source.quasis.0.value.cooked=${value}])`
   const paths = [
-    ...(!allowInvoke
+    ...(!allowInvoke && !logTransport
       ? [
           {
             name: '@tauri-apps/api/core',
@@ -99,6 +105,29 @@ const boundaryRules = (
       message: 'Use the owned IPC service boundary for Tauri APIs.',
     },
   ])
+  if (logTransport) {
+    const allowed = ['plugin:mihomo|ws_logs', 'plugin:mihomo|ws_disconnect']
+      .map(
+        (command) => `CallExpression[arguments.0.value="${command}"] > .callee`,
+      )
+      .join(', ')
+    syntax.push(
+      {
+        selector: `Identifier[name="invoke"]:not(ImportSpecifier > Identifier):not(:matches(${allowed}))`,
+        message:
+          'The log transport may only open or close a Mihomo log stream.',
+      },
+      {
+        selector: `ImportDeclaration[source.value="@tauri-apps/api/core"] > :matches(ImportNamespaceSpecifier, ImportSpecifier[imported.name="invoke"]:not([local.name="invoke"]))`,
+        message:
+          'Import the log transport invoke function by its original name.',
+      },
+      {
+        selector: 'ExportAllDeclaration[source.value="@tauri-apps/api/core"]',
+        message: 'The log transport may not re-export the Tauri IPC module.',
+      },
+    )
+  }
   if (!allowCommands) {
     syntax.push(
       {
@@ -128,6 +157,11 @@ const boundaryRules = (
         'Use quotes for static import paths so import-x can check module boundaries.',
     })
   }
+  syntax.push({
+    selector:
+      'VariableDeclarator[init.name=/^(window|self|globalThis)$/] > ObjectPattern > Property:matches([key.name="localStorage"], [key.value="localStorage"])',
+    message: localStorageDestructuringMessage,
+  })
   if (layer === 'store') {
     paths.push({
       name: 'ahooks',
@@ -140,11 +174,6 @@ const boundaryRules = (
       { selector: staticImport(`/${hook}/`), message: storeBoundary.message },
       {
         selector: `CallExpression[callee.name='require'][arguments.0.value=/${hook}/]`,
-        message: storeBoundary.message,
-      },
-      {
-        selector:
-          'VariableDeclarator[init.name=/^(window|self|globalThis)$/] > ObjectPattern > Property:matches([key.name="localStorage"], [key.value="localStorage"])',
         message: storeBoundary.message,
       },
     )
@@ -338,9 +367,7 @@ export default defineConfig([
     files: ['src/**/*.{ts,tsx,js,jsx,mts,mjs}'],
     rules: {
       ...boundaryRules(),
-      ...(report && {
-        'no-restricted-globals': ['warn', localStorageRestriction],
-      }),
+      'no-restricted-globals': ['error', localStorageRestriction],
     },
   },
   {
@@ -365,14 +392,12 @@ export default defineConfig([
         'error',
         { considerDefaultExhaustiveForUnions: true },
       ],
-      ...(report && {
-        '@typescript-eslint/no-unsafe-argument': 'warn',
-        '@typescript-eslint/no-unnecessary-type-assertion': 'warn',
-        '@typescript-eslint/no-unsafe-type-assertion': 'warn',
-        '@typescript-eslint/no-unnecessary-condition': 'warn',
-        '@typescript-eslint/no-explicit-any': 'warn',
-        'react-hooks/set-state-in-effect': 'warn',
-      }),
+      '@typescript-eslint/no-unsafe-argument': 'error',
+      '@typescript-eslint/no-unnecessary-type-assertion': 'error',
+      '@typescript-eslint/no-unsafe-type-assertion': 'error',
+      '@typescript-eslint/no-unnecessary-condition': 'error',
+      '@typescript-eslint/no-explicit-any': 'error',
+      'react-hooks/set-state-in-effect': 'error',
     },
   },
   {
@@ -388,7 +413,6 @@ export default defineConfig([
     files: ['src/store/**/*.{ts,tsx,js,jsx,mts,mjs}'],
     rules: {
       ...boundaryRules('store'),
-      'no-restricted-globals': ['error', localStorageRestriction],
     },
   },
   {
@@ -398,6 +422,10 @@ export default defineConfig([
   {
     files: ['src/services/cmds.ts'],
     rules: boundaryRules('services', { allowCommands: true }),
+  },
+  {
+    files: ['src/services/log-stream.ts'],
+    rules: boundaryRules('services', { logTransport: true }),
   },
   {
     files: ['src/services/bindings.ts'],
@@ -421,6 +449,13 @@ export default defineConfig([
         'error',
         { ignoreVoid: false },
       ],
+    },
+  },
+  {
+    // The storage implementation is the sole owner of direct localStorage access.
+    files: ['src/hooks/use-local-storage.ts'],
+    rules: {
+      'no-restricted-globals': 'off',
     },
   },
 ])

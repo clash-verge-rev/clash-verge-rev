@@ -1,14 +1,15 @@
 import { Channel } from '@tauri-apps/api/core'
 import dayjs from 'dayjs'
 
+import { readStorageItem, writeStorageItem } from '@/hooks/use-local-storage'
 import { showNotice } from '@/services/notice-service'
 import { debugLog } from '@/utils/debug'
+import { isJsonMapping } from '@/utils/values'
 
 import { commands } from './bindings'
 import type {
   ChainAction,
   DownloadEvent,
-  JsonValue,
   ListenerProbe,
   ProxyPortSettings,
   UnlockItem,
@@ -116,7 +117,7 @@ export async function getClashMode() {
 }
 
 export async function getRuntimeConfig() {
-  return (await commands.getRuntimeConfig()) as IConfigData | null
+  return commands.getRuntimeConfig()
 }
 
 export async function getRuntimeYaml() {
@@ -136,7 +137,7 @@ export async function setProxyChain(
 }
 
 export async function patchClashConfig(payload: Partial<IConfigData>) {
-  return commands.patchClashConfig(payload as Record<string, JsonValue>)
+  return commands.patchClashConfig(payload)
 }
 
 export async function patchClashMode(payload: string) {
@@ -204,7 +205,8 @@ export async function getDnsConfigContent() {
 }
 
 export async function saveDnsConfig(dnsConfig: Record<string, unknown>) {
-  return commands.saveDnsConfig(dnsConfig as Record<string, JsonValue>)
+  if (!isJsonMapping(dnsConfig)) throw new Error('Invalid DNS configuration')
+  return commands.saveDnsConfig(dnsConfig)
 }
 
 export async function validateDnsConfig() {
@@ -363,10 +365,10 @@ export async function copyIconFile(
   name: 'common' | 'sysproxy' | 'tun',
 ) {
   const key = `icon_${name}_update_time`
-  const previousTime = localStorage.getItem(key) || ''
+  const previousTime = readStorageItem(key) || ''
 
   const currentTime = String(Date.now())
-  localStorage.setItem(key, currentTime)
+  writeStorageItem(key, currentTime)
 
   const iconInfo = {
     name,

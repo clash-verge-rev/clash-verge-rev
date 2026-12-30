@@ -13,7 +13,10 @@ import type { NoticeStatus } from '@/services/contract'
 import { hideNotice, showNotice } from '@/services/notice-service'
 import { requestService } from '@/services/service-request'
 
-type NavigateFunction = (path: string, options?: any) => void
+type NavigateFunction = (
+  path: string,
+  options?: import('react-router').NavigateOptions,
+) => void
 
 let shownStartupError: string | null = null
 let startupErrorReads = 0
@@ -243,7 +246,10 @@ export const handleNoticeMessage = (
   msg: string,
   navigate: NavigateFunction,
 ) => {
-  const handler = handlers[status as keyof typeof handlers]
+  const byStatus: Partial<
+    Record<string, (msg: string, navigate: NavigateFunction) => void>
+  > = handlers
+  const handler = byStatus[status]
   if (handler) {
     handler(msg, navigate)
   } else {

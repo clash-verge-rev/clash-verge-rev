@@ -24,6 +24,8 @@ interface ProfileSwitchSnapshot {
   showProgress: boolean
 }
 
+const hasQueuedSwitch = () => queued !== null
+
 const PROFILE_SWITCH_LOADING_DELAY = 400
 const subscribers = new Set<() => void>()
 let snapshot: ProfileSwitchSnapshot | null = null
@@ -76,7 +78,7 @@ async function runSwitches(current: string | null | undefined) {
       if (outcome?.status !== 'valid') {
         const fresh = await fetchProfilesIntoCache().catch(() => undefined)
         current = fresh?.current
-        if (outcome?.status === 'busy' && !queued) {
+        if (outcome?.status === 'busy' && !hasQueuedSwitch()) {
           showNotice.info(
             'profiles.page.feedback.notifications.switchBusy',
             2000,
@@ -92,7 +94,7 @@ async function runSwitches(current: string | null | undefined) {
         errorNotice: false,
       }).catch(() => {})
 
-      if (!queued) {
+      if (!hasQueuedSwitch()) {
         showNotice.success(
           'profiles.page.feedback.notifications.profileSwitched',
           1000,

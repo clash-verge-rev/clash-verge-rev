@@ -1,3 +1,5 @@
+import { readStorageItem } from '@/hooks/use-local-storage'
+
 let cachedDebugEnabled: boolean | undefined
 
 const parseStringFlag = (value: unknown) => {
@@ -9,14 +11,17 @@ const parseStringFlag = (value: unknown) => {
 
 const readGlobalFlag = (): boolean | null => {
   if (typeof window === 'undefined') return null
-  const flag = (window as any).__VERGE_ENABLE_DEBUG_LOGS__
+  const flag =
+    '__VERGE_ENABLE_DEBUG_LOGS__' in window
+      ? window.__VERGE_ENABLE_DEBUG_LOGS__
+      : undefined
   return typeof flag === 'boolean' ? flag : null
 }
 
 const readStoredFlag = (): boolean | null => {
   if (typeof window === 'undefined') return null
   try {
-    const stored = window.localStorage?.getItem('VERGE_DEBUG_LOGS')
+    const stored = readStorageItem('VERGE_DEBUG_LOGS')
     return stored ? parseStringFlag(stored) : null
   } catch {
     return null
@@ -39,7 +44,7 @@ const computeDebugEnabled = (): boolean => {
 const isDebugLoggingEnabled = () =>
   cachedDebugEnabled ?? (cachedDebugEnabled = computeDebugEnabled())
 
-export const debugLog = (...args: any[]) => {
+export const debugLog = (...args: unknown[]) => {
   if (!isDebugLoggingEnabled()) return
   console.log(...args)
 }

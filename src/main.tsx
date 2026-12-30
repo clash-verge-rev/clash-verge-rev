@@ -20,10 +20,11 @@ import {
 } from './services/preload'
 import { swrConfig } from './services/query-client'
 import { ThemeModeProvider, UpdateStateProvider } from './services/states'
+import { clearLegacyWebdavStatus } from './services/webdav-status'
 import { AppStoreProvider } from './store/app-store'
 import { disableWebViewShortcuts } from './utils/disable-webview-shortcuts'
 
-if (!window.ResizeObserver) {
+if (typeof window.ResizeObserver === 'undefined') {
   window.ResizeObserver = ResizeObserver
 }
 
@@ -60,6 +61,7 @@ const initializeApp = (initialThemeMode: 'light' | 'dark') => {
 }
 
 const bootstrap = async () => {
+  clearLegacyWebdavStatus()
   const appDataPromise = preloadAppData()
   void preloadHomePageCards()
 

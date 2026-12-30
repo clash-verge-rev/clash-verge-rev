@@ -114,7 +114,7 @@ export const useNavMenuOrder = <T extends { path: string }>({
       const activeId = menuOrder[oldIndex]
       const overId = menuOrder[newIndex]
 
-      if (activeId == null || overId == null || activeId === overId) return
+      if (activeId === overId) return
 
       const previousOrder = [...menuOrder]
       const nextOrder = arrayMove(menuOrder, oldIndex, newIndex)

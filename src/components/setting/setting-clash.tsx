@@ -3,7 +3,7 @@ import { List, MenuItem, Select, TextField, Typography } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { updateGeo, type LogLevel } from 'tauri-plugin-mihomo-api'
+import { updateGeo } from 'tauri-plugin-mihomo-api'
 
 import {
   BaseDialog,
@@ -21,6 +21,7 @@ import { invoke_uwp_tool, setDnsOverride } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import getSystem from '@/utils/get-system'
+import { booleanValue, stringValue } from '@/utils/values'
 
 import { ClashCoreViewer } from './mods/clash-core-viewer'
 import { ClashPortViewer } from './mods/clash-port-viewer'
@@ -38,7 +39,7 @@ import { useSettingDialog } from './settings-search-context'
 const isWIN = getSystem() === 'windows'
 
 interface Props {
-  onError: (err: Error) => void
+  onError: (err: unknown) => void
 }
 
 const SettingClash = ({ onError }: Props) => {
@@ -100,7 +101,7 @@ const SettingClash = ({ onError }: Props) => {
         errorNotice: false,
       })
       showNotice.success('settings.feedback.notifications.clash.geoDataUpdated')
-    } catch (err: any) {
+    } catch (err) {
       showNotice.error(err)
     }
   }
@@ -109,7 +110,7 @@ const SettingClash = ({ onError }: Props) => {
     async (
       enable: boolean,
       confirmation?: string,
-      profileUid = currentProfile?.uid,
+      profileUid: string | null | undefined = currentProfile?.uid,
     ) => {
       if (!profileUid) return
       setDnsUpdating(true)
@@ -130,7 +131,7 @@ const SettingClash = ({ onError }: Props) => {
         }
         mutateVerge()
         mutateClash().catch(console.error)
-      } catch (err: any) {
+      } catch (err) {
         showNotice.error(err)
       } finally {
         setDnsUpdating(false)
@@ -231,7 +232,7 @@ const SettingClash = ({ onError }: Props) => {
         }
       >
         <GuardState
-          value={allowLan ?? false}
+          value={booleanValue(allowLan) ?? false}
           valueProps="checked"
           onCatch={onError}
           onFormat={switchChangeValue}
@@ -271,7 +272,7 @@ const SettingClash = ({ onError }: Props) => {
         label={t('settings.sections.clash.form.fields.ipv6')}
       >
         <GuardState
-          value={ipv6 ?? false}
+          value={booleanValue(ipv6) ?? false}
           valueProps="checked"
           onCatch={onError}
           onFormat={switchChangeValue}
@@ -293,7 +294,7 @@ const SettingClash = ({ onError }: Props) => {
         }
       >
         <GuardState
-          value={unifiedDelay ?? false}
+          value={booleanValue(unifiedDelay) ?? false}
           valueProps="checked"
           onCatch={onError}
           onFormat={switchChangeValue}
@@ -315,14 +316,16 @@ const SettingClash = ({ onError }: Props) => {
         }
       >
         <GuardState
-          value={logLevel === 'warn' ? 'warning' : (logLevel ?? 'info')}
+          value={
+            logLevel === 'warn' ? 'warning' : (stringValue(logLevel) ?? 'info')
+          }
           onCatch={onError}
-          onFormat={(e: any) => e.target.value}
+          onFormat={(e: { target: { value: string } }) => e.target.value}
           onChange={(e) => onChangeData({ 'log-level': e })}
           onGuard={(e) => {
             setClashLog((pre) => ({
-              ...pre!,
-              logLevel: e.toUpperCase() as LogLevel,
+              ...pre,
+              logLevel: e.toUpperCase(),
             }))
             return patchClash({ 'log-level': e })
           }}
@@ -359,7 +362,7 @@ const SettingClash = ({ onError }: Props) => {
           sx={{ width: 100, input: { py: '7.5px', cursor: 'pointer' } }}
           onClick={(e) => {
             portRef.current?.open()
-            ;(e.target as HTMLElement).blur()
+            if (e.target instanceof HTMLElement) e.target.blur()
           }}
         />
       </SettingItem>

@@ -17,7 +17,7 @@ use clash_verge_draft::DraftTransaction;
 use clash_verge_logging::{Type, logging};
 use parking_lot::Mutex;
 use serde_yaml_ng::Value;
-use std::{collections::HashSet, net::SocketAddr, str::FromStr as _};
+use std::collections::HashSet;
 
 #[derive(Clone, Copy)]
 struct MixedPortFallback {
@@ -261,9 +261,7 @@ fn configured_listener_ports(clash: &IClashTemp, verge: &IVerge) -> HashSet<u16>
         }
     }
 
-    if let Ok(controller) = SocketAddr::from_str(IClashTemp::guard_server_ctrl(&clash.0).as_str()) {
-        ports.insert(controller.port());
-    }
+    ports.insert(IClashTemp::guard_server_ctrl(&clash.0).port());
 
     ports.extend([verge.verge_socks_port, verge.verge_port].into_iter().flatten());
     #[cfg(not(target_os = "windows"))]

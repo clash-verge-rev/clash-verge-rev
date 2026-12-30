@@ -4,6 +4,7 @@ import i18n from 'i18next'
 import { getBaseConfig } from 'tauri-plugin-mihomo-api'
 
 import { debugLog } from '@/utils/debug'
+import { isRecord } from '@/utils/values'
 
 import { getRuntimeConfig } from './cmds'
 
@@ -23,17 +24,19 @@ const retryWithBackoff = async <T>(
   fn: (bail: (error: unknown) => never) => Promise<T>,
   retries: number,
 ): Promise<T> => {
-  let bailed = false
+  class Bail {
+    constructor(readonly reason: unknown) {}
+  }
   const bail = (error: unknown): never => {
-    bailed = true
-    throw error
+    throw new Bail(error)
   }
 
   for (let attempt = 0; ; attempt++) {
     try {
       return await fn(bail)
     } catch (error) {
-      if (bailed || attempt >= retries) throw error
+      if (error instanceof Bail) throw error.reason
+      if (attempt >= retries) throw error
 
       const delay = Math.min(
         Math.round((Math.random() + 1) * 1000 * 2 ** attempt),
@@ -43,120 +46,117 @@ const retryWithBackoff = async <T>(
     }
   }
 }
-interface IpInfo {
-  ip: string
-  country_code: string
-  country: string
-  region: string
-  city: string
-  organization: string
-  asn: number
-  asn_organization: string
-  longitude: number
-  latitude: number
-  timezone: string
+
+function fields(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {}
 }
+
+function parsePrefixedAsn(value: unknown) {
+  if (!value) return 0
+  if (typeof value !== 'string')
+    throw new TypeError('data.asn.replace is not a function')
+  return parseInt(value.replace('AS', ''))
+}
+
+type IpInfo = Record<
+  | 'ip'
+  | 'country_code'
+  | 'country'
+  | 'region'
+  | 'city'
+  | 'organization'
+  | 'asn'
+  | 'asn_organization'
+  | 'longitude'
+  | 'latitude'
+  | 'timezone',
+  unknown
+>
 
 interface ServiceConfig {
   url: string
-  mapping: (data: any) => IpInfo
+  mapping: (data: Record<string, unknown>) => IpInfo
+}
+
+function projectIpInfo(data: Record<string, unknown>): IpInfo {
+  return {
+    ip: data.ip || '',
+    country_code: data.country_code || '',
+    country: data.country || '',
+    region: data.region || '',
+    city: data.city || '',
+    organization: data.organization || '',
+    asn: data.asn || 0,
+    asn_organization: data.asn_organization || '',
+    longitude: data.longitude || 0,
+    latitude: data.latitude || 0,
+    timezone: data.timezone || '',
+  }
 }
 
 const IP_CHECK_SERVICES: ServiceConfig[] = [
   {
     url: 'https://api.ip.sb/geoip',
     mapping: (data) => ({
-      ip: data.ip || '',
-      country_code: data.country_code || '',
-      country: data.country || '',
-      region: data.region || '',
-      city: data.city || '',
+      ...projectIpInfo(data),
       organization: data.organization || data.isp || '',
-      asn: data.asn || 0,
-      asn_organization: data.asn_organization || '',
-      longitude: data.longitude || 0,
-      latitude: data.latitude || 0,
-      timezone: data.timezone || '',
     }),
   },
   {
     url: 'https://ipapi.co/json',
     mapping: (data) => ({
-      ip: data.ip || '',
-      country_code: data.country_code || '',
+      ...projectIpInfo(data),
       country: data.country_name || '',
-      region: data.region || '',
-      city: data.city || '',
       organization: data.org || '',
-      asn: data.asn ? parseInt(data.asn.replace('AS', '')) : 0,
+      asn: parsePrefixedAsn(data.asn),
       asn_organization: data.org || '',
-      longitude: data.longitude || 0,
-      latitude: data.latitude || 0,
-      timezone: data.timezone || '',
     }),
   },
   {
     url: 'https://api.ipapi.is/',
-    mapping: (data) => ({
-      ip: data.ip || '',
-      country_code: data.location?.country_code || '',
-      country: data.location?.country || '',
-      region: data.location?.state || '',
-      city: data.location?.city || '',
-      organization: data.asn?.org || data.company?.name || '',
-      asn: data.asn?.asn || 0,
-      asn_organization: data.asn?.org || '',
-      longitude: data.location?.longitude || 0,
-      latitude: data.location?.latitude || 0,
-      timezone: data.location?.timezone || '',
-    }),
+    mapping: (data) => {
+      const asn = fields(data.asn)
+      const location = fields(data.location)
+      return {
+        ...projectIpInfo(location),
+        ip: data.ip || '',
+        organization: asn.org || fields(data.company).name || '',
+        region: location.state || '',
+        asn: asn.asn || 0,
+        asn_organization: asn.org || '',
+      }
+    },
   },
   {
     url: 'https://ipwho.is/',
-    mapping: (data) => ({
-      ip: data.ip || '',
-      country_code: data.country_code || '',
-      country: data.country || '',
-      region: data.region || '',
-      city: data.city || '',
-      organization: data.connection?.org || data.connection?.isp || '',
-      asn: data.connection?.asn || 0,
-      asn_organization: data.connection?.isp || '',
-      longitude: data.longitude || 0,
-      latitude: data.latitude || 0,
-      timezone: data.timezone?.id || '',
-    }),
+    mapping: (data) => {
+      const connection = fields(data.connection)
+      return {
+        ...projectIpInfo(data),
+        organization: connection.org || connection.isp || '',
+        asn: connection.asn || 0,
+        asn_organization: connection.isp || '',
+        timezone: fields(data.timezone).id || '',
+      }
+    },
   },
   {
     url: 'https://ip.api.skk.moe/cf-geoip',
     mapping: (data) => ({
-      ip: data.ip || '',
+      ...projectIpInfo(data),
       country_code: data.country || '',
-      country: data.country || '',
-      region: data.region || '',
-      city: data.city || '',
       organization: data.asOrg || '',
-      asn: data.asn || 0,
       asn_organization: data.asOrg || '',
-      longitude: data.longitude || 0,
-      latitude: data.latitude || 0,
-      timezone: data.timezone || '',
     }),
   },
   {
     url: 'https://get.geojs.io/v1/ip/geo.json',
     mapping: (data) => ({
-      ip: data.ip || '',
-      country_code: data.country_code || '',
-      country: data.country || '',
-      region: data.region || '',
-      city: data.city || '',
+      ...projectIpInfo(data),
       organization: data.organization_name || '',
-      asn: data.asn || 0,
       asn_organization: data.organization_name || '',
       longitude: Number(data.longitude) || 0,
       latitude: Number(data.latitude) || 0,
-      timezone: data.timezone || '',
     }),
   },
 ]
@@ -209,9 +209,7 @@ const resolveProxyBasicAuth = async (
   if (inline) return inline
 
   try {
-    const runtimeConfig = (await getRuntimeConfig()) as
-      | (IConfigData & { authentication?: unknown })
-      | null
+    const runtimeConfig = await getRuntimeConfig()
     const runtimeAuthentication = Array.isArray(runtimeConfig?.authentication)
       ? runtimeConfig.authentication
       : []
@@ -250,9 +248,7 @@ const resolveIpProxy = async () => {
   }
 }
 
-export const getIpInfo = async (): Promise<
-  IpInfo & { lastFetchTs: number }
-> => {
+export const getIpInfo = async () => {
   const maxRetries = 2
   const serviceTimeout = 5000
 
@@ -295,14 +291,14 @@ export const getIpInfo = async (): Promise<
             )
           }
 
-          let data: any
+          let data: unknown
           try {
             data = await response.json()
           } catch {
             return bail(new Error(`无法解析 JSON 响应 from ${service.url}`))
           }
 
-          if (data && data.ip) {
+          if (isRecord(data) && data.ip) {
             debugLog(`IP检测成功，使用服务: ${service.url}`)
             return Object.assign(service.mapping(data), {
               lastFetchTs: Date.now(),

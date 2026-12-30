@@ -1,11 +1,11 @@
 interface MixedPortSources {
   live?: number | null
-  runtime?: number | null
+  runtime?: unknown
   selected?: number | null
   merge?: number | null
 }
 
-const isValidPort = (port: number | null | undefined): port is number =>
+const isValidPort = (port: unknown): port is number =>
   typeof port === 'number' &&
   Number.isInteger(port) &&
   port >= 1 &&

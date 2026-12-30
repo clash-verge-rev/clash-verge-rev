@@ -17,6 +17,12 @@ interface Props {
   onChange: (uid: string, patch?: Partial<IVergeTestItem>) => void
 }
 
+const DEFAULT_FORM_VALUES = {
+  name: '',
+  icon: '',
+  url: '',
+} satisfies IVergeTestItem_Deserialize
+
 export interface TestViewerRef {
   create: () => void
   edit: (item: IVergeTestItem) => void
@@ -31,11 +37,7 @@ export const TestViewer = forwardRef<TestViewerRef, Props>(
     const { verge, patchVerge } = useVerge()
     const testList = verge?.test_list ?? []
     const { control, ...formIns } = useForm<IVergeTestItem_Deserialize>({
-      defaultValues: {
-        name: '',
-        icon: '',
-        url: '',
-      },
+      defaultValues: DEFAULT_FORM_VALUES,
     })
 
     const patchTestList = async (
@@ -63,12 +65,10 @@ export const TestViewer = forwardRef<TestViewerRef, Props>(
         setOpen(true)
       },
       edit: (item) => {
-        formIns.reset()
-        if (item) {
-          Object.entries(item).forEach(([key, value]) => {
-            formIns.setValue(key as any, value)
-          })
-        }
+        formIns.reset(
+          { ...DEFAULT_FORM_VALUES, ...item },
+          { keepDefaultValues: true },
+        )
         setOpenType('edit')
         setOpen(true)
       },
@@ -107,7 +107,7 @@ export const TestViewer = forwardRef<TestViewerRef, Props>(
           }
           setOpen(false)
           setLoading(false)
-        } catch (err: any) {
+        } catch (err) {
           showNotice.error('tests.modals.test.errors.saveFailed', err)
           setLoading(false)
         }

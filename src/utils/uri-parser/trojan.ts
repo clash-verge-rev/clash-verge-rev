@@ -38,8 +38,13 @@ export function URI_Trojan(line: string): IProxyTrojanConfig {
   const params = parseQueryStringNormalized(addons)
 
   const network = params.type
-  if (network && ['ws', 'grpc', 'h2', 'tcp'].includes(network)) {
-    proxy.network = network as NetworkType
+  if (
+    network === 'ws' ||
+    network === 'grpc' ||
+    network === 'h2' ||
+    network === 'tcp'
+  ) {
+    proxy.network = network
   }
 
   const host = getIfNotBlank(params.host)
@@ -69,9 +74,7 @@ export function URI_Trojan(line: string): IProxyTrojanConfig {
   }
 
   if (params['client-fingerprint']) {
-    proxy['client-fingerprint'] = params[
-      'client-fingerprint'
-    ] as ClientFingerprint
+    proxy['client-fingerprint'] = params['client-fingerprint']
   }
 
   if (proxy.network === 'ws') {

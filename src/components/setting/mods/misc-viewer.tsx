@@ -113,7 +113,7 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
           values.autoDelayDetectionIntervalMinutes,
         default_latency_test: values.defaultLatencyTest,
         default_latency_timeout: values.defaultLatencyTimeout,
-        auto_log_clean: values.autoLogClean as any,
+        auto_log_clean: values.autoLogClean,
       })
       setOpen(false)
     } catch (err) {
@@ -148,7 +148,7 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
             onChange={(e) =>
               setValues((v) => ({
                 ...v,
-                appLogLevel: e.target.value as string,
+                appLogLevel: e.target.value,
               }))
             }
           >
@@ -326,7 +326,7 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
             onChange={(e) =>
               setValues((v) => ({
                 ...v,
-                proxyLayoutColumn: e.target.value as number,
+                proxyLayoutColumn: e.target.value,
               }))
             }
           >
@@ -355,7 +355,7 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
             onChange={(e) =>
               setValues((v) => ({
                 ...v,
-                autoLogClean: e.target.value as number,
+                autoLogClean: e.target.value,
               }))
             }
           >

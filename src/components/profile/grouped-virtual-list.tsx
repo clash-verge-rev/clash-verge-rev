@@ -115,7 +115,7 @@ export function GroupedVirtualList<T>(props: GroupedVirtualListProps<T>) {
           }}
         >
           {virtualizer.getVirtualItems().map((vi) => {
-            const entry = items[vi.index]
+            const entry = items.at(vi.index)
             if (!entry) return null
 
             return (

@@ -10,6 +10,12 @@ import { showNotice } from '@/services/notice-service'
 import parseTraffic from '@/utils/parse-traffic'
 
 import {
+  getConnectionHost,
+  getConnectionRule,
+  getConnectionSource,
+  getConnectionTypeLabel,
+} from './connection-row-view'
+import {
   getConnectionRuleTargets,
   type ConnectionRuleKind,
 } from './connection-rule'
@@ -119,7 +125,7 @@ const InnerConnectionDetail = ({
 }: InnerProps) => {
   const { t } = useTranslation()
   const { current } = useProfiles()
-  const { metadata, rulePayload } = data
+  const { metadata } = data
   const targets = getConnectionRuleTargets(metadata)
   const canAddRule = Boolean(
     current?.uid &&
@@ -131,16 +137,15 @@ const InnerConnectionDetail = ({
   )
   const theme = useTheme()
   const chains = [...data.chains].reverse().join(' / ')
-  const rule = rulePayload ? `${data.rule}(${rulePayload})` : data.rule
-  const hostAddress =
-    metadata.host || metadata.destinationIP || metadata.remoteDestination
-  const host = `${hostAddress}:${metadata.destinationPort}`
   const Destination = metadata.destinationIP
     ? metadata.destinationIP
     : metadata.remoteDestination
 
   const information = [
-    { label: t('connections.components.fields.host'), value: host },
+    {
+      label: t('connections.components.fields.host'),
+      value: getConnectionHost(data),
+    },
     {
       label: t('shared.labels.downloaded'),
       value: parseTraffic(data.download).join(' '),
@@ -161,7 +166,10 @@ const InnerConnectionDetail = ({
       label: t('connections.components.fields.chains'),
       value: chains,
     },
-    { label: t('connections.components.fields.rule'), value: rule },
+    {
+      label: t('connections.components.fields.rule'),
+      value: getConnectionRule(data),
+    },
     {
       label: t('connections.components.fields.process'),
       value: `${metadata.process ?? ''}${metadata.processPath ? `(${metadata.processPath})` : ''}`,
@@ -172,7 +180,7 @@ const InnerConnectionDetail = ({
     },
     {
       label: t('connections.components.fields.source'),
-      value: `${metadata.sourceIP}:${metadata.sourcePort}`,
+      value: getConnectionSource(data),
     },
     {
       label: t('connections.components.fields.destination'),
@@ -184,7 +192,7 @@ const InnerConnectionDetail = ({
     },
     {
       label: t('connections.components.fields.type'),
-      value: `${metadata.type}(${metadata.network})`,
+      value: getConnectionTypeLabel(data),
     },
   ]
 

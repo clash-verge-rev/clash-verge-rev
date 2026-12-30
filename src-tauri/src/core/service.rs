@@ -805,6 +805,16 @@ where
     (captured, operation().await)
 }
 
+async fn check_log_response(generation: u64, code: u16, message: String) -> Result<()> {
+    if code == 0 {
+        return Ok(());
+    }
+    if code == ServiceErrorCode::NotActive as u16 {
+        recover_after_owner_loss(generation, OwnerRecoveryReason::Displaced, None).await;
+    }
+    bail!(message)
+}
+
 pub(super) async fn get_clash_logs_by_service() -> Result<Vec<String>> {
     let credentials = current_owner_credentials()?;
     let (generation, response) = capture_generation_before(&OWNER_MONITOR_GENERATION, || {
@@ -813,14 +823,7 @@ pub(super) async fn get_clash_logs_by_service() -> Result<Vec<String>> {
     .await;
     let response = response.context("无法连接到Clash Verge Service")?;
 
-    if response.code > 0 {
-        if response.code == clash_verge_service_ipc::ServiceErrorCode::NotActive as u16 {
-            recover_after_owner_loss(generation, OwnerRecoveryReason::Displaced, None).await;
-        }
-        let err_msg = response.message;
-        bail!(err_msg);
-    }
-
+    check_log_response(generation, response.code, response.message).await?;
     Ok(response.data.unwrap_or_default())
 }
 
@@ -831,12 +834,7 @@ pub(crate) async fn get_clash_log_snapshot_by_service() -> Result<String> {
     })
     .await;
     let response = response.context("无法连接到Clash Verge Service")?;
-    if response.code > 0 {
-        if response.code == clash_verge_service_ipc::ServiceErrorCode::NotActive as u16 {
-            recover_after_owner_loss(generation, OwnerRecoveryReason::Displaced, None).await;
-        }
-        bail!(response.message);
-    }
+    check_log_response(generation, response.code, response.message).await?;
     let encoded = response.data.context("服务未返回核心日志快照")?;
     let content = decode_hex(&encoded).context("服务返回了无效的核心日志快照")?;
     Ok(String::from_utf8_lossy_owned(content))

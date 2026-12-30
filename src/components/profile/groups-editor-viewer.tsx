@@ -25,6 +25,10 @@ import { useTranslation } from 'react-i18next'
 import { BaseSearchBox, MonacoEditor, Switch } from '@/components/base'
 import { GroupItem } from '@/components/profile/group-item'
 import {
+  builtinProxyPolicies,
+  PROXY_POLICY_LABEL_KEYS,
+} from '@/components/profile/policy-labels'
+import {
   getNetworkInterfaces,
   readProfileFile,
   saveProfileFile,
@@ -35,7 +39,14 @@ import { useThemeMode } from '@/services/states'
 import type { TranslationKey } from '@/types/generated/i18n-keys'
 import type { MonacoEditorInstance } from '@/types/monaco'
 import { MONACO_FONT_FAMILY } from '@/utils/font-family'
-import { parseYamlSafe } from '@/utils/yaml'
+import {
+  parseYamlSafe,
+  isProfileRow,
+  type ProfileRow,
+  rowSequences,
+  yamlList,
+  nonemptyPolicyNames,
+} from '@/utils/yaml'
 
 import { type GroupedVirtualItem, useGroupedItems } from './grouped-items'
 import { GroupedVirtualList } from './grouped-virtual-list'
@@ -51,15 +62,7 @@ interface Props {
   onSave?: (prev?: string, curr?: string) => void
 }
 
-interface GroupProfile {
-  proxies?: (IProxyConfig | string)[]
-  'proxy-groups'?: IProxyGroupConfig[]
-  'proxy-providers'?: Record<string, unknown>
-}
-
-const builtinProxyPolicies = ['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS']
-
-const PROXY_STRATEGY_LABEL_KEYS: Record<string, TranslationKey> = {
+const PROXY_STRATEGY_LABEL_KEYS: Partial<Record<string, TranslationKey>> = {
   select: 'proxies.components.enums.strategies.select',
   'url-test': 'proxies.components.enums.strategies.url-test',
   fallback: 'proxies.components.enums.strategies.fallback',
@@ -67,50 +70,14 @@ const PROXY_STRATEGY_LABEL_KEYS: Record<string, TranslationKey> = {
   relay: 'proxies.components.enums.strategies.relay',
 }
 
-const PROXY_POLICY_LABEL_KEYS: Record<string, TranslationKey> =
-  builtinProxyPolicies.reduce(
-    (acc, policy) => {
-      acc[policy] =
-        `proxies.components.enums.policies.${policy}` as TranslationKey
-      return acc
-    },
-    {} as Record<string, TranslationKey>,
-  )
+const normalizeDeleteSeq = (input: unknown) => [
+  ...new Set(nonemptyPolicyNames(input)),
+]
 
-const normalizeDeleteSeq = (input?: unknown): string[] => {
-  if (!Array.isArray(input)) {
-    return []
-  }
-
-  const names = input
-    .map((item) => {
-      if (typeof item === 'string') {
-        return item
-      }
-
-      if (
-        item &&
-        typeof item === 'object' &&
-        'name' in item &&
-        typeof (item as { name: unknown }).name === 'string'
-      ) {
-        return (item as { name: string }).name
-      }
-
-      return undefined
-    })
-    .filter(
-      (name): name is string => typeof name === 'string' && name.length > 0,
-    )
-
-  return Array.from(new Set(names))
+const normalizeGroups = (config: Record<string, unknown> | null) => {
+  const rows = rowSequences(config, isProfileRow)
+  return rows && { ...rows, delete: normalizeDeleteSeq(config?.delete) }
 }
-
-const normalizeGroups = (config: ISeqProfileConfig | null) => ({
-  prepend: config?.prepend || [],
-  append: config?.append || [],
-  delete: normalizeDeleteSeq(config?.delete),
-})
 
 export const GroupsEditorViewer = ({ open, ...props }: Props) =>
   open ? <GroupsEditor key={props.property} {...props} /> : null
@@ -146,7 +113,7 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
       lazy: true,
     },
   })
-  const [groupList, setGroupList] = useState<IProxyGroupConfig[]>([])
+  const [groupList, setGroupList] = useState<ProfileRow[]>([])
   const [originPolicy, setOriginPolicy] = useState<{
     proxyNames: string[]
     groupNames: string[]
@@ -166,17 +133,21 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
     setPrependSeq,
     setAppendSeq,
     setDeleteSeq,
-  } = useSequenceDraft<IProxyGroupConfig>(property, normalizeGroups)
+  } = useSequenceDraft<ProfileRow | null>(property, normalizeGroups)
 
   const items = useGroupedItems(
     prependSeq,
     groupList,
     appendSeq,
-    useCallback((group: IProxyGroupConfig) => match(group.name), [match]),
+    useCallback(
+      (group: ProfileRow | null) => group !== null && match(group.name),
+      [match],
+    ),
   )
 
-  const renderItem = (entry: GroupedVirtualItem<IProxyGroupConfig>) => {
+  const renderItem = (entry: GroupedVirtualItem<ProfileRow | null>) => {
     const { category, item } = entry
+    if (!item) return null
 
     if (category === 'original') {
       const isDeleted = deleteSeq.includes(item.name)
@@ -201,7 +172,7 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
           type="prepend"
           group={item}
           onDelete={() => {
-            setPrependSeq((prev) => prev.filter((v) => v.name !== item.name))
+            setPrependSeq((prev) => prev.filter((v) => v?.name !== item.name))
           }}
         />
       )
@@ -212,88 +183,65 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
         type="append"
         group={item}
         onDelete={() => {
-          setAppendSeq((prev) => prev.filter((v) => v.name !== item.name))
+          setAppendSeq((prev) => prev.filter((v) => v?.name !== item.name))
         }}
       />
     )
   }
 
   const fetchProxyPolicy = useCallback(
-    async (profile: GroupProfile | null | undefined) => {
-      const proxiesData = await readProfileFile(proxiesUid)
-      const originProxies = profile?.proxies || []
-      const moreProxiesObj = parseYamlSafe(
-        proxiesData,
-      ) as ISeqProfileConfig | null
-      const morePrependProxies: (IProxyConfig | string)[] =
-        moreProxiesObj?.prepend || []
-      const moreAppendProxies = moreProxiesObj?.append || []
-      const moreDeleteProxies = normalizeDeleteSeq(moreProxiesObj?.delete)
-
-      const proxies = morePrependProxies.concat(
-        originProxies.filter((proxy) => {
-          const proxyName = typeof proxy === 'string' ? proxy : proxy?.name
-          return proxyName ? !moreDeleteProxies.includes(proxyName) : true
-        }),
-        moreAppendProxies,
-      )
-
-      const proxyNames = proxies
-        .map((proxy) => (typeof proxy === 'string' ? proxy : proxy?.name))
-        .filter(
-          (name): name is string => typeof name === 'string' && name.length > 0,
-        )
-
+    async (profile: ReturnType<typeof parseYamlSafe>) => {
+      const more = parseYamlSafe(await readProfileFile(proxiesUid))
+      const removed = normalizeDeleteSeq(more?.delete)
       setOriginPolicy({
-        proxyNames,
-        groupNames: (profile?.['proxy-groups'] || []).map(
-          (group) => group.name,
-        ),
+        proxyNames: [
+          ...nonemptyPolicyNames(more?.prepend),
+          ...nonemptyPolicyNames(profile?.proxies).filter(
+            (name) => !removed.includes(name),
+          ),
+          ...nonemptyPolicyNames(more?.append),
+        ],
+        groupNames: nonemptyPolicyNames(profile?.['proxy-groups']),
       })
     },
     [proxiesUid],
   )
-  const fetchProfile = useCallback(async () => {
-    const data = await readProfileFile(profileUid)
-    const profile = parseYamlSafe(data) as GroupProfile | null | undefined
-    void fetchProxyPolicy(profile).catch(showNotice.error)
-
-    const mergeData = await readProfileFile(mergeUid)
-    const globalMergeData = await readProfileFile('Merge')
-    const merge = parseYamlSafe(mergeData) as GroupProfile | null | undefined
-    const globalMerge = parseYamlSafe(globalMergeData) as
-      | GroupProfile
-      | null
-      | undefined
-    const provider = Object.assign(
-      {},
-      profile?.['proxy-providers'],
-      merge?.['proxy-providers'],
-      globalMerge?.['proxy-providers'],
-    )
-
-    setProxyProviderList(Object.keys(provider))
-    setGroupList(profile?.['proxy-groups'] || [])
-  }, [fetchProxyPolicy, mergeUid, profileUid])
-  const getInterfaceNameList = useCallback(async () => {
-    const list = await getNetworkInterfaces()
-    setInterfaceNameList(list)
-  }, [])
   const proxyPolicyList = useMemo(() => {
     const computedPolicyList = builtinProxyPolicies.concat(
-      prependSeq.map((group) => group.name),
+      prependSeq.filter(isProfileRow).map((group) => group.name),
       originPolicy.groupNames.filter((name) => !deleteSeq.includes(name)),
-      appendSeq.map((group) => group.name),
+      appendSeq.filter(isProfileRow).map((group) => group.name),
       originPolicy.proxyNames,
     )
     return Array.from(new Set(computedPolicyList))
   }, [appendSeq, deleteSeq, originPolicy, prependSeq])
 
   useEffect(() => {
-    Promise.all([fetchProfile(), getInterfaceNameList()]).catch(
-      showNotice.error,
-    )
-  }, [fetchProfile, getInterfaceNameList])
+    const loadProfile = async () => {
+      const data = await readProfileFile(profileUid)
+      const profile = parseYamlSafe(data)
+      void fetchProxyPolicy(profile).catch(showNotice.error)
+
+      const mergeData = await readProfileFile(mergeUid)
+      const globalMergeData = await readProfileFile('Merge')
+      const merge = parseYamlSafe(mergeData)
+      const globalMerge = parseYamlSafe(globalMergeData)
+      const provider = Object.assign(
+        {},
+        profile?.['proxy-providers'],
+        merge?.['proxy-providers'],
+        globalMerge?.['proxy-providers'],
+      )
+
+      setProxyProviderList(Object.keys(provider))
+      setGroupList(yamlList(profile?.['proxy-groups']).filter(isProfileRow))
+    }
+    const loadInterfaceNames = async () => {
+      const list = await getNetworkInterfaces()
+      setInterfaceNameList(list)
+    }
+    Promise.all([loadProfile(), loadInterfaceNames()]).catch(showNotice.error)
+  }, [fetchProxyPolicy, mergeUid, profileUid])
 
   useEffect(() => {
     return () => {
@@ -405,7 +353,9 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
                             </li>
                           )
                         }}
-                        onChange={(_, value) => value && field.onChange(value)}
+                        onChange={(_, value) => {
+                          if (value) field.onChange(value)
+                        }}
                         renderInput={(params) => <TextField {...params} />}
                       />
                     </Item>
@@ -465,7 +415,7 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
                         multiple
                         options={proxyPolicyList}
                         disableCloseOnSelect
-                        onChange={(_, value) => value && field.onChange(value)}
+                        onChange={(_, value) => field.onChange(value)}
                         renderInput={(params) => <TextField {...params} />}
                         renderOption={(props, option) => {
                           const { key, ...optionProps } = props
@@ -500,7 +450,7 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
                         multiple
                         options={proxyProviderList}
                         disableCloseOnSelect
-                        onChange={(_, value) => value && field.onChange(value)}
+                        onChange={(_, value) => field.onChange(value)}
                         renderInput={(params) => <TextField {...params} />}
                       />
                     </Item>
@@ -646,7 +596,9 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
                         sx={{ width: 'calc(100% - 150px)' }}
                         options={interfaceNameList}
                         value={field.value}
-                        onChange={(_, value) => value && field.onChange(value)}
+                        onChange={(_, value) => {
+                          if (value) field.onChange(value)
+                        }}
                         renderInput={(params) => <TextField {...params} />}
                       />
                     </Item>
@@ -859,14 +811,14 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
                       validateGroup()
                       const values = formIns.getValues()
                       for (const item of [...prependSeq, ...groupList]) {
-                        if (item.name === values.name) {
+                        if (item?.name === values.name) {
                           throw new Error(
                             t('profiles.modals.groupsEditor.errors.nameExists'),
                           )
                         }
                       }
                       setPrependSeq((prev) =>
-                        prev.some((v) => v.name === values.name)
+                        prev.some((v) => v?.name === values.name)
                           ? prev
                           : [values, ...prev],
                       )
@@ -888,14 +840,14 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
                       validateGroup()
                       const values = formIns.getValues()
                       for (const item of [...appendSeq, ...groupList]) {
-                        if (item.name === values.name) {
+                        if (item?.name === values.name) {
                           throw new Error(
                             t('profiles.modals.groupsEditor.errors.nameExists'),
                           )
                         }
                       }
                       setAppendSeq((prev) =>
-                        prev.some((v) => v.name === values.name)
+                        prev.some((v) => v?.name === values.name)
                           ? prev
                           : [...prev, values],
                       )

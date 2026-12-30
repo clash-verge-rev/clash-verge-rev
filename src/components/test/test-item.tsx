@@ -21,7 +21,7 @@ interface Props {
 
 export const TestItem = ({ itemData, onEdit, onDelete: removeTest }: Props) => {
   const { t } = useTranslation()
-  const [anchorEl, setAnchorEl] = useState<any>(null)
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
   const [position, setPosition] = useState({ left: 0, top: 0 })
   const [delay, setDelay] = useState(-1)
   const { uid, name, icon, url } = itemData
@@ -47,7 +47,7 @@ export const TestItem = ({ itemData, onEdit, onDelete: removeTest }: Props) => {
     setAnchorEl(null)
     try {
       removeTest(uid!)
-    } catch (err: any) {
+    } catch (err) {
       showNotice.error(err)
     }
   })
@@ -84,17 +84,17 @@ export const TestItem = ({ itemData, onEdit, onDelete: removeTest }: Props) => {
             <Box sx={{ display: 'flex', justifyContent: 'center' }}>
               {icon.trim().startsWith('http') && (
                 <img
-                  alt={name!}
+                  alt={name ?? undefined}
                   src={iconCachePath === '' ? icon : iconCachePath}
                   height="40px"
                 />
               )}
               {icon.trim().startsWith('data') && (
-                <img alt={name!} src={icon!} height="40px" />
+                <img alt={name ?? undefined} src={icon} height="40px" />
               )}
               {icon.trim().startsWith('<svg') && (
                 <img
-                  alt={name!}
+                  alt={name ?? undefined}
                   src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(icon)}`}
                   height="40px"
                 />

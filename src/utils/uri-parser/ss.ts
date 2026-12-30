@@ -3,7 +3,6 @@ import {
   decodeBase64OrOriginal,
   getCipher,
   getIfNotBlank,
-  getIfPresent,
   normalizeHost,
   parseBoolOrPresence,
   parseQueryString,
@@ -57,7 +56,9 @@ export function URI_SS(line: string): IProxyShadowsocksConfig {
   if (pluginParam) {
     const pluginParts = pluginParam.split(';')
     const pluginName = pluginParts[0]
-    const pluginOptions: Record<string, any> = { plugin: pluginName }
+    const pluginOptions: Partial<Record<string, string | true>> = {
+      plugin: pluginName,
+    }
     for (const raw of pluginParts.slice(1)) {
       if (!raw) continue
       const [key, val] = splitOnce(raw, '=')
@@ -65,22 +66,26 @@ export function URI_SS(line: string): IProxyShadowsocksConfig {
       pluginOptions[key] = val === undefined || val === '' ? true : val
     }
 
+    const optionText = (value: string | true | undefined) => {
+      if (value === true) throw new TypeError('value.trim is not a function')
+      return getIfNotBlank(value)
+    }
     switch (pluginOptions.plugin) {
       case 'obfs-local':
       case 'simple-obfs':
         proxy.plugin = 'obfs'
         proxy['plugin-opts'] = {
           mode: pluginOptions.obfs,
-          host: getIfNotBlank(pluginOptions['obfs-host']),
+          host: optionText(pluginOptions['obfs-host']),
         }
         break
       case 'v2ray-plugin':
         proxy.plugin = 'v2ray-plugin'
         proxy['plugin-opts'] = {
           mode: 'websocket',
-          host: getIfNotBlank(pluginOptions['obfs-host'] ?? pluginOptions.host),
-          path: getIfNotBlank(pluginOptions.path),
-          tls: getIfPresent(pluginOptions.tls),
+          host: optionText(pluginOptions['obfs-host'] ?? pluginOptions.host),
+          path: optionText(pluginOptions.path),
+          tls: pluginOptions.tls,
         }
         break
       default:

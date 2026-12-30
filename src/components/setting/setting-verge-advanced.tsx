@@ -27,11 +27,7 @@ import { SettingItem, SettingList } from './mods/setting-comp'
 import { ThemeViewer } from './mods/theme-viewer'
 import { UpdateViewer, type UpdateViewerRef } from './mods/update-viewer'
 
-interface Props {
-  onError?: (err: Error) => void
-}
-
-const SettingVergeAdvanced = ({ onError: _ }: Props) => {
+const SettingVergeAdvanced = () => {
   const { t } = useTranslation()
 
   const configRef = useRef<DialogRef>(null)

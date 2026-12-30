@@ -8,6 +8,7 @@ import {
   type RunState,
 } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
+import { unknownRunState } from '@/services/unknown-run-state'
 
 import { ServiceMigrationDialog } from './service-migration-dialog'
 
@@ -53,7 +54,7 @@ it.each([
 ] satisfies Partial<RunState>[])(
   'does not offer Sidecar continuation from %j',
   (state) => {
-    store.runState = state as unknown as RunState
+    store.runState = { ...unknownRunState, ...state }
     const dialog = ServiceMigrationDialog()
     expect(dialog.props.open).toBe(true)
     expect(dialog.props.disableCancel).toBe(true)
@@ -62,17 +63,19 @@ it.each([
 
 it('reports the permission refusal and finishes after installation falls back to Sidecar', async () => {
   store.runState = {
+    ...unknownRunState,
     service: 'notInstalled',
     mode: 'NotRunning',
-  } as unknown as RunState
+  }
   const reason = 'core path C:\\ is writable by Everyone'
   vi.mocked(installService).mockResolvedValue({ status: 'sidecar', reason })
   vi.mocked(getRuntimeState).mockResolvedValue({
+    ...unknownRunState,
     service: 'unavailable',
     mode: 'Sidecar',
     sidecarAllowed: true,
     serviceNeedsAttention: false,
-  } as RunState)
+  })
 
   const dialog = ServiceMigrationDialog()
   dialog.props.onOk()
@@ -100,7 +103,7 @@ it.each([
 ] satisfies Partial<RunState>[])(
   'offers Sidecar continuation from %j',
   (state) => {
-    store.runState = state as unknown as RunState
+    store.runState = { ...unknownRunState, ...state }
     expect(ServiceMigrationDialog().props.disableCancel).toBe(false)
   },
 )

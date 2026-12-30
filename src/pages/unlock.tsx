@@ -25,6 +25,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BaseEmpty, BasePage } from '@/components/base'
+import { readStorageItem, writeStorageItem } from '@/hooks/use-local-storage'
 import {
   checkMediaUnlock,
   checkMediaUnlockItem,
@@ -32,6 +33,7 @@ import {
   type UnlockItem,
 } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
+import { isRecord } from '@/utils/values'
 
 const UNLOCK_RESULTS_STORAGE_KEY = 'clash_verge_unlock_results'
 
@@ -51,15 +53,22 @@ const STATUS_LABEL_KEYS: Record<string, string> = {
 
 const normalizeUnlockName = (name: string) => name.trim().toLowerCase()
 
+type StoredUnlockItem = Omit<UnlockItem, 'check_time'> & {
+  check_time?: string | number | null
+}
+
 const getStatusPriority = (status: string) => (status === 'Pending' ? 0 : 1)
-const mergeOptionalFields = (preferred: UnlockItem, fallback: UnlockItem) => ({
+const mergeOptionalFields = (
+  preferred: StoredUnlockItem,
+  fallback: StoredUnlockItem,
+) => ({
   ...preferred,
   region: preferred.region ?? fallback.region,
   check_time: preferred.check_time ?? fallback.check_time,
 })
 
-const dedupeUnlockItems = (items: UnlockItem[]) => {
-  const map = new Map<string, UnlockItem>()
+const dedupeUnlockItems = (items: StoredUnlockItem[]) => {
+  const map = new Map<string, StoredUnlockItem>()
 
   items.forEach((item) => {
     const key = normalizeUnlockName(item.name)
@@ -93,25 +102,39 @@ const UnlockPage = () => {
   const { t } = useTranslation()
   const theme = useTheme()
 
-  const [unlockItems, setUnlockItems] = useState<UnlockItem[]>([])
-  const unlockItemsRef = useRef<UnlockItem[]>([])
+  const [unlockItems, setUnlockItems] = useState<StoredUnlockItem[]>([])
+  const unlockItemsRef = useRef<StoredUnlockItem[]>([])
   const [isCheckingAll, setIsCheckingAll] = useState(false)
   const [loadingItems, setLoadingItems] = useState<string[]>([])
 
-  const saveResultsToStorage = (items: UnlockItem[]) => {
+  const saveResultsToStorage = (items: StoredUnlockItem[]) => {
     try {
-      localStorage.setItem(UNLOCK_RESULTS_STORAGE_KEY, JSON.stringify(items))
+      writeStorageItem(UNLOCK_RESULTS_STORAGE_KEY, JSON.stringify(items))
     } catch (err) {
       console.error('Failed to save results to storage:', err)
     }
   }
 
   useEffect(() => {
-    let storedItems: UnlockItem[] = []
+    let storedItems: StoredUnlockItem[] = []
     try {
-      const itemsJson = localStorage.getItem(UNLOCK_RESULTS_STORAGE_KEY)
+      const itemsJson = readStorageItem(UNLOCK_RESULTS_STORAGE_KEY)
       if (itemsJson) {
-        storedItems = dedupeUnlockItems(JSON.parse(itemsJson) as UnlockItem[])
+        const stored: unknown = JSON.parse(itemsJson)
+        if (!Array.isArray(stored))
+          throw new Error('Invalid stored unlock results')
+        storedItems = dedupeUnlockItems(
+          stored.filter(
+            (item: unknown): item is StoredUnlockItem =>
+              isRecord(item) &&
+              typeof item.name === 'string' &&
+              typeof item.status === 'string' &&
+              (item.region == null || typeof item.region === 'string') &&
+              (item.check_time == null ||
+                typeof item.check_time === 'string' ||
+                typeof item.check_time === 'number'),
+          ),
+        )
       }
     } catch (err) {
       console.error('Failed to load results from storage:', err)
@@ -133,7 +156,7 @@ const UnlockPage = () => {
         )
         unlockItemsRef.current = sortedItems
         setUnlockItems(sortedItems)
-      } catch (err: any) {
+      } catch (err) {
         console.error('Failed to get unlock items:', err)
       }
     })()
@@ -158,7 +181,7 @@ const UnlockPage = () => {
       unlockItemsRef.current = sortedItems
       setUnlockItems(sortedItems)
       saveResultsToStorage(sortedItems)
-    } catch (err: any) {
+    } catch (err) {
       showNotice.error('tests.unlock.page.messages.detectionTimeout', err)
       console.error('Failed to check media unlock:', err)
     } finally {
@@ -178,7 +201,7 @@ const UnlockPage = () => {
       unlockItemsRef.current = updatedItems
       setUnlockItems(updatedItems)
       saveResultsToStorage(updatedItems)
-    } catch (err: any) {
+    } catch (err) {
       showNotice.error(
         'tests.unlock.page.messages.detectionFailedWithName',
         { name },

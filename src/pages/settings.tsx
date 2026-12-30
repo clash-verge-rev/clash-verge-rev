@@ -16,7 +16,7 @@ import { openExternalUrl } from '@/utils/open-external-url'
 const SettingPage = () => {
   const { t } = useTranslation()
 
-  const onError = (err: any) => {
+  const onError = (err: unknown) => {
     showNotice.error(err)
   }
 
@@ -129,7 +129,7 @@ const SettingPage = () => {
                   backgroundColor: isDark ? '#282a36' : '#ffffff',
                 }}
               >
-                <SettingVergeAdvanced onError={onError} />
+                <SettingVergeAdvanced />
               </Box>
             </Grid>
           </Grid>

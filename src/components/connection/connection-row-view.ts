@@ -7,22 +7,11 @@ export interface ConnectionRowView {
   network: string
   type: string
   chains: string
-  rule: string
   time: string
-  source: string
-  destination: string
-  uploadText: string
-  downloadText: string
   uploadSpeedText: string
   downloadSpeedText: string
-  upload: number
-  download: number
   uploadSpeed: number
   downloadSpeed: number
-  startTime: number
-  searchableHost: string
-  searchableDestinationIP: string
-  searchableProcess: string
 }
 
 export const formatConnectionTraffic = (value?: number) => {
@@ -94,21 +83,10 @@ export const createConnectionRowView = (connection: IConnectionsItem) => {
     network: connection.metadata.network,
     type: connection.metadata.type,
     chains: formatConnectionChains(connection.chains),
-    rule: getConnectionRule(connection),
     time: connection.start,
-    source: getConnectionSource(connection),
-    destination: getConnectionDestination(connection),
-    uploadText: formatConnectionTraffic(connection.upload),
-    downloadText: formatConnectionTraffic(connection.download),
     uploadSpeedText: `${formatConnectionTraffic(uploadSpeed)}/s`,
     downloadSpeedText: `${formatConnectionTraffic(downloadSpeed)}/s`,
-    upload: connection.upload ?? 0,
-    download: connection.download ?? 0,
     uploadSpeed,
     downloadSpeed,
-    startTime: getConnectionStartTime(connection),
-    searchableHost: connection.metadata.host || '',
-    searchableDestinationIP: connection.metadata.destinationIP || '',
-    searchableProcess: connection.metadata.process || '',
   } satisfies ConnectionRowView
 }

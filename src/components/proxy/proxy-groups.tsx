@@ -1,6 +1,6 @@
 import { DragDropProvider } from '@dnd-kit/react'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
-import { useLockFn } from 'ahooks'
+import { useLockFn, useMemoizedFn } from 'ahooks'
 import { throttle } from 'lodash-es'
 import {
   lazy,
@@ -19,6 +19,7 @@ import {
   StickyVirtualList,
   type StickyVirtualListHandle,
 } from '@/components/base'
+import { readStorageItem, writeStorageItem } from '@/hooks/use-local-storage'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useProxySelection } from '@/hooks/use-proxy-selection'
 import { useVerge } from '@/hooks/use-verge'
@@ -31,6 +32,7 @@ import {
   type ResolvedProxyMember,
 } from '@/types/proxy-view'
 import { debugLog } from '@/utils/debug'
+import { isRecord } from '@/utils/values'
 
 import { ProxyEmptyState } from './proxy-empty-state'
 import {
@@ -60,24 +62,26 @@ const ProxyGroupsChain = lazy(() =>
 )
 
 const SCROLL_POSITIONS_KEY = 'proxy-scroll-positions'
-type ScrollPositions = Record<string, number>
+type ScrollPositions = Partial<Record<string, number>>
 let scrollPositionsCache: ScrollPositions | undefined
 
 const readScrollPositions = (): ScrollPositions | undefined => {
   if (scrollPositionsCache) return scrollPositionsCache
   try {
-    const raw = localStorage.getItem(SCROLL_POSITIONS_KEY)
-    if (raw) scrollPositionsCache = JSON.parse(raw) as ScrollPositions
+    const raw = readStorageItem(SCROLL_POSITIONS_KEY)
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw)
+      if (isRecord(parsed))
+        scrollPositionsCache = Object.fromEntries(
+          Object.entries(parsed).filter(
+            (entry): entry is [string, number] => typeof entry[1] === 'number',
+          ),
+        )
+    }
   } catch (e) {
     console.error('Error restoring scroll position:', e)
   }
   return scrollPositionsCache
-}
-
-function useStableCallback<T extends (...args: any[]) => any>(fn: T): T {
-  const ref = useRef(fn)
-  ref.current = fn
-  return useCallback((...args: Parameters<T>) => ref.current(...args), []) as T
 }
 
 interface Props {
@@ -129,7 +133,7 @@ function useProxyRenderState(
 
   const timeout = verge?.default_latency_timeout || 10000
 
-  const handleCheckAll = useStableCallback(
+  const handleCheckAll = useMemoizedFn(
     useLockFn(async (groupName: string) => {
       debugLog(`[ProxyGroups] 开始测试所有延迟，组: ${groupName}`)
 
@@ -169,10 +173,7 @@ function useProxyRenderState(
       scrollPositions[scrollPositionKey] = scrollTop
       scrollPositionsCache = scrollPositions
       try {
-        localStorage.setItem(
-          SCROLL_POSITIONS_KEY,
-          JSON.stringify(scrollPositions),
-        )
+        writeStorageItem(SCROLL_POSITIONS_KEY, JSON.stringify(scrollPositions))
       } catch (e) {
         console.error('Error saving scroll position:', e)
       }
@@ -200,6 +201,25 @@ function useProxyRenderState(
   }
 }
 
+function findSelectedMemberIndex(
+  renderList: readonly IRenderItem[],
+  groupName: string,
+) {
+  const now = renderList.find(
+    (item) =>
+      (item.type === 0 || item.type === 1) && item.group.name === groupName,
+  )?.group.now
+  if (!now) return -1
+
+  return renderList.findIndex(
+    (item) =>
+      item.group.name === groupName &&
+      ((item.type === 2 && item.member?.member.ref.name === now) ||
+        (item.type === 4 &&
+          item.memberCol?.some(({ member }) => member.ref.name === now))),
+  )
+}
+
 function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
   const { mode, profile, onExitChainMode, onGroupSelect } = props
   const { proxyView } = useProxiesData()
@@ -217,7 +237,7 @@ function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
     mode === 'global'
       ? 'GLOBAL'
       : (availableGroups.find((group) => group.name === selectedGroup)?.name ??
-        availableGroups[0]?.name ??
+        availableGroups.at(0)?.name ??
         null)
   const saved = activeSelectedGroup
     ? profile.proxy_chains?.[activeSelectedGroup]
@@ -296,7 +316,7 @@ function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
 
   const handleScroll = useCallback(
     (event: Event) => {
-      const target = event.target as HTMLElement | null
+      const target = event.target instanceof HTMLElement ? event.target : null
       const nextScrollTop = target?.scrollTop ?? 0
       const nextShowScrollTop = nextScrollTop > 100
       scrollTopRef.current = nextScrollTop
@@ -315,7 +335,7 @@ function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
     const node = parentRef.current
     if (!node) return
 
-    const listener = handleScroll as EventListener
+    const listener = handleScroll
     const options: AddEventListenerOptions = { passive: true }
 
     node.addEventListener('scroll', listener, options)
@@ -327,28 +347,15 @@ function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
   }, [handleScroll, saveScrollPosition])
 
   const scrollToTop = useCallback(() => {
-    parentRef.current?.scrollTo?.({
+    parentRef.current?.scrollTo({
       top: 0,
       behavior: 'smooth',
     })
     scrollTopRef.current = 0
   }, [])
 
-  const handleLocation = useStableCallback((groupName: string) => {
-    const headerIndex = renderList.findIndex(
-      (e) => (e.type === 0 || e.type === 1) && e.group?.name === groupName,
-    )
-    const now = renderList[headerIndex]?.group?.now
-    if (!now) return
-
-    const index = renderList.findIndex(
-      (e) =>
-        e.group?.name === groupName &&
-        ((e.type === 2 && e.member?.member.ref.name === now) ||
-          (e.type === 4 &&
-            e.memberCol?.some(({ member }) => member.ref.name === now))),
-    )
-
+  const handleLocation = useMemoizedFn((groupName: string) => {
+    const index = findSelectedMemberIndex(renderList, groupName)
     if (index >= 0) {
       virtualizer.scrollToIndex(index, {
         align: 'center',
@@ -461,7 +468,7 @@ function NormalProxyGroups(props: {
   const handleScroll = useCallback(
     (event: Event) => {
       if (isRestoringRef.current) return
-      const target = event.target as HTMLElement | null
+      const target = event.target instanceof HTMLElement ? event.target : null
       const nextScrollTop = target?.scrollTop ?? 0
 
       saveScrollPositionThrottled(nextScrollTop)
@@ -473,7 +480,7 @@ function NormalProxyGroups(props: {
     const node = stickyListRef.current?.getScrollElement()
     if (!node) return
 
-    const listener = handleScroll as EventListener
+    const listener = handleScroll
     const options: AddEventListenerOptions = { passive: true }
 
     node.addEventListener('scroll', listener, options)
@@ -504,26 +511,13 @@ function NormalProxyGroups(props: {
           setHeadState(member.ref.name, { open: true })
         }
       }
-      select(group.name, member.ref.name, group.fixed!)
+      select(group.name, member.ref.name, group.fixed)
     },
     [globalGroupName, select, setHeadState],
   )
 
-  const handleLocation = useStableCallback((groupName: string) => {
-    const headerIndex = renderList.findIndex(
-      (e) => (e.type === 0 || e.type === 1) && e.group?.name === groupName,
-    )
-    const now = renderList[headerIndex]?.group?.now
-    if (!now) return
-
-    const index = renderList.findIndex(
-      (e) =>
-        e.group?.name === groupName &&
-        ((e.type === 2 && e.member?.member.ref.name === now) ||
-          (e.type === 4 &&
-            e.memberCol?.some(({ member }) => member.ref.name === now))),
-    )
-
+  const handleLocation = useMemoizedFn((groupName: string) => {
+    const index = findSelectedMemberIndex(renderList, groupName)
     if (index >= 0) {
       stickyListRef.current?.scrollToIndex(index, {
         align: 'center',
@@ -532,9 +526,9 @@ function NormalProxyGroups(props: {
     }
   })
 
-  const handleGroupLocationByName = useStableCallback((groupName: string) => {
+  const handleGroupLocationByName = useMemoizedFn((groupName: string) => {
     const index = renderList.findIndex(
-      (item) => item.type === 0 && item.group?.name === groupName,
+      (item) => item.type === 0 && item.group.name === groupName,
     )
 
     if (index >= 0) {
@@ -547,8 +541,8 @@ function NormalProxyGroups(props: {
 
   const proxyGroupNames = useMemo(() => {
     const names = renderList
-      .filter((item) => item.type === 0 && item.group?.name)
-      .map((item) => item.group!.name)
+      .filter((item) => item.type === 0 && item.group.name)
+      .map((item) => item.group.name)
     return Array.from(new Set(names))
   }, [renderList])
 

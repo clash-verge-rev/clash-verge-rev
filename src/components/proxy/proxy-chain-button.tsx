@@ -23,6 +23,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BaseDialog } from '@/components/base'
+import { removeStorageItem } from '@/hooks/use-local-storage'
 import { useProxiesData } from '@/providers/app-data-context'
 import type { ChainAction } from '@/services/bindings'
 import { setProxyChain } from '@/services/cmds'
@@ -78,7 +79,7 @@ export function ProxyChainButton({
       onFulfilled: (deleted) => {
         if (action === 'delete' || action === 'clearUnused') {
           for (const name of deleted) {
-            localStorage.removeItem(chainDraftKey(uid, name, chains?.[name]))
+            removeStorageItem(chainDraftKey(uid, name, chains?.[name]))
           }
           if (deleted.length === entries.length) setAnchor(null)
         }

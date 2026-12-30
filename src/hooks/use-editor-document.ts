@@ -1,4 +1,3 @@
-/* eslint-disable @eslint-react/set-state-in-effect */
 import { useEffect, useState } from 'react'
 
 import { showNotice } from '@/services/notice-service'
@@ -17,21 +16,26 @@ export const useEditorDocument = ({
   const [value, setValue] = useState('')
   const [savedValue, setSavedValue] = useState('')
   const [loading, setLoading] = useState(true)
+  const [seenSource, setSeenSource] = useState(() => ({ load, open }))
 
-  useEffect(() => {
-    let cancelled = false
+  // Reset when the document source changes; adjusting state during render is
+  // the supported pattern: https://react.dev/reference/react/useState#storing-information-from-previous-renders
+  if (seenSource.open !== open || seenSource.load !== load) {
+    setSeenSource({ load, open })
     setValue('')
     setSavedValue('')
     setLoading(true)
+  }
 
+  useEffect(() => {
     if (!open) return
 
+    let cancelled = false
     load()
       .then((nextValue) => {
         if (cancelled) return
-        const normalized = nextValue ?? ''
-        setValue(normalized)
-        setSavedValue(normalized)
+        setValue(nextValue)
+        setSavedValue(nextValue)
         setLoading(false)
       })
       .catch((error) => {

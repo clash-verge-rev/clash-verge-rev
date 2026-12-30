@@ -20,7 +20,7 @@ const patchCreateWebWorker = (monaco: MonacoModule) => {
     moduleId?: string
   }
 
-  monaco.editor.createWebWorker = ((
+  monaco.editor.createWebWorker = (
     options: InternalWorkerOptions | LegacyWorkerOptions,
   ) => {
     if ('worker' in options) return createWebWorker(options)
@@ -43,7 +43,7 @@ const patchCreateWebWorker = (monaco: MonacoModule) => {
       host: options.host,
       keepIdleModels: options.keepIdleModels,
     })
-  }) as CreateWebWorker
+  }
 }
 
 export const loadMonacoEditor = () => {
@@ -65,11 +65,11 @@ export const loadMonacoEditor = () => {
       { default: CssWorker },
       { default: TsWorker },
       { configureMonacoYaml },
-      { default: metaSchema },
+      { default: schema },
       { default: pac },
       { default: YamlWorker },
     ]) => {
-      const workers = {
+      const workers: Partial<Record<string, typeof EditorWorker>> = {
         css: CssWorker,
         less: CssWorker,
         scss: CssWorker,
@@ -80,7 +80,7 @@ export const loadMonacoEditor = () => {
 
       self.MonacoEnvironment = {
         getWorker(_, label) {
-          return new (workers[label as keyof typeof workers] ?? EditorWorker)()
+          return new (workers[label] ?? EditorWorker)()
         },
       }
 
@@ -102,8 +102,7 @@ export const loadMonacoEditor = () => {
               {
                 uri: 'http://example.com/meta-json-schema.json',
                 fileMatch: ['**/*.yaml', '**/*.yml'],
-                schema:
-                  metaSchema as unknown as import('monaco-yaml').JSONSchema,
+                schema,
               },
             ],
           })

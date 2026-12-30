@@ -107,14 +107,9 @@ async fn append_item(profiles: &mut IProfiles, item: &mut PrfItem) -> Result<()>
     }
 
     if let Some(file_data) = item.file_data.take() {
-        if item.file.is_none() {
+        let Some(file) = item.file.as_ref() else {
             bail!("the file should not be null");
-        }
-
-        let file = item
-            .file
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("file field is required when file_data is provided"))?;
+        };
         let path = dirs::app_profiles_dir()?.join(file.as_str());
 
         fs::write(&path, file_data.as_bytes())

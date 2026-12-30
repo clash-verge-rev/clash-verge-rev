@@ -20,6 +20,11 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import {
+  readStorageItem,
+  removeStorageItem,
+  writeStorageItem,
+} from '@/hooks/use-local-storage'
 import { useProxiesData } from '@/providers/app-data-context'
 import type {
   ChainAction,
@@ -325,7 +330,7 @@ export function ProxyGroupsChain(props: ProxyGroupsChainProps) {
   const draftKey = chainDraftKey(profileUid, activeSelectedGroup, saved)
   const [nodes, setNodes] = useState<string[]>(() => {
     try {
-      const draft = localStorage.getItem(draftKey)
+      const draft = readStorageItem(draftKey)
       return draft ? JSON.parse(draft) : (saved?.nodes ?? [])
     } catch {
       return saved?.nodes ?? []
@@ -364,14 +369,14 @@ export function ProxyGroupsChain(props: ProxyGroupsChainProps) {
   const edit = (next: string[]) => {
     if (pending) return
     setNodes(next)
-    if (matchesSaved(next)) localStorage.removeItem(draftKey)
-    else localStorage.setItem(draftKey, JSON.stringify(next))
+    if (matchesSaved(next)) removeStorageItem(draftKey)
+    else writeStorageItem(draftKey, JSON.stringify(next))
   }
   const apply = async (action: ChainAction) => {
     if (pending) return
     if (!saved && action === 'delete') {
       setNodes([])
-      localStorage.removeItem(draftKey)
+      removeStorageItem(draftKey)
       return
     }
     setPending(true)
@@ -381,7 +386,7 @@ export function ProxyGroupsChain(props: ProxyGroupsChainProps) {
         {
           id: `select-proxy-node:${activeSelectedGroup}`,
           onFulfilled: () => {
-            if (action !== 'disconnect') localStorage.removeItem(draftKey)
+            if (action !== 'disconnect') removeStorageItem(draftKey)
             if (action === 'delete') setNodes([])
             else if (typeof action === 'object') setNodes(action.connect)
           },
@@ -442,7 +447,7 @@ export function ProxyGroupsChain(props: ProxyGroupsChainProps) {
             <ChainRuleHeader
               title={t('proxies.page.rules.title')}
               selectLabel={t('proxies.page.rules.select')}
-              currentGroup={group ?? null}
+              currentGroup={group}
               canSelectGroup={mode === 'rule'}
               onMenuOpen={(event) => setRuleMenuAnchor(event.currentTarget)}
             />

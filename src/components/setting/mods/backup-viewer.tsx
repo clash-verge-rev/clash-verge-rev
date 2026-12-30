@@ -190,7 +190,7 @@ export function BackupViewer({ ref }: { ref?: Ref<DialogRef> }) {
             {(
               [
                 {
-                  key: 'local' as BackupSource,
+                  key: 'local',
                   title: t('settings.modals.backup.tabs.local'),
                   description: t('settings.modals.backup.manual.local'),
                   actions: [
@@ -229,7 +229,7 @@ export function BackupViewer({ ref }: { ref?: Ref<DialogRef> }) {
                   ],
                 },
                 {
-                  key: 'webdav' as BackupSource,
+                  key: 'webdav',
                   title: t('settings.modals.backup.tabs.webdav'),
                   description: t('settings.modals.backup.manual.webdav'),
                   actions: [

@@ -17,21 +17,24 @@ import {
   styled,
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BaseSearchBox, MonacoEditor, Switch } from '@/components/base'
+import {
+  builtinProxyPolicies,
+  PROXY_POLICY_LABEL_KEYS,
+} from '@/components/profile/policy-labels'
 import { RuleItem } from '@/components/profile/rule-item'
 import { readProfileFile, saveProfileFile } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import { useThemeMode } from '@/services/states'
-import type { TranslationKey } from '@/types/generated/i18n-keys'
 import type { MonacoEditorInstance } from '@/types/monaco'
 import { MONACO_FONT_FAMILY } from '@/utils/font-family'
 import getSystem from '@/utils/get-system'
 import { isValidIpCidr } from '@/utils/network'
-import { parseYamlSafe } from '@/utils/yaml'
+import { parseYamlSafe, yamlList, policyName } from '@/utils/yaml'
 
 import { type GroupedVirtualItem, useGroupedItems } from './grouped-items'
 import { GroupedVirtualList } from './grouped-virtual-list'
@@ -45,13 +48,6 @@ interface Props {
   open: boolean
   onClose: () => void
   onSave?: (prev?: string, curr?: string) => void
-}
-
-interface RuleProfile {
-  rules?: string[]
-  'proxy-groups'?: IProxyGroupConfig[]
-  'rule-providers'?: Record<string, unknown>
-  'sub-rules'?: Record<string, unknown>
 }
 
 const portValidator = (value: string): boolean => {
@@ -230,23 +226,21 @@ const RULE_TYPE_LABEL_KEYS: Record<string, string> = Object.fromEntries(
   ]),
 )
 
-const builtinProxyPolicies = ['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS']
-
-const PROXY_POLICY_LABEL_KEYS: Record<string, TranslationKey> =
-  builtinProxyPolicies.reduce(
-    (acc, policy) => {
-      acc[policy] =
-        `proxies.components.enums.policies.${policy}` as TranslationKey
-      return acc
-    },
-    {} as Record<string, TranslationKey>,
+const normalizeRules = (config: Record<string, unknown> | null) => {
+  const list = (value: unknown) =>
+    yamlList(value).filter((entry) => entry !== null)
+  const prepend = list(config?.prepend),
+    append = list(config?.append),
+    removed = list(config?.delete)
+  const isString = (value: unknown) => typeof value === 'string'
+  if (
+    !prepend.every(isString) ||
+    !append.every(isString) ||
+    !removed.every(isString)
   )
-
-const normalizeRules = (config: ISeqProfileConfig | null) => ({
-  prepend: (config?.prepend || []).filter((rule) => rule !== null),
-  append: (config?.append || []).filter((rule) => rule !== null),
-  delete: (config?.delete || []).filter((rule) => rule !== null),
-})
+    return undefined
+  return { prepend, append, delete: removed }
+}
 
 export const RulesEditorViewer = ({ open, ...props }: Props) =>
   open ? <RulesEditor key={props.property} {...props} /> : null
@@ -342,68 +336,51 @@ const RulesEditor = (props: Omit<Props, 'open'>) => {
     )
   }
 
-  const fetchProfile = useCallback(async () => {
-    const data = await readProfileFile(profileUid)
-    const groupsData = await readProfileFile(groupsUid)
-    const mergeData = await readProfileFile(mergeUid)
-    const globalMergeData = await readProfileFile('Merge')
-
-    const profile = parseYamlSafe(data) as RuleProfile | null | undefined
-    const merge = parseYamlSafe(mergeData) as RuleProfile | null | undefined
-    const globalMerge = parseYamlSafe(globalMergeData) as
-      | RuleProfile
-      | null
-      | undefined
-    const originGroups = profile?.['proxy-groups'] || []
-    const moreGroupsObj = parseYamlSafe(groupsData) as ISeqProfileConfig | null
-    const rawPrependGroups = moreGroupsObj?.['prepend']
-    const morePrependGroups = Array.isArray(rawPrependGroups)
-      ? (rawPrependGroups as IProxyGroupConfig[])
-      : []
-    const rawAppendGroups = moreGroupsObj?.['append']
-    const moreAppendGroups = Array.isArray(rawAppendGroups)
-      ? (rawAppendGroups as IProxyGroupConfig[])
-      : []
-    const rawDeleteGroups = moreGroupsObj?.['delete']
-    const moreDeleteGroups: Array<string | { name: string }> = Array.isArray(
-      rawDeleteGroups,
-    )
-      ? (rawDeleteGroups as Array<string | { name: string }>)
-      : []
-    const groups = morePrependGroups.concat(
-      originGroups.filter((group: any) => {
-        if (group.name) {
-          return !moreDeleteGroups.includes(group.name)
-        } else {
-          return !moreDeleteGroups.includes(group)
-        }
-      }),
-      moreAppendGroups,
-    )
-
-    const ruleSet = Object.assign(
-      {},
-      profile?.['rule-providers'],
-      merge?.['rule-providers'],
-      globalMerge?.['rule-providers'],
-    )
-    const subRule = Object.assign(
-      {},
-      profile?.['sub-rules'],
-      merge?.['sub-rules'],
-      globalMerge?.['sub-rules'],
-    )
-    setProxyPolicyList(
-      builtinProxyPolicies.concat(groups.map((group: any) => group.name)),
-    )
-    setRuleSetList(Object.keys(ruleSet))
-    setSubRuleList(Object.keys(subRule))
-    setRuleList(profile?.rules || [])
-  }, [groupsUid, mergeUid, profileUid])
-
   useEffect(() => {
-    void fetchProfile().catch(showNotice.error)
-  }, [fetchProfile])
+    const loadProfile = async () => {
+      const data = await readProfileFile(profileUid)
+      const groupsData = await readProfileFile(groupsUid)
+      const mergeData = await readProfileFile(mergeUid)
+      const globalMergeData = await readProfileFile('Merge')
+
+      const profile = parseYamlSafe(data)
+      const merge = parseYamlSafe(mergeData)
+      const globalMerge = parseYamlSafe(globalMergeData)
+      const more = parseYamlSafe(groupsData)
+      const names = (value: unknown) =>
+        yamlList(value)
+          .map(policyName)
+          .filter((name): name is string => name !== undefined)
+      const removed = yamlList(more?.delete)
+      const groups = [
+        ...names(more?.prepend),
+        ...names(profile?.['proxy-groups']).filter(
+          (name) => !removed.includes(name),
+        ),
+        ...names(more?.append),
+      ]
+
+      const ruleSet = Object.assign(
+        {},
+        profile?.['rule-providers'],
+        merge?.['rule-providers'],
+        globalMerge?.['rule-providers'],
+      )
+      const subRule = Object.assign(
+        {},
+        profile?.['sub-rules'],
+        merge?.['sub-rules'],
+        globalMerge?.['sub-rules'],
+      )
+      setProxyPolicyList(builtinProxyPolicies.concat(groups))
+      setRuleSetList(Object.keys(ruleSet))
+      setSubRuleList(Object.keys(subRule))
+      setRuleList(
+        yamlList(profile?.rules).filter((rule) => typeof rule === 'string'),
+      )
+    }
+    void loadProfile().catch(showNotice.error)
+  }, [groupsUid, mergeUid, profileUid])
 
   useEffect(() => {
     return () => {
@@ -442,7 +419,7 @@ const RulesEditor = (props: Omit<Props, 'open'>) => {
       showNotice.success('shared.feedback.notifications.saved')
       onSave?.(prevData, nextData)
       onClose()
-    } catch (err: any) {
+    } catch (err) {
       showNotice.error(err)
     }
   })
@@ -611,7 +588,7 @@ const RulesEditor = (props: Omit<Props, 'open'>) => {
                       setPrependSeq((prev) =>
                         prev.includes(raw) ? prev : [raw, ...prev],
                       )
-                    } catch (err: any) {
+                    } catch (err) {
                       showNotice.error(err)
                     }
                   }}
@@ -630,7 +607,7 @@ const RulesEditor = (props: Omit<Props, 'open'>) => {
                       setAppendSeq((prev) =>
                         prev.includes(raw) ? prev : [...prev, raw],
                       )
-                    } catch (err: any) {
+                    } catch (err) {
                       showNotice.error(err)
                     }
                   }}

@@ -16,9 +16,11 @@ import {
   useQuery,
 } from '@/services/query-client'
 
+type RuntimeConfig = Awaited<ReturnType<typeof getRuntimeConfig>>
+
 type MutateClashUpdater =
-  | ((old: IConfigData | undefined) => IConfigData | undefined)
-  | IConfigData
+  | ((old: RuntimeConfig | undefined) => RuntimeConfig | undefined)
+  | RuntimeConfig
   | undefined
 
 const PORT_KEYS = [
@@ -105,7 +107,7 @@ export const useClash = () => {
       if (updater === undefined) {
         return revalidateQuery(['getRuntimeConfig'])
       }
-      void setCacheData<IConfigData>(['getRuntimeConfig'], updater)
+      void setCacheData<RuntimeConfig>(['getRuntimeConfig'], updater)
       if (revalidate !== false) {
         return revalidateQuery(['getRuntimeConfig'])
       }

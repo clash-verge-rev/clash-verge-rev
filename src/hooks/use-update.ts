@@ -1,12 +1,13 @@
 import { fetchCacheData, setCacheData, useQuery } from '@/services/query-client'
 import { checkForUpdate } from '@/services/update'
 
+import { readStorageItem, writeStorageItem } from './use-local-storage'
 import { useVerge } from './use-verge'
 
 const LAST_CHECK_KEY = 'last_check_update'
 
 export const readLastCheckTime = (): number | null => {
-  const stored = localStorage.getItem(LAST_CHECK_KEY)
+  const stored = readStorageItem(LAST_CHECK_KEY)
   if (!stored) return null
   const ts = parseInt(stored, 10)
   return isNaN(ts) ? null : ts
@@ -14,7 +15,7 @@ export const readLastCheckTime = (): number | null => {
 
 export const updateLastCheckTime = (timestamp?: number): number => {
   const now = timestamp ?? Date.now()
-  localStorage.setItem(LAST_CHECK_KEY, now.toString())
+  writeStorageItem(LAST_CHECK_KEY, now.toString())
   setCacheData([LAST_CHECK_KEY], now).catch(console.error)
   return now
 }

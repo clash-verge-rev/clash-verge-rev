@@ -19,7 +19,7 @@ export const useVerge = () => {
       setPreloadConfig(config)
       return config
     },
-    initialData: initialVergeConfig ?? undefined,
+    initialData: () => initialVergeConfig ?? undefined,
     revalidateOnMount: initialVergeConfig ? false : undefined,
     staleTime: 5000,
   })

@@ -5,7 +5,7 @@ import { mutate } from '@/services/mutate'
 import { isChainNodeName } from '@/types/proxy-view'
 
 interface ProxySelectionOptions {
-  onError?: (error: any) => void
+  onError?: (error: unknown) => void
 }
 
 interface ProxyChangeRequest {

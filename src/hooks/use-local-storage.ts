@@ -3,12 +3,20 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react'
 interface StorageEntry {
   listeners: Set<() => void>
   raw: string | null
-  parsedRaw: string | null
-  parsed: unknown
-  deserializer?: (value: string) => unknown
 }
 
 const entries = new Map<string, StorageEntry>()
+
+export const isLocalStorageDefined = () => typeof localStorage !== 'undefined'
+
+export const readStorageItem = (key: string): string | null =>
+  localStorage.getItem(key)
+
+export const writeStorageItem = (key: string, value: string): void =>
+  localStorage.setItem(key, value)
+
+export const removeStorageItem = (key: string): void =>
+  localStorage.removeItem(key)
 
 const readRaw = (key: string): string | null => {
   try {
@@ -30,8 +38,6 @@ const handleStorageEvent = (event: StorageEvent) => {
   if (event.key === null) {
     entries.forEach((entry) => {
       entry.raw = null
-      entry.parsedRaw = null
-      entry.parsed = undefined
       entry.listeners.forEach((listener) => listener())
     })
     return
@@ -40,8 +46,6 @@ const handleStorageEvent = (event: StorageEvent) => {
   const entry = entries.get(event.key)
   if (!entry) return
   entry.raw = event.newValue
-  entry.parsedRaw = null
-  entry.parsed = undefined
   entry.listeners.forEach((listener) => listener())
 }
 
@@ -55,8 +59,6 @@ const subscribeKey = (key: string, listener: () => void) => {
     entry = {
       listeners: new Set(),
       raw: readRaw(key),
-      parsedRaw: null,
-      parsed: undefined,
     }
     entries.set(key, entry)
   }
@@ -74,32 +76,28 @@ const subscribeKey = (key: string, listener: () => void) => {
   }
 }
 
-const parseRaw = <T>(
-  key: string,
-  raw: string | null,
-  defaultValue: T,
-  deserializer: (value: string) => T,
-): T => {
-  if (raw === null) return defaultValue
-  const entry = entries.get(key)
-  if (entry && entry.parsedRaw === raw && entry.deserializer === deserializer) {
-    return entry.parsed as T
-  }
-  try {
-    const value = deserializer(raw)
-    if (entry) {
-      entry.parsedRaw = raw
-      entry.parsed = value
-      entry.deserializer = deserializer
+function createReader<T>(key: string, deserialize: (raw: string) => T) {
+  let cache: { raw: string; value: T } | undefined
+  return (raw: string | null, fallback: T): T => {
+    if (raw === null) {
+      cache = undefined
+      return fallback
     }
-    return value
-  } catch (error) {
-    console.warn(`[useLocalStorage] Failed to deserialize "${key}"`, error)
-    return defaultValue
+    if (cache?.raw === raw) return cache.value
+    try {
+      const value = deserialize(raw)
+      cache = { raw, value }
+      return value
+    } catch (error) {
+      console.warn(`[useLocalStorage] Failed to deserialize "${key}"`, error)
+      return fallback
+    }
   }
 }
 
-export const useLocalStorage = <T>(
+export const useLocalStorage = <
+  T extends object | string | number | boolean | null,
+>(
   key: string,
   defaultValue: T,
   deserializer: (value: string) => T = JSON.parse,
@@ -111,9 +109,13 @@ export const useLocalStorage = <T>(
 
   const raw = useSyncExternalStore(subscribe, () => getRaw(key))
 
+  const read = useMemo(
+    () => createReader(key, deserializer),
+    [key, deserializer],
+  )
   const value = useMemo<T>(
-    () => parseRaw(key, raw, defaultValue, deserializer),
-    [key, raw, defaultValue, deserializer],
+    () => read(raw, defaultValue),
+    [read, raw, defaultValue],
   )
 
   const setValue = useCallback(
@@ -123,9 +125,7 @@ export const useLocalStorage = <T>(
         const currentRaw = entry ? entry.raw : readRaw(key)
         const resolved =
           typeof next === 'function'
-            ? (next as (prev: T) => T)(
-                parseRaw(key, currentRaw, defaultValue, deserializer),
-              )
+            ? next(read(currentRaw, defaultValue))
             : next
 
         const serialized = JSON.stringify(resolved)
@@ -133,15 +133,13 @@ export const useLocalStorage = <T>(
         window.localStorage.setItem(key, serialized)
         if (entry) {
           entry.raw = serialized
-          entry.parsedRaw = null
-          entry.parsed = undefined
           entry.listeners.forEach((listener) => listener())
         }
       } catch (error) {
         console.warn(`[useLocalStorage] Failed to write "${key}"`, error)
       }
     },
-    [key, defaultValue, deserializer],
+    [key, defaultValue, read],
   )
 
   return [value, setValue]

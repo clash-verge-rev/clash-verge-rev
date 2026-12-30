@@ -59,8 +59,9 @@ export async function watchTailscale(
     null
   let connection: Connection = { state: 'starting' }
   let exitFailed = false
+  const aborted = () => signal.aborted
   const publish = (event: TailscaleEvent) => {
-    if (signal.aborted) return
+    if (aborted()) return
     // A running tailnet (or a successful Quad100 request) cannot confirm the exit.
     if (event.state === 'exitFailed') exitFailed = true
     else connection = event
@@ -69,7 +70,7 @@ export async function watchTailscale(
   const subscribe = async () => {
     const socket = await MihomoWebSocket.connect_logs('DEBUG').catch(() => null)
     if (!socket) return
-    if (signal.aborted) {
+    if (aborted()) {
       await socket.close()
       return
     }
@@ -92,11 +93,11 @@ export async function watchTailscale(
   const needsProbe = () =>
     connection.state === 'starting' || connection.state === 'unknown'
   return async () => {
-    if (signal.aborted) return
+    if (aborted()) return
     // Core replacement can end a log stream without an error frame. Unless we
     // heard from this save's outbound, attach to the live core before dialing.
     if (!active || needsProbe()) await subscribe()
-    if (signal.aborted || !needsProbe()) return
+    if (aborted() || !needsProbe()) return
     const observed = connection
     try {
       const result = await delayProxyByName(

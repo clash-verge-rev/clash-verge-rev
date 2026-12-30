@@ -56,8 +56,6 @@ type GroupCache = {
   items: IRenderItem[]
 }
 
-type RuntimeConfigWithProxySequence = IConfigData & { proxies?: unknown }
-
 const resolveOccurrences = (view: ProxyViewV1, group: ProxyGroupView) => {
   const resolve = createMemberResolver(view)
   return group.members.map((member, memberIndex) => ({
@@ -87,7 +85,7 @@ const calculateColumns = (width: number, configCol: number): number => {
 
 const groupOccurrences = <T>(list: T[], size: number): T[][] =>
   list.reduce<T[][]>((acc, item) => {
-    const lastGroup = acc[acc.length - 1]
+    const lastGroup = acc.at(-1)
     if (!lastGroup || lastGroup.length >= size) acc.push([item])
     else lastGroup.push(item)
     return acc
@@ -117,11 +115,9 @@ export const useRenderList = (
   const { verge } = useVerge()
   const { width } = useWindowWidth()
   const [headStates, setHeadState] = useHeadStateNew()
-  const latencyTimeout = verge?.default_latency_timeout
+  const latencyTimeout = verge?.default_latency_timeout ?? undefined
   const { data: runtimeConfig } = useRuntimeConfig(!!isChainMode)
-  const runtimeProxies = (
-    runtimeConfig as RuntimeConfigWithProxySequence | null
-  )?.proxies
+  const runtimeProxies = runtimeConfig?.proxies
 
   const col = useMemo(
     () => calculateColumns(width, verge?.proxy_layout_column || 6),
@@ -187,7 +183,7 @@ export const useRenderList = (
   const prevModeRef = useRef(mode)
 
   const renderList = useMemo<IRenderItem[]>(() => {
-    const cache = (groupCacheRef.current ??= new Map())
+    const cache = (groupCacheRef.current ??= new Map<string, GroupCache>())
     if (cachedViewRef.current !== proxyView) {
       cache.clear()
       prevGroupItemsRef.current = []
@@ -207,7 +203,7 @@ export const useRenderList = (
         selected?.name ?? CHAIN_DELAY_GROUP,
         '',
         0,
-        latencyTimeout!,
+        latencyTimeout,
       )
       if (col > 1) {
         return groupOccurrences(occurrences, col).map((memberCol) => ({
@@ -258,7 +254,7 @@ export const useRenderList = (
           group.name,
           headState.filterText,
           headState.sortType,
-          latencyTimeout!,
+          latencyTimeout,
           {
             matchCase: headState.filterMatchCase,
             matchWholeWord: headState.filterMatchWholeWord,
@@ -330,7 +326,7 @@ export const useRenderList = (
         group,
         headState,
         col,
-        latencyTimeout: latencyTimeout!,
+        latencyTimeout: latencyTimeout,
         delays: groupDelays.get(group.name),
         occurrences: resolved,
         projected,

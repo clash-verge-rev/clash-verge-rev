@@ -80,13 +80,11 @@ export const EditorViewer = ({
     }
   }, [value])
 
-  const syncMaximizedState = useCallback(async () => {
-    try {
-      setIsMaximized(await appWindow.isMaximized())
-    } catch {
-      setIsMaximized(false)
-    }
-  }, [])
+  const syncMaximizedState = useCallback(
+    () =>
+      appWindow.isMaximized().then(setIsMaximized, () => setIsMaximized(false)),
+    [],
+  )
 
   const handleSave = useLockFn(async () => {
     try {

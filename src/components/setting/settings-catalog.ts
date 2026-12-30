@@ -18,21 +18,24 @@ type GroupDefaults = Pick<SettingEntry, 'section' | 'path'> &
     Pick<SettingEntry, 'dialog' | 'fallback' | 'prerequisite' | 'aliases'>
   >
 type EntryOptions = Partial<Omit<SettingEntry, 'name'>>
-type GroupEntries = Partial<Record<TranslationKey, string | EntryOptions>>
 
-function group(defaults: GroupDefaults, entries: GroupEntries): SettingEntry[] {
-  return (
-    Object.entries(entries) as [TranslationKey, string | EntryOptions][]
-  ).map(([name, value]) => {
+function group<Key extends TranslationKey>(
+  defaults: GroupDefaults,
+  entries: Record<Key, string | EntryOptions>,
+): SettingEntry[] {
+  const result: SettingEntry[] = []
+  for (const name in entries) {
+    const value: string | EntryOptions = entries[name]
     const options = typeof value === 'string' ? { aliases: value } : value
-    return {
+    result.push({
       ...defaults,
       ...options,
       id: options.id ?? name,
       name,
       aliases: [options.aliases, defaults.aliases].filter(Boolean).join(' '),
-    }
-  })
+    })
+  }
+  return result
 }
 
 const system = {

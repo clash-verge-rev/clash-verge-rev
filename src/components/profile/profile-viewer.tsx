@@ -27,6 +27,18 @@ interface Props {
   onChange: (isActivating?: boolean) => void
 }
 
+const DEFAULT_FORM_VALUES = {
+  type: 'remote',
+  name: '',
+  desc: '',
+  url: '',
+  option: {
+    with_proxy: false,
+    self_proxy: false,
+    allow_auto_update: true,
+  },
+}
+
 export interface ProfileViewerRef {
   create: () => void
   edit: (item: IProfileItem) => void
@@ -48,17 +60,7 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
 
   const { control, watch, setValue, reset, handleSubmit, getValues } =
     useForm<IProfileItem>({
-      defaultValues: {
-        type: 'remote',
-        name: '',
-        desc: '',
-        url: '',
-        option: {
-          with_proxy: false,
-          self_proxy: false,
-          allow_auto_update: true,
-        },
-      },
+      defaultValues: DEFAULT_FORM_VALUES,
     })
 
   useImperativeHandle(
@@ -70,17 +72,12 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
         setOpen(true)
       },
       edit: (item: IProfileItem) => {
-        reset()
-        if (item) {
-          Object.entries(item).forEach(([key, value]) => {
-            setValue(key as any, value)
-          })
-        }
+        reset({ ...DEFAULT_FORM_VALUES, ...item }, { keepDefaultValues: true })
         setOpenType('edit')
         setOpen(true)
       },
     }),
-    [reset, setValue],
+    [reset],
   )
 
   const handleOk = useLockFn(
@@ -410,7 +407,7 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
                   {t('profiles.modals.profileForm.fields.useSystemProxy')}
                 </InputLabel>
                 <Switch
-                  checked={field.value!}
+                  checked={field.value}
                   {...field}
                   onChange={(_, checked) => {
                     field.onChange(checked)
@@ -431,7 +428,7 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
                   {t('profiles.modals.profileForm.fields.useClashProxy')}
                 </InputLabel>
                 <Switch
-                  checked={field.value!}
+                  checked={field.value}
                   {...field}
                   onChange={(_, checked) => {
                     field.onChange(checked)
@@ -451,7 +448,7 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
                 <InputLabel>
                   {t('profiles.modals.profileForm.fields.acceptInvalidCerts')}
                 </InputLabel>
-                <Switch checked={field.value!} {...field} color="primary" />
+                <Switch checked={field.value} {...field} color="primary" />
               </StyledBox>
             )}
           />

@@ -8,16 +8,19 @@ import { parseYamlSafe } from '@/utils/yaml'
 interface Sequences<T> {
   prepend: T[]
   append: T[]
-  delete: string[]
+  delete: (string | null)[]
 }
 
 export function useSequenceDraft<T>(
   property: string,
-  normalize: (config: ISeqProfileConfig | null) => Sequences<T>,
+  normalize: (
+    config: Record<string, unknown> | null,
+  ) => Sequences<T> | undefined,
 ) {
   const [prevData, setPrevData] = useState<string>()
+  const empty: Sequences<T> = { prepend: [], append: [], delete: [] }
   const [draft, setDraft] = useState(() => ({
-    sequences: normalize(null),
+    sequences: empty,
     visualization: true,
     text: '',
     dirty: false,
@@ -25,15 +28,16 @@ export function useSequenceDraft<T>(
 
   const loadDraft = useCallback(
     (text: string) => {
-      const config = parseYamlSafe(text) as ISeqProfileConfig | null | undefined
-      const visualization =
+      const config = parseYamlSafe(text)
+      const validLists =
         config !== undefined &&
         [config?.prepend, config?.append, config?.delete].every(
           (list) => !list || Array.isArray(list),
         )
+      const sequences = validLists ? normalize(config) : undefined
       setDraft({
-        sequences: normalize(visualization ? config : null),
-        visualization,
+        sequences: sequences ?? { prepend: [], append: [], delete: [] },
+        visualization: sequences !== undefined,
         text,
         dirty: false,
       })

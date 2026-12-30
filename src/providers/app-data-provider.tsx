@@ -1,3 +1,4 @@
+import { useMemoizedFn } from 'ahooks'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   getBaseConfig,
@@ -36,12 +37,6 @@ const TQ_DEFAULTS = {
   staleTime: 5000,
   retry: 2,
 } as const
-
-function useStableFn<T extends (...args: any[]) => any>(fn: T): T {
-  const ref = useRef(fn)
-  ref.current = fn
-  return useCallback((...args: Parameters<T>) => ref.current(...args), []) as T
-}
 
 export const AppDataProvider = ({
   children,
@@ -103,11 +98,11 @@ export const AppDataProvider = ({
   const isRunningModePending = runState == null
   const runningMode = runState?.mode
 
-  const refreshProxy = useStableFn(_refetchProxyView)
-  const refreshClashConfig = useStableFn(_refetchClashConfig)
-  const refreshRules = useStableFn(_refetchRules)
-  const refreshSysproxy = useStableFn(_refetchSysproxy)
-  const refreshRuleProviders = useStableFn(_refetchRuleProviders)
+  const refreshProxy = useMemoizedFn(_refetchProxyView)
+  const refreshClashConfig = useMemoizedFn(_refetchClashConfig)
+  const refreshRules = useMemoizedFn(_refetchRules)
+  const refreshSysproxy = useMemoizedFn(_refetchSysproxy)
+  const refreshRuleProviders = useMemoizedFn(_refetchRuleProviders)
 
   const retriedConfigRef = useRef(false)
   useEffect(() => {

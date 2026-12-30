@@ -64,7 +64,7 @@ export function URI_AnyTLS(line: string): IProxyAnyTLSConfig {
   }
   const clientFingerprint = params['client-fingerprint'] ?? params.fp
   if (clientFingerprint) {
-    proxy['client-fingerprint'] = clientFingerprint as ClientFingerprint
+    proxy['client-fingerprint'] = clientFingerprint
   }
 
   if (Object.prototype.hasOwnProperty.call(params, 'skip-cert-verify')) {

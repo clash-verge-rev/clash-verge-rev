@@ -5,6 +5,7 @@ import {
   getRuntimeState,
   type RunState,
 } from '@/services/cmds'
+import { unknownRunState } from '@/services/unknown-run-state'
 
 import { appStoreReducer, initialAppStoreState } from './app-state'
 import { createStoreReads } from './store-reads'
@@ -30,9 +31,9 @@ it('keeps a newer run-state event when an older snapshot returns', async () => {
     state = appStoreReducer(state, action)
   })
   const pending = reads.readRunState()
-  const running = { mode: 'Service' } as RunState
+  const running: RunState = { ...unknownRunState, mode: 'Service' }
   reads.acceptRunState(running)
-  resolve({ mode: 'NotRunning' } as RunState)
+  resolve({ ...unknownRunState, mode: 'NotRunning' })
   expect(await pending).toBe(running)
   expect(state.runState).toBe(running)
 })
@@ -46,7 +47,7 @@ it('keeps the newer read when run-state replies arrive in reverse order', async 
           resolveFirst = r
         }),
     )
-    .mockResolvedValueOnce({ mode: 'Service' } as RunState)
+    .mockResolvedValueOnce({ ...unknownRunState, mode: 'Service' })
   let state = initialAppStoreState
   const reads = createStoreReads((action) => {
     state = appStoreReducer(state, action)
@@ -54,7 +55,7 @@ it('keeps the newer read when run-state replies arrive in reverse order', async 
   const first = reads.readRunState()
   const second = reads.readRunState()
   await second
-  resolveFirst({ mode: 'NotRunning' } as RunState)
+  resolveFirst({ ...unknownRunState, mode: 'NotRunning' })
   expect((await first).mode).toBe('Service')
   expect(state.runState?.mode).toBe('Service')
 })

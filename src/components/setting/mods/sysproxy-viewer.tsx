@@ -150,7 +150,6 @@ const SysproxyViewerDialog = ({
   const [editorOpen, setEditorOpen] = useState(false)
   const [pacEditorValue, setPacEditorValue] = useState(DEFAULT_PAC)
   const [pacEditorSavedValue, setPacEditorSavedValue] = useState(DEFAULT_PAC)
-  const [saving, setSaving] = useState(false)
   const { verge, patchVerge, mutateVerge } = useVerge()
   const [hostOptions, setHostOptions] = useState<string[]>([])
 
@@ -206,7 +205,7 @@ const SysproxyViewerDialog = ({
       : false
 
   const openPacEditor = () => {
-    const nextPac = value.pac_content ?? DEFAULT_PAC
+    const nextPac = value.pac_content
     setPacEditorValue(nextPac)
     setPacEditorSavedValue(nextPac)
     setEditorOpen(true)
@@ -310,9 +309,7 @@ const SysproxyViewerDialog = ({
       return
     }
 
-    setSaving(true)
     onClose()
-    setSaving(false)
     const patch: Partial<IVergeConfig> = {}
 
     if (value.guard !== enable_proxy_guard) {
@@ -389,8 +386,6 @@ const SysproxyViewerDialog = ({
       onClose={onClose}
       onCancel={onClose}
       onOk={onSave}
-      loading={saving}
-      disableOk={saving}
     >
       <span data-settings-dialog="sysproxy-viewer" />
       <List>

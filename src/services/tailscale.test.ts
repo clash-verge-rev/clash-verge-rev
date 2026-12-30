@@ -14,27 +14,27 @@ const prompt =
   'To start this tsnet server, restart with TS_AUTHKEY set, or go to: '
 
 function queueSocket() {
-  let send: (log: { payload: string }) => void = () => {}
-  let fail = () => {}
+  let send: (log: import('tauri-plugin-mihomo-api').Log) => void = () => {}
+  let fail = (_error: string) => {}
   const close = vi.fn()
   const socket = {
     close,
     addErrorListener: (fn: typeof fail) => {
       fail = fn
+      return () => {}
     },
     addListener: (fn: typeof send) => {
       send = fn
+      return () => {}
     },
   }
-  vi.mocked(MihomoWebSocket.connect_logs).mockResolvedValueOnce(
-    socket as unknown as Awaited<
-      ReturnType<typeof MihomoWebSocket.connect_logs>
-    >,
-  )
+  vi.mocked(MihomoWebSocket.connect_logs, {
+    partial: true,
+  }).mockResolvedValueOnce(socket)
   return {
     close,
-    send: (payload: string) => send({ payload }),
-    fail: () => fail(),
+    send: (payload: string) => send({ payload, type: 'info' }),
+    fail: () => fail('Websocket error'),
   }
 }
 

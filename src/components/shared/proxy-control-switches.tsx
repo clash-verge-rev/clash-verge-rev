@@ -22,27 +22,25 @@ import { requestService } from '@/services/service-request'
 
 interface ProxySwitchProps {
   label?: string
-  onError?: (err: Error) => void
+  onError?: (err: unknown) => void
   noRightPadding?: boolean
 }
 
 interface SwitchRowProps {
   label: string
   active: boolean
-  disabled?: boolean
   infoTitle: string
   onInfoClick?: () => void
   extraIcons?: React.ReactNode
   /** Return false to roll back without reporting an error. */
   onToggle: (value: boolean) => Promise<boolean | void>
-  onError?: (err: Error) => void
+  onError?: (err: unknown) => void
   highlight?: boolean
 }
 
 const SwitchRow = ({
   label,
   active,
-  disabled,
   infoTitle,
   onInfoClick,
   extraIcons,
@@ -67,7 +65,7 @@ const SwitchRow = ({
       .then((applied) => {
         if (applied === false) setChecked(active)
       })
-      .catch((err: any) => {
+      .catch((err: unknown) => {
         setChecked(active)
         onError?.(err)
       })
@@ -88,7 +86,6 @@ const SwitchRow = ({
         bgcolor: highlight
           ? alpha(theme.palette.success.main, 0.07)
           : 'transparent',
-        opacity: disabled ? 0.6 : 1,
         transition: 'background-color 0.3s',
       }}
     >
@@ -113,12 +110,7 @@ const SwitchRow = ({
         {extraIcons}
       </Box>
 
-      <Switch
-        edge="end"
-        disabled={disabled}
-        checked={checked}
-        onChange={handleChange}
-      />
+      <Switch edge="end" checked={checked} onChange={handleChange} />
     </Box>
   )
 }

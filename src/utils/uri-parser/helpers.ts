@@ -1,3 +1,6 @@
+import type { JsonValue } from '@/services/bindings'
+import { jsonValueText } from '@/utils/values'
+
 const URI_SCHEME_RE = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\//
 
 export function normalizeUriAndGetScheme(input: string): {
@@ -7,7 +10,7 @@ export function normalizeUriAndGetScheme(input: string): {
   const trimmed = input.trim()
   const match = URI_SCHEME_RE.exec(trimmed)
   if (!match) {
-    const schemeGuess = (trimmed.split('://')[0] ?? '').toLowerCase()
+    const schemeGuess = trimmed.split('://')[0].toLowerCase()
     return { uri: trimmed, scheme: schemeGuess }
   }
 
@@ -41,14 +44,7 @@ export function getIfNotBlank(
   return value && value.trim() !== '' ? value : dft
 }
 
-export function getIfPresent<T>(
-  value: T | null | undefined,
-  dft?: T,
-): T | undefined {
-  return value !== null && value !== undefined ? value : dft
-}
-
-export function isPresent(value: any): boolean {
+export function isPresent(value: unknown): value is NonNullable<unknown> {
   return value !== null && value !== undefined
 }
 
@@ -180,9 +176,7 @@ const IP_VERSIONS = [
 export function parseIpVersion(
   value: string | undefined,
 ): (typeof IP_VERSIONS)[number] {
-  return value && IP_VERSIONS.includes(value as (typeof IP_VERSIONS)[number])
-    ? (value as (typeof IP_VERSIONS)[number])
-    : 'dual'
+  return IP_VERSIONS.find((version) => version === value) ?? 'dual'
 }
 
 export type UrlLikeParts = {
@@ -213,13 +207,13 @@ export function parseUrlLike(
   options: { requireAuth?: boolean; errorMessage: string },
 ): UrlLikeParts {
   const match = URLLIKE_RE.exec(input)
-  const groups = (match?.groups ?? {}) as {
+  const groups: {
     auth?: string
     host?: string
     port?: string
     query?: string
     fragment?: string
-  }
+  } = match?.groups ?? {}
   if (!match || groups.host === undefined) {
     throw new Error(options.errorMessage)
   }
@@ -236,9 +230,7 @@ export function parseUrlLike(
     query: groups.query,
     fragment: groups.fragment,
   }
-  return options.requireAuth
-    ? ({ ...result, auth } as UrlLikeParts & { auth: string })
-    : result
+  return result
 }
 
 const IPV4_REGEX = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/
@@ -286,11 +278,11 @@ export function decodeBase64OrOriginal(str: string): string {
   }
 }
 
-const CIPHER_ALIASES: Record<string, CipherType> = {
+const CIPHER_ALIASES: Partial<Record<string, CipherType>> = {
   'chacha20-poly1305': 'chacha20-ietf-poly1305',
 }
 
-const KNOWN_CIPHERS = new Set<CipherType>([
+const KNOWN_CIPHERS = [
   'none',
   'auto',
   'dummy',
@@ -322,23 +314,16 @@ const KNOWN_CIPHERS = new Set<CipherType>([
   'aez-384',
   'deoxys-ii-256-128',
   'rc4-md5',
-])
+] satisfies CipherType[]
 
 export function getCipher(value: unknown): CipherType {
   if (value === undefined) return 'none'
   if (typeof value !== 'string') return 'auto'
   const aliased = CIPHER_ALIASES[value] ?? value
-  return KNOWN_CIPHERS.has(aliased as CipherType)
-    ? (aliased as CipherType)
-    : 'auto'
+  return KNOWN_CIPHERS.find((cipher) => cipher === aliased) ?? 'auto'
 }
 
-export function firstString(value: any): string | undefined {
-  if (value === null || value === undefined) return undefined
-  if (Array.isArray(value)) {
-    if (value.length === 0) return undefined
-    const first = value[0]
-    return first === null || first === undefined ? undefined : String(first)
-  }
-  return String(value)
+export function firstString(value: JsonValue | undefined): string | undefined {
+  const first = Array.isArray(value) ? value.at(0) : value
+  return first == null ? undefined : jsonValueText(first)
 }

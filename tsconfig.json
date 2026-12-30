@@ -3,6 +3,7 @@
     "target": "ESNext",
     "lib": ["DOM", "ESNext"],
     "allowJs": false,
+    "allowUnreachableCode": false,
     "skipLibCheck": true,
     "strict": true,
     "module": "ESNext",

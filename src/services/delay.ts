@@ -20,7 +20,7 @@ export type DelaySnapshot = {
 }
 
 const hashKey = (name: string, group: string) =>
-  `${name.length}:${name}${group ?? ''}`
+  `${name.length}:${name}${group}`
 
 export interface DelayUpdate {
   delay: number
@@ -363,7 +363,7 @@ class DelayManager {
     const startTime = Date.now()
 
     const help = async (): Promise<void> => {
-      const currMember = proxies[index++]
+      const currMember = proxies.at(index++)
       if (!currMember) return
       const currName = currMember.ref.name
       let next: Promise<void> | undefined

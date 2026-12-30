@@ -195,7 +195,7 @@ const ProxyGroupHeader = (props: RenderProps) => {
       {toolsOnLeft && proxyCount}
       <ProxyGroupTools
         side={toolsOnLeft ? 'left' : 'right'}
-        url={group.testUrl!}
+        url={group.testUrl}
         groupName={group.name}
         headState={headState!}
         onLocation={onLocation}
@@ -225,7 +225,7 @@ const ProxyGroupHeader = (props: RenderProps) => {
           if (headState?.open) {
             onGroupToggle?.(group)
           }
-          onHeadState?.(group.name, { open: !headState?.open })
+          onHeadState(group.name, { open: !headState?.open })
         }}
       >
         <Box sx={{ width: '100%' }}>
@@ -286,7 +286,7 @@ export const ProxyRender = memo(function ProxyRender(props: RenderProps) {
     return (
       <ProxyHead
         sx={{ pl: 2, pr: 3, mt: 0.5, mb: 1 }}
-        url={group.testUrl!}
+        url={group.testUrl}
         groupName={group.name}
         headState={headState!}
         onLocation={onLocation}
@@ -313,24 +313,20 @@ export const ProxyRender = memo(function ProxyRender(props: RenderProps) {
     return <ProxyEmptyRow />
   }
 
-  if (type === 4) {
-    return (
-      <Box
-        sx={{
-          height: 56,
-          display: 'grid',
-          my: 0.5,
-          gap: 1,
-          px: 2,
-          gridTemplateColumns: `repeat(${item.col! || 2}, 1fr)`,
-        }}
-      >
-        {memberColItemsMemo}
-      </Box>
-    )
-  }
-
-  return null
+  return (
+    <Box
+      sx={{
+        height: 56,
+        display: 'grid',
+        my: 0.5,
+        gap: 1,
+        px: 2,
+        gridTemplateColumns: `repeat(${item.col! || 2}, 1fr)`,
+      }}
+    >
+      {memberColItemsMemo}
+    </Box>
+  )
 })
 
 const StyledPrimary = styled('span')`

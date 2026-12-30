@@ -241,13 +241,7 @@ const resetTimeAxisPoints = () => {
   timeAxisPoints.length = 0
 }
 const pushTimeAxisPoint = (x: number, label: string) => {
-  let slot = timeAxisPoints[timeAxisPoints.length]
-  if (!slot) {
-    slot = { x: 0, label: '' }
-    timeAxisPoints.push(slot)
-  }
-  slot.x = x
-  slot.label = label
+  timeAxisPoints.push({ x, label })
 }
 
 const GRADIENT_ALPHA_HEX = Math.round(GRAPH_CONFIG.alpha.gradient * 255)
@@ -638,7 +632,7 @@ export const EnhancedCanvasTrafficGraph = memo(
 
         if (data.length > 1 && data[data.length - 1].timestamp) {
           const lastX = width - padding.right
-          const lastPoint = timeAxisPoints[timeAxisPoints.length - 1]
+          const lastPoint = timeAxisPoints.at(-1)
 
           if (!lastPoint || lastX - lastPoint.x >= minPixelDistance) {
             pushTimeAxisPoint(

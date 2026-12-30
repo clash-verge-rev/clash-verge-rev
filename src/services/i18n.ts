@@ -1,6 +1,12 @@
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 
+import {
+  isLocalStorageDefined,
+  readStorageItem,
+  writeStorageItem,
+} from '@/hooks/use-local-storage'
+
 export const supportedLanguages = [
   'en',
   'ru',
@@ -60,32 +66,30 @@ export const resolveSupportedLanguage = (language?: string) => {
 export const resolveLanguage = (language?: string) =>
   resolveSupportedLanguage(language) ?? FALLBACK_LANGUAGE
 
-const getLanguageStorage = () => {
-  if (typeof window === 'undefined') return null
+const canUseStorage = () => {
+  if (typeof window === 'undefined') return false
   try {
-    return window.localStorage
+    return isLocalStorageDefined()
   } catch {
-    return null
+    return false
   }
 }
 
 const cacheLanguage = (language: string) => {
-  const storage = getLanguageStorage()
-  if (!storage) return
+  if (!canUseStorage()) return
 
   try {
-    storage.setItem(LANGUAGE_STORAGE_KEY, resolveLanguage(language))
+    writeStorageItem(LANGUAGE_STORAGE_KEY, resolveLanguage(language))
   } catch (error) {
     console.warn('[i18n] Failed to cache language:', error)
   }
 }
 
 export const getCachedLanguage = () => {
-  const storage = getLanguageStorage()
-  if (!storage) return undefined
+  if (!canUseStorage()) return undefined
 
   try {
-    const cached = storage.getItem(LANGUAGE_STORAGE_KEY)
+    const cached = readStorageItem(LANGUAGE_STORAGE_KEY)
     return cached ? resolveLanguage(cached) : undefined
   } catch (error) {
     console.warn('[i18n] Failed to read cached language:', error)
@@ -113,7 +117,7 @@ const STARTUP_LANGUAGE_SECTIONS = [
 const localeModules = import.meta.glob<LocaleModule>('@/locales/*/*.json')
 
 const localeLoaders = Object.entries(localeModules).reduce<
-  Record<string, Record<string, () => Promise<LocaleModule>>>
+  Partial<Record<string, Partial<Record<string, () => Promise<LocaleModule>>>>>
 >((acc, [path, loader]) => {
   const match = path.match(/[/\\]locales[/\\]([^/\\]+)[/\\]([^/\\]+)\.json$/)
   if (match) {
@@ -155,8 +159,10 @@ const loadLanguageSections = async (
   }
 }
 
-const getLoadedLanguageSections = (language: string) =>
-  Object.keys(i18n.getResourceBundle(language, 'translation') ?? {})
+const getLoadedLanguageSections = (language: string) => {
+  const bundle: unknown = i18n.getResourceBundle(language, 'translation')
+  return bundle && typeof bundle === 'object' ? Object.keys(bundle) : []
+}
 
 i18n
   .use(initReactI18next)
@@ -175,7 +181,7 @@ const ensureLanguageSections = async (
   language: string = i18n.language || FALLBACK_LANGUAGE,
 ) => {
   const targetLanguage = resolveLanguage(language)
-  const sectionList = Array.isArray(sections) ? sections : [sections]
+  const sectionList = typeof sections === 'string' ? [sections] : sections
   const loadedSections = new Set(getLoadedLanguageSections(targetLanguage))
   const missingSections = sectionList.filter(
     (section) => !loadedSections.has(section),

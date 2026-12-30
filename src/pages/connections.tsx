@@ -42,8 +42,6 @@ import { useVisibility } from '@/hooks/use-visibility'
 import { mutate } from '@/services/mutate'
 import parseTraffic from '@/utils/parse-traffic'
 
-type OrderFunc = (list: IConnectionsItem[]) => IConnectionsItem[]
-
 const ORDER_OPTIONS = [
   {
     id: 'default',
@@ -74,15 +72,6 @@ type NetworkFilter = 'all' | 'tcp' | 'udp'
 
 let savedNetworkFilter: NetworkFilter = 'all'
 
-const orderFunctionMap = ORDER_OPTIONS.reduce<Record<OrderKey, OrderFunc>>(
-  (acc, option) => {
-    acc[option.id] = option.fn
-    return acc
-  },
-  {} as Record<OrderKey, OrderFunc>,
-)
-
-const EMPTY_CONNECTIONS: IConnectionsItem[] = []
 const ConnectionsPage = () => {
   const { t } = useTranslation()
   const pageVisible = useVisibility()
@@ -112,11 +101,13 @@ const ConnectionsPage = () => {
 
   const selectedConnections =
     connectionsType === 'active'
-      ? (connections?.activeConnections ?? EMPTY_CONNECTIONS)
-      : (connections?.closedConnections ?? EMPTY_CONNECTIONS)
+      ? connections.activeConnections
+      : connections.closedConnections
 
   const filterConn = useMemo(() => {
-    const orderFunc = orderFunctionMap[curOrderOpt]
+    const orderFunc =
+      ORDER_OPTIONS.find((option) => option.id === curOrderOpt)?.fn ??
+      ORDER_OPTIONS[0].fn
 
     if (isTableLayout && !hasSearch && !hasFilter) return selectedConnections
     if (!hasSearch && !hasFilter) return orderFunc([...selectedConnections])
@@ -133,7 +124,7 @@ const ConnectionsPage = () => {
       )
     })
 
-    return orderFunc ? orderFunc(matchConns) : matchConns
+    return orderFunc(matchConns)
   }, [
     selectedConnections,
     isTableLayout,
@@ -144,7 +135,7 @@ const ConnectionsPage = () => {
     curOrderOpt,
   ])
 
-  const detailRef = useRef<ConnectionDetailRef>(null!)
+  const detailRef = useRef<ConnectionDetailRef>(null)
   const filterConnRef = useRef(filterConn)
   filterConnRef.current = filterConn
   const connectionsTypeRef = useRef(connectionsType)
@@ -213,7 +204,7 @@ const ConnectionsPage = () => {
             size="small"
             onClick={() =>
               setSetting((o) =>
-                o?.layout !== 'table'
+                o.layout !== 'table'
                   ? { ...o, layout: 'table' }
                   : { ...o, layout: 'list' },
               )
@@ -255,7 +246,7 @@ const ConnectionsPage = () => {
             onClick={() => selectConnectionsType('active')}
           >
             {t('connections.components.actions.active')}{' '}
-            {connections?.activeConnections.length}
+            {connections.activeConnections.length}
           </Button>
           <Button
             size="small"
@@ -263,13 +254,18 @@ const ConnectionsPage = () => {
             onClick={() => selectConnectionsType('closed')}
           >
             {t('connections.components.actions.closed')}{' '}
-            {connections?.closedConnections.length}
+            {connections.closedConnections.length}
           </Button>
         </ButtonGroup>
         {!isTableLayout && (
           <BaseStyledSelect
             value={curOrderOpt}
-            onChange={(e) => setCurOrderOpt(e.target.value as OrderKey)}
+            onChange={(e) => {
+              const option = ORDER_OPTIONS.find(
+                ({ id }) => id === e.target.value,
+              )
+              if (option) setCurOrderOpt(option.id)
+            }}
           >
             {ORDER_OPTIONS.map((option) => (
               <MenuItem key={option.id} value={option.id}>
@@ -282,7 +278,9 @@ const ConnectionsPage = () => {
           style={{ width: 80 }}
           value={networkFilter}
           onChange={(e) => {
-            savedNetworkFilter = e.target.value as NetworkFilter
+            const value = e.target.value
+            if (value !== 'all' && value !== 'tcp' && value !== 'udp') return
+            savedNetworkFilter = value
             setNetworkFilter(savedNetworkFilter)
           }}
         >

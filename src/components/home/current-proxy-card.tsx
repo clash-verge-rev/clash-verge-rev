@@ -46,6 +46,11 @@ import { useNavigate } from 'react-router'
 import { EnhancedCard } from '@/components/home/enhanced-card'
 import type { ProxySortType } from '@/components/proxy/use-filter-sort'
 import { useGroupDelays } from '@/hooks/use-group-delays'
+import {
+  readStorageItem,
+  removeStorageItem,
+  writeStorageItem,
+} from '@/hooks/use-local-storage'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useProxySelection } from '@/hooks/use-proxy-selection'
 import { useVerge } from '@/hooks/use-verge'
@@ -445,7 +450,12 @@ const PersistentSelect = ({
               variant="selectedMenu"
               onClick={(event) => {
                 // A disabled option passes its click to the list itself.
-                if (!(event.target as Element).closest('[role="option"]'))
+                if (
+                  !(
+                    event.target instanceof Element &&
+                    event.target.closest('[role="option"]')
+                  )
+                )
                   return
                 onOpenChange(false)
                 anchorRef.current?.focus({ preventScroll: true })
@@ -668,12 +678,12 @@ export const CurrentProxyCard = () => {
     (baseKey: string) => {
       if (typeof window === 'undefined') return null
       const profileKey = getProfileStorageKey(baseKey)
-      const profileValue = localStorage.getItem(profileKey)
+      const profileValue = readStorageItem(profileKey)
       if (profileValue != null) {
         return profileValue
       }
 
-      return profileKey !== baseKey ? localStorage.getItem(baseKey) : null
+      return profileKey !== baseKey ? readStorageItem(baseKey) : null
     },
     [getProfileStorageKey],
   )
@@ -682,20 +692,20 @@ export const CurrentProxyCard = () => {
   useEffect(() => {
     const profileKey = getProfileStorageKey(STORAGE_KEY_GROUP)
     if (profileKey === STORAGE_KEY_GROUP) return
-    if (localStorage.getItem(profileKey) != null) return
-    const legacyValue = localStorage.getItem(STORAGE_KEY_GROUP)
+    if (readStorageItem(profileKey) != null) return
+    const legacyValue = readStorageItem(STORAGE_KEY_GROUP)
     if (legacyValue == null) return
-    localStorage.removeItem(STORAGE_KEY_GROUP)
-    localStorage.setItem(profileKey, legacyValue)
+    removeStorageItem(STORAGE_KEY_GROUP)
+    writeStorageItem(profileKey, legacyValue)
   }, [getProfileStorageKey])
 
   const writeProfileScopedItem = useCallback(
     (baseKey: string, value: string) => {
       if (typeof window === 'undefined') return
       const profileKey = getProfileStorageKey(baseKey)
-      localStorage.setItem(profileKey, value)
+      writeStorageItem(profileKey, value)
       if (profileKey !== baseKey) {
-        localStorage.removeItem(baseKey)
+        removeStorageItem(baseKey)
       }
     },
     [getProfileStorageKey],
@@ -710,13 +720,14 @@ export const CurrentProxyCard = () => {
   )
   const { select } = useProxySelection({ onError: onSelectionError })
 
-  const mode = clashConfig?.mode?.toLowerCase() || 'rule'
+  const mode = clashConfig?.mode.toLowerCase() || 'rule'
   const isGlobalMode = mode === 'global'
   const isDirectMode = mode === 'direct'
 
   const [sortType, setSortType] = useState<ProxySortType>(() => {
-    const savedSortType = localStorage.getItem(STORAGE_KEY_SORT_TYPE)
-    return savedSortType ? (Number(savedSortType) as ProxySortType) : 0
+    const savedSortType = readStorageItem(STORAGE_KEY_SORT_TYPE)
+    const value = Number(savedSortType)
+    return value === 1 || value === 2 ? value : 0
   })
 
   const [pickedGroupName, setPickedGroupName] = useState('')
@@ -855,11 +866,7 @@ export const CurrentProxyCard = () => {
   const currentProxy = currentMember ? memberDetails(currentMember) : undefined
   const selectedProxyName = currentMember?.ref.name ?? ''
 
-  const currentDelay = useGroupDelays(
-    leafGroupName,
-    currentMember,
-    false,
-  ) as number
+  const currentDelay = useGroupDelays(leafGroupName, currentMember, false)
 
   const signalInfo =
     currentProxy && selectedGroupName
@@ -906,26 +913,21 @@ export const CurrentProxyCard = () => {
     if (!leafGroupName || !selectedProxyName) return
 
     let disposed = false
-    let intervalTimer: ReturnType<typeof setTimeout> | null = null
-    let initialTimer: ReturnType<typeof setTimeout> | null = null
+    const isDisposed = () => disposed
+    let timer: ReturnType<typeof setTimeout> | null = null
 
     const runAndSchedule = async () => {
-      if (disposed) return
+      if (isDisposed()) return
       await checkCurrentProxyDelay()
-      if (disposed) return
-      intervalTimer = setTimeout(runAndSchedule, autoDelayIntervalMs)
+      if (isDisposed()) return
+      timer = setTimeout(() => void runAndSchedule(), autoDelayIntervalMs)
     }
 
-    initialTimer = setTimeout(async () => {
-      await checkCurrentProxyDelay()
-      if (disposed) return
-      intervalTimer = setTimeout(runAndSchedule, autoDelayIntervalMs)
-    }, AUTO_CHECK_INITIAL_DELAY_MS)
+    timer = setTimeout(() => void runAndSchedule(), AUTO_CHECK_INITIAL_DELAY_MS)
 
     return () => {
       disposed = true
-      if (initialTimer) clearTimeout(initialTimer)
-      if (intervalTimer) clearTimeout(intervalTimer)
+      if (timer) clearTimeout(timer)
     }
   }, [
     autoDelayIntervalMs,
@@ -936,9 +938,9 @@ export const CurrentProxyCard = () => {
   ])
 
   const handleSortTypeChange = useCallback(() => {
-    const newSortType = ((sortType + 1) % 3) as ProxySortType
+    const newSortType = sortType === 0 ? 1 : sortType === 1 ? 2 : 0
     setSortType(newSortType)
-    localStorage.setItem(STORAGE_KEY_SORT_TYPE, newSortType.toString())
+    writeStorageItem(STORAGE_KEY_SORT_TYPE, newSortType.toString())
   }, [sortType])
 
   const delayLevel =

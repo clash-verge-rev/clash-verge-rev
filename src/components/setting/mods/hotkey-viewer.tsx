@@ -79,7 +79,7 @@ export const HotkeyViewer = forwardRef<DialogRef>((props, ref) => {
   const onSave = useLockFn(async () => {
     const hotkeys = Object.entries(hotkeyMap)
       .map(([func, keys]) => {
-        if (!func || !keys?.length) return ''
+        if (!func || !keys.length) return ''
 
         const key = keys
           .map((k) => k.trim())
