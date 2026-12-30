@@ -283,7 +283,6 @@ class DelayManager {
     member: InteractableProxyMember,
     group: string,
     timeout: number,
-    onRetry?: () => void,
   ): Promise<DelayUpdate> {
     const name = member.ref.name
     const providerName =
@@ -318,7 +317,6 @@ class DelayManager {
 
       let result = await attempt()
       if (classifyDelay(result.delay, timeout) === 'timeout') {
-        onRetry?.()
         result = await attempt()
       }
 
@@ -346,9 +344,9 @@ class DelayManager {
     members: InteractableProxyMember[],
     group: string,
     timeout: number,
-    concurrency = 36,
   ) {
     const proxies = members.filter((member) => !isIdleChain(member))
+    const concurrency = Math.min(50, proxies.length)
     debugLog(
       `[DelayManager] 批量测试延迟开始，组: ${group}, 数量: ${proxies.length}, 并发数: ${concurrency}`,
     )
@@ -359,14 +357,12 @@ class DelayManager {
     })
 
     let index = 0
-    let detached = 0
     const startTime = Date.now()
 
     const help = async (): Promise<void> => {
       const currMember = proxies[index++]
       if (!currMember) return
       const currName = currMember.ref.name
-      let next: Promise<void> | undefined
 
       try {
         if (index > 1) {
@@ -375,11 +371,7 @@ class DelayManager {
           )
         }
 
-        await this.measureDelay(currMember, group, timeout, () => {
-          if (detached >= actualConcurrency) return
-          detached++
-          next = help()
-        })
+        await this.measureDelay(currMember, group, timeout)
       } catch (error) {
         console.error(
           `[DelayManager] 批量测试单个代理出错，代理: ${currName}`,
@@ -388,15 +380,11 @@ class DelayManager {
         this.setDelay(currName, group, 1e6)
       }
 
-      if (next) detached--
-      return next ?? help()
+      return help()
     }
 
-    const actualConcurrency = Math.min(concurrency, names.length, 10)
-    debugLog(`[DelayManager] 实际并发数: ${actualConcurrency}`)
-
     const promiseList: Promise<void>[] = []
-    for (let i = 0; i < actualConcurrency; i++) {
+    for (let i = 0; i < concurrency; i++) {
       promiseList.push(help())
     }
 
