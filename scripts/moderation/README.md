@@ -10,12 +10,13 @@ includes deferred posts and uses new or changed eligible posts as its denominato
 For each batch the summary shows the model, elapsed time and CLI-reported AI
 credits when available. Check Copilot billing for actual charges.
 
-Set the repository Actions variable `ISSUE_MODERATION_MODE` to select a mode:
+Observation is the default. Summary links are public in a public repository.
+Set the repository Actions variable `ISSUE_MODERATION_MODE` to override it:
 
 | Value | Summary | Folds comments |
 | --- | --- | --- |
-| Unset or unrecognized | Anonymous totals | No |
-| `observe` | Public links for manual review, restoration and proposed folds, with originals for comparison | No |
+| Unset, empty or `observe` | Public links for manual review, restoration and proposed folds, with originals for comparison | No |
+| `dry-run` or any unrecognized nonempty value | Anonymous totals | No |
 | `enforce` | Public links including executed folds | Yes |
 
 Values are case-sensitive. Consider observing for a week before deciding

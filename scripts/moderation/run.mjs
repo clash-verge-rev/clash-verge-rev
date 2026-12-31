@@ -224,8 +224,9 @@ async function finish() {
   const answers = queue.length
     ? verdicts(readFileSync(file('answers'), 'utf8'), queue.length)
     : []
-  const live = env.MODERATION_MODE === 'enforce'
-  const observe = env.MODERATION_MODE === 'observe'
+  const mode = env.MODERATION_MODE || 'observe'
+  const live = mode === 'enforce'
+  const observe = mode === 'observe'
   summary(
     live
       ? '### Enforcement'
