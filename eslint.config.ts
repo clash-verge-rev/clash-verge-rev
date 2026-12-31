@@ -14,7 +14,7 @@ import tseslint from 'typescript-eslint'
 const nodeScripts = [
   'scripts-workflow/release.mjs',
   '.githooks/setup.mjs',
-  'scripts/{build,checks,ci,contract,i18n,lib,release}/*.mjs',
+  'scripts/{build,checks,ci,contract,i18n,lib,moderation,release}/*.mjs',
 ]
 const localStorageRestriction = {
   globals: ['localStorage'],
