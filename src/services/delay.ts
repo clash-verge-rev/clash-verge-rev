@@ -1,7 +1,6 @@
 import {
   delayProxyByName,
   healthcheckNodeInProvider,
-  type ProxyDelay,
 } from 'tauri-plugin-mihomo-api'
 
 import {
@@ -301,23 +300,40 @@ class DelayManager {
       const url = this.getUrl(group)
       debugLog(`[DelayManager] 调用API测试延迟，代理: ${name}, URL: ${url}`)
 
-      const attempt = async () => {
-        let timer: ReturnType<typeof setTimeout> | undefined
+      let publishedTimeout: DelayUpdate | undefined
+      const attempt = async (final: boolean) => {
+        let expired = false
+        const timer = setTimeout(() => {
+          expired = true
+          if (final) {
+            publishedTimeout = this.setDelay(name, group, 0, {
+              elapsed: Date.now() - startTime,
+            })
+          }
+        }, timeout)
+
         try {
-          return await Promise.race([
-            this.unifiedDelayCheck(apiName, url, timeout, providerName),
-            new Promise<ProxyDelay>((resolve) => {
-              timer = setTimeout(() => resolve({ delay: 0 }), timeout)
-            }),
-          ])
+          const result = await this.unifiedDelayCheck(
+            apiName,
+            url,
+            timeout,
+            providerName,
+          )
+          return expired ? 0 : result.delay
+        } catch (error) {
+          if (expired) return 0
+          throw error
         } finally {
           clearTimeout(timer)
         }
       }
 
-      let result = await attempt()
-      if (classifyDelay(result.delay, timeout) === 'timeout') {
-        result = await attempt()
+      let delay = await attempt(false)
+      if (classifyDelay(delay, timeout) === 'timeout') {
+        delay = await attempt(true)
+        if (publishedTimeout) {
+          return this.getDelayUpdate(name, group) ?? publishedTimeout
+        }
       }
 
       const elapsedTime = Date.now() - startTime
@@ -325,7 +341,6 @@ class DelayManager {
         await new Promise((resolve) => setTimeout(resolve, 500 - elapsedTime))
       }
 
-      const delay = result.delay
       const elapsed = elapsedTime
       debugLog(`[DelayManager] 延迟测试完成，代理: ${name}, 结果: ${delay}ms`)
 
