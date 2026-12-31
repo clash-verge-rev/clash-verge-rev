@@ -52,8 +52,8 @@ function load(ids) {
   for (let index = 0; index < ids.length; index += 40) {
     const query = `query { nodes(ids:${JSON.stringify(ids.slice(index, index + 40))}) {
       __typename id
-      ... on Issue { number title body author {login __typename} authorAssociation createdAt lastEditedAt closed }
-      ... on IssueComment { body author {login __typename} authorAssociation createdAt lastEditedAt isMinimized issue { number closed } }
+      ... on Issue { url number title body author {login __typename} authorAssociation createdAt lastEditedAt closed }
+      ... on IssueComment { url body author {login __typename} authorAssociation createdAt lastEditedAt isMinimized issue { number closed } }
     } }`
     const { data } = JSON.parse(gh('api', 'graphql', '-f', `query=${query}`))
     for (const node of data.nodes) {
@@ -66,6 +66,7 @@ function load(ids) {
       const comment = node.__typename === 'IssueComment'
       result.push({
         id: node.id,
+        url: node.url,
         comment,
         issue: (node.issue ?? node).number,
         closed: (node.issue ?? node).closed,
@@ -123,7 +124,7 @@ function prepare() {
     item.access = permissions.get(item.login)
     if (!item.access) throw new Error('Unknown collaborator access')
   }
-  const { queue, state } = batch(items, previous)
+  const { queue, state, screened } = batch(items, previous)
   const deferred = items.filter((x) => !state.seen[x.id])
   state.start = Math.max(
     previous.start,
@@ -131,18 +132,37 @@ function prepare() {
   )
   save('state', state)
   save('queue', queue)
-  summary(`Candidates: ${queue.length}; deferred: ${deferred.length}.`)
+  const candidates = queue.length + deferred.length
+  summary(
+    screened
+      ? `Candidates: ${candidates}/${screened} screened (${((100 * candidates) / screened).toFixed(1)}%); queued: ${queue.length}; deferred: ${deferred.length}.`
+      : 'No new or changed external posts to screen.',
+  )
   appendFileSync(env.GITHUB_OUTPUT, `count=${queue.length}\n`)
+}
+
+function credits() {
+  try {
+    const value = read('usage').totalNanoAiu
+    if (Number.isSafeInteger(value) && value >= 0) return value / 1e9
+  } catch {
+    return 'unavailable'
+  }
+  return 'unavailable'
 }
 
 function classify() {
   const queue = read('queue')
   const input = prompt(queue)
+  const model = 'gemini-helium'
+  const start = performance.now()
   const raw = execFileSync(
     'copilot',
     [
       '--model',
-      'gemini-helium',
+      model,
+      '--usage-output-file',
+      file('usage'),
       '--disable-builtin-mcps',
       '--no-custom-instructions',
       '--no-auto-update',
@@ -161,7 +181,7 @@ function classify() {
   )
   save('answers', verdicts(raw, queue.length))
   summary(
-    `Copilot: 1 batch, ${input.length} input characters, ${raw.length} output characters. See Copilot billing for charges.`,
+    `Copilot: ${model}, ${queue.length} posts, ${((performance.now() - start) / 1000).toFixed(1)} s. AI credits: ${credits()}.`,
   )
 }
 
@@ -199,18 +219,20 @@ function minimize(id) {
   )
 }
 
-function reviewLink(item, action, live) {
-  if (!live || !['restore-manually', 'review'].includes(action)) return null
-  return `[${action}](https://github.com/${env.GITHUB_REPOSITORY}/issues/${item.issue})`
-}
-
 async function finish() {
   const queue = read('queue')
   const answers = queue.length
     ? verdicts(readFileSync(file('answers'), 'utf8'), queue.length)
     : []
   const live = env.MODERATION_MODE === 'enforce'
-  summary(live ? '### Enforcement' : '### Dry run')
+  const observe = env.MODERATION_MODE === 'observe'
+  summary(
+    live
+      ? '### Enforcement'
+      : observe
+        ? '### Observe (no changes)'
+        : '### Dry run',
+  )
   const counts = new Map()
   for (const [i, item] of queue.entries()) {
     const action = await apply(
@@ -219,11 +241,22 @@ async function finish() {
       refresh,
       live ? minimize : null,
     )
-    const key = `${action} (${item.reasons.join(', ')})`
+    const label =
+      action === 'minimize' ? (live ? 'minimized' : 'would minimize') : action
+    const key = `${label} (${item.reasons.join(', ')})`
     counts.set(key, (counts.get(key) ?? 0) + 1)
-    const link = reviewLink(item, action, live)
-    if (link) summary(link)
+    if (
+      (observe || live) &&
+      ['review', 'restore-manually', 'minimize'].includes(action)
+    ) {
+      const original =
+        action === 'minimize'
+          ? ` · [original #${item.original.issue}](${item.original.url})`
+          : ''
+      summary(`- [#${item.issue}](${item.url}) · ${key}${original}`)
+    }
   }
+  if (counts.size) summary('\n#### Totals')
   for (const [key, count] of counts) summary(`- ${key}: ${count}`)
 }
 

@@ -95,6 +95,7 @@ function screen(item, history) {
 export function batch(items, previous, limit = 12) {
   const state = { start: previous.start, seen: {} }
   const queue = []
+  let screened = 0
   const history = items.filter((x) => !x.pr).sort((a, b) => a.time - b.time)
   for (const item of history) {
     const hash = digest(item)
@@ -103,6 +104,7 @@ export function batch(items, previous, limit = 12) {
       item.time >= state.start &&
       previous.seen[item.id] !== hash
     ) {
+      screened++
       const reasons = screen(item, history)
       if (reasons.length) {
         if (queue.length >= limit) continue
@@ -119,7 +121,7 @@ export function batch(items, previous, limit = 12) {
     }
     state.seen[item.id] = hash
   }
-  return { queue, state }
+  return { queue, state, screened }
 }
 
 export function verdicts(raw, count) {

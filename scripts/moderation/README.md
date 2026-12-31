@@ -5,9 +5,22 @@ to external authors. The workflow reads public issues and their comments on
 the default branch at 00:43 and 16:43 Beijing time, or on manual dispatch.
 PR conversations are excluded. The first successful run establishes a baseline.
 
-Leave `ISSUE_MODERATION_MODE` unset for dry runs. Inspect the job summary
-before considering `enforce`. Only that exact repository variable value
-permits folding a comment. The model must classify it as a duplicate **and**
+Open **Actions → Issue moderation → run → Summary**. The candidate rate
+includes deferred posts and uses new or changed eligible posts as its denominator.
+For each batch the summary shows the model, elapsed time and CLI-reported AI
+credits when available. Check Copilot billing for actual charges.
+
+Set the repository Actions variable `ISSUE_MODERATION_MODE` to select a mode:
+
+| Value | Summary | Folds comments |
+| --- | --- | --- |
+| Unset or unrecognized | Anonymous totals | No |
+| `observe` | Public links for manual review, restoration and proposed folds, with originals for comparison | No |
+| `enforce` | Public links including executed folds | Yes |
+
+Values are case-sensitive. Consider observing for a week before deciding
+whether to enable enforcement. There is no automatic switch.
+The model must classify a comment as a duplicate **and**
 an earlier visible comment by the same author on another issue must still
 match after trimming, with at least 160 characters of prose, within 24 hours.
 Edited posts are eligible for review but never automatically folded.
@@ -20,7 +33,7 @@ Three comments in 30 minutes or four hours, multiple threads, long reports,
 agent transcripts and replies on closed threads are screening signals only.
 One invocation of the pinned Copilot CLI uses `COPILOT_GITHUB_TOKEN` for up to
 12 candidates, each with at most 2,000 characters and three 350-character
-excerpts from the preceding week. Check actual credit use in Copilot billing.
+excerpts from the preceding week.
 No inference runs for an empty batch. A failed scan, invalid response or quota
 failure leaves the last successful checkpoint in place. Check the failing
 step and rerun manually after resolving the cause.
