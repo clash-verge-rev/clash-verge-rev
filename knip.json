@@ -28,7 +28,7 @@
     "duplicates",
     "cycles"
   ],
-  "ignoreBinaries": ["rustc"],
+  "ignoreBinaries": ["copilot", "rustc"],
   "ignoreDependencies": ["lint-staged"],
   "treatConfigHintsAsErrors": true,
   "ignoreIssues": {

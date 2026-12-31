@@ -34,7 +34,7 @@ body:
     id: description
     attributes:
       label: 问题描述 / Describe the bug
-      description: 详细清晰地描述你遇到的问题，并配合截图 / Describe the problem you encountered in detail and clearly, and provide screenshots
+      description: 简述实际与预期结果，折叠长日志，无需推断根因或粘贴 Agent 工作记录。 / Summarize actual and expected results. Collapse long logs and omit agent transcripts. No diagnosis required.
     validations:
       required: true
   - type: textarea

@@ -27,6 +27,27 @@ SPDX metadata, or copyright notices.
 
 We welcome translations and improvements to existing locales. For details on contributing translations, please see [CONTRIBUTING_i18n.md](docs/CONTRIBUTING_i18n.md).
 
+## Community participation
+
+Read and approve each issue, comment and pull request before an agent posts
+on your behalf. This includes claiming work, promising a fix, asking to reopen
+an issue and reporting progress. Do not speak for maintainers. Even with
+approval, publish an investigation once and link to it elsewhere.
+
+Share the outcome and what changed. Keep agent transcripts, tool traces,
+plans and intermediate guesses out of discussions. Collapse detailed evidence.
+On closed issues, explain what new evidence changes the conclusion. See the
+[issue guidelines](.github/ISSUE_GUIDELINES.md) for examples.
+
+End agent-posted or substantially agent-written contributions with
+`Assisted by: <model> <effort>` (omit unavailable effort). Translation and
+proofreading alone need no disclosure. Disclosure is neutral.
+
+Repository owners, organization members, collaborators with write, maintain
+or admin access, and explicitly authorized project bots are exempt from these
+participation and disclosure requirements. The DeClaude Policy still applies
+to everyone.
+
 ## Contribution Expectations
 
 We welcome AI-assisted contributions when they comply with the DeClaude Policy above. AI assistance itself is not a problem. What we require is **ownership**: every pull request must show that the stated problem is understood and that the change deliberately solves it. Incoming pull requests from contributors without write access are screened by an automated review ([`pr-ai-slop-review`](.github/workflows/pr-ai-slop-review.md)) that evaluates this ownership evidence and may label high-risk submissions `ai-slop:med` or `ai-slop:high`. The policy is maintained in that file and compiled into `pr-ai-slop-review.lock.yml` (`gh aw compile`); never edit the lock file by hand. If you want to adjust the review policy, the easiest path is directing an AI coding agent to make the change — the workflow is documented in [AGENTS.md](AGENTS.md).
@@ -38,7 +59,7 @@ To make sure your contribution is assessed fairly:
 - **Describe the problem in your own words.** A short statement of what breaks or what is needed, and why this approach fixes it, is worth more than a long generated report.
 - **Validate against the reported behavior.** Show how the reported problem was reproduced and confirmed fixed. Generic checklists and raw tool output are not verification.
 - **Do not pad with tests or defensive code.** New tests are not expected by default. Add a minimal test when the issue or task requires it, it reproduces the reported regression, or it guards behavior whose breakage would otherwise go unnoticed. Explain why it is needed; speculative error handling and coverage of hypothetical failure modes inflate the diff without adding value.
-- **Disclose AI automation.** If an AI agent produced or co-produced a change that complies with the DeClaude Policy, end the pull request body with the model and effort level (for example, `Assisted by: GPT-5.6 High`; effort is optional when your tool does not report it). The PR template intentionally omits this footer; agents add it themselves. Disclosure is transparency only — it does not affect how the change is assessed.
+- **Disclose AI automation** under the [community participation rules](#community-participation), including when an agent produced or co-produced the proposed change.
 
 If your pull request receives an `ai-slop` label, the fastest way to clear it is substantive: link (or ask us to create) the underlying issue, narrow the scope, or push implementation changes that respond to review feedback. Editing the pull request description alone does not change the assessment.
 
@@ -222,6 +243,15 @@ pnpm format
 ```
 
 ### Signing your commit
+
+For external pull requests, group changes by purpose so reviewers can follow
+and revert each logical change. A single commit can cover a complete fix,
+including tests and necessary changes across modules. Avoid unrelated changes
+in one commit, mechanical per-file splits and subjects that misdescribe the
+patch. Reviewers inspect the history directly; no commit table is required.
+The [participation exemptions](#community-participation) apply to this new
+review. The trigger fails for confirmed unsigned commits it checks. Ambiguous
+scope calls for human review, not a minimum commit count.
 
 Signed commits are required to verify authorship and ensure your contributions can be merged. Reference signing-commits [here](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits).
 
