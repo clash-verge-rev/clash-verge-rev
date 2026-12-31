@@ -406,6 +406,10 @@ pub fn run() -> std::process::ExitCode {
                 }
                 event_handlers::handle_window_focus(focused);
             }
+            #[cfg(windows)]
+            tauri::WindowEvent::Destroyed => {
+                event_handlers::handle_window_focus(false);
+            }
             #[cfg(target_os = "macos")]
             tauri::WindowEvent::Destroyed => {
                 event_handlers::handle_window_destroyed();
