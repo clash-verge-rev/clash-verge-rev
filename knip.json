@@ -2,6 +2,7 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
     "src/polyfills/*.js!",
+    "scripts/ci/pr-traceability.test.mjs",
     "scripts/ci/renovate-assist.mjs",
     "scripts/contract/generate.mjs",
     "scripts/perf/entry.tsx",
@@ -28,7 +29,7 @@
     "duplicates",
     "cycles"
   ],
-  "ignoreBinaries": ["rustc"],
+  "ignoreBinaries": ["copilot", "rustc"],
   "ignoreDependencies": ["lint-staged"],
   "treatConfigHintsAsErrors": true,
   "ignoreIssues": {

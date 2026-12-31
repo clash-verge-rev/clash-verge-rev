@@ -244,6 +244,15 @@ pnpm format
 
 ### Signing your commit
 
+For external pull requests, group changes by purpose so reviewers can follow
+and revert each logical change. A single commit can cover a complete fix,
+including tests and necessary changes across modules. Avoid unrelated changes
+in one commit, mechanical per-file splits and subjects that misdescribe the
+patch. Reviewers inspect the history directly; no commit table is required.
+The [participation exemptions](#community-participation) apply to this new
+review. The trigger fails for confirmed unsigned commits it checks. Ambiguous
+scope calls for human review, not a minimum commit count.
+
 Signed commits are required to verify authorship and ensure your contributions can be merged. Reference signing-commits [here](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits).
 
 ### Submitting Your Changes

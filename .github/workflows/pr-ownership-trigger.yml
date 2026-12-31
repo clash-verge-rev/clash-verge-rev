@@ -7,6 +7,7 @@ on:
 
 permissions:
   actions: write
+  pull-requests: read
 
 jobs:
   dispatch:
@@ -27,3 +28,11 @@ jobs:
               ref: context.payload.repository.default_branch,
               inputs: { pr_number: String(pr.number), head_sha: pr.head.sha },
             });
+            if (['OWNER', 'MEMBER'].includes(pr.author_association)) return;
+            const params = { ...context.repo, pull_number: pr.number };
+            const { data: commits } = await github.rest.pulls.listCommits({ ...params, per_page: 100 });
+            const { data: latest } = await github.rest.pulls.get(params);
+            if (latest.head.sha !== pr.head.sha) return;
+            if (latest.commits > commits.length) core.warning('Partial signature check; inspect remaining commits manually.');
+            const unsigned = commits.filter(c => c.commit.verification?.reason === 'unsigned');
+            if (unsigned.length) core.setFailed(`Sign the following commits: ${unsigned.map(c => c.sha.slice(0, 12)).join(', ')}`);
