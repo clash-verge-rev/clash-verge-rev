@@ -28,7 +28,7 @@ jobs:
           sparse-checkout: scripts/moderation
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
-          node-version: 24
+          node-version: 26
           package-manager-cache: false
       - id: scan
         run: node scripts/moderation/run.mjs prepare
