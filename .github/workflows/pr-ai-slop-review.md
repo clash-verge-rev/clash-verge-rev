@@ -30,11 +30,7 @@ max-ai-credits: 60
 max-turns: 12
 max-daily-ai-credits: 5000
 
-# Routine, low-risk tasks such as triage, labeling, and summaries.
-# See https://github.github.com/gh-aw/reference/model-routing/#setting-the-level-yourself
-model: router/economy
-models:
-  allowed: ['gpt-*', 'copilot/gpt-*']
+model: gpt-6.2-sol
 
 permissions:
   contents: read
@@ -118,7 +114,7 @@ safe-outputs:
   threat-detection:
     engine:
       id: copilot
-      model: gpt-5.6-sol
+      model: gpt-6.1-terra
     report-as-issue: false
     continue-on-error: false
   report-failure-as-issue: false

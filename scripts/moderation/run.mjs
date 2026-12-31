@@ -142,7 +142,7 @@ function classify() {
     'copilot',
     [
       '--model',
-      'gpt-5.6-sol',
+      'gemini-helium',
       '--disable-builtin-mcps',
       '--no-custom-instructions',
       '--no-auto-update',
