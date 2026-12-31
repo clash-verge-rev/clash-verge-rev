@@ -25,9 +25,10 @@ and what you could not verify; unknown details are fine.
 - Do not post secrets, personal data, or sensitive exploit details in a public
   issue. Ask maintainers how to share sensitive security information safely.
   请勿在公开 Issue 中发布密钥、个人信息或敏感利用细节；如涉及安全敏感信息，请先询问维护者如何安全提供。
-- AI assistance is welcome; human contributors do not need to disclose it. If
-  an AI agent or automation creates or co-authors an issue, add a final body line
-  such as `Assisted by: GPT-5.6 High`. Omit effort when the runtime does not
-  report it. Disclosure is transparency only, not evidence for or against issue
-  quality.
-  欢迎使用 AI 辅助，人工提交者无需披露。如果 Issue 由 AI Agent 或自动化创建或共同撰写，请在正文末尾添加披露行，例如 `Assisted by: GPT-5.6 High`。运行环境未提供 effort 时可省略。披露仅用于提高透明度，不作为 Issue 质量的正面或负面证据。
+- Add a new reproduction, comparison, correction or requested detail. Use 👍
+  for agreement. Link to one investigation; edit it instead of posting each
+  step. Collapse long logs in `<details>`. Repetitive comments may be hidden.
+  请补充新的复现条件、对照、纠正或维护者要求的信息。仅表示同意请用 👍。完整调查只发一次，后续编辑原文，其他讨论引用链接。长日志用 `<details>` 折叠。重复评论可能被折叠。
+- Follow the [participation and disclosure rules](../CONTRIBUTING.md#community-participation).
+  Approve each post. Do not paste agent transcripts or automate replies.
+  请遵守上述参与和披露规则及其豁免范围。逐条确认发言，禁止无人值守回复或直接粘贴 Agent 工作记录。由 Agent 发布或实质撰写的 Issue 和评论请在末尾注明 `Assisted by: <模型> <推理强度>`，强度未知可省略。仅翻译或校对无需披露。
