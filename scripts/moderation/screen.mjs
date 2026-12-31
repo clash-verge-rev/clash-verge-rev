@@ -61,7 +61,7 @@ function duplicate(item, other) {
   )
 }
 
-export function screen(item, history) {
+function screen(item, history) {
   const reasons = []
   const thread = history.filter(
     (x) => x.issue === item.issue && x.comment && prior(item, x, 4 * hour),

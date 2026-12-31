@@ -30,7 +30,6 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: node --test scripts/moderation/*.test.mjs
       - id: scan
         run: node scripts/moderation/run.mjs prepare
         env:

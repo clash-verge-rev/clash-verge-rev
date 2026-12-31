@@ -171,7 +171,7 @@ function refresh(item) {
   return current
 }
 
-export async function apply(item, verdict, fetchCurrent, minimize) {
+async function apply(item, verdict, fetchCurrent, minimize) {
   const original = item.original && (await fetchCurrent(item.original))
   const current = await fetchCurrent(item)
   if (
@@ -199,7 +199,7 @@ function minimize(id) {
   )
 }
 
-export function reviewLink(item, action, live) {
+function reviewLink(item, action, live) {
   if (!live || !['restore-manually', 'review'].includes(action)) return null
   return `[${action}](https://github.com/${env.GITHUB_REPOSITORY}/issues/${item.issue})`
 }

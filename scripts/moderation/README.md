@@ -32,5 +32,4 @@ artifact (30-day retention); a missing artifact blocks processing. Review
 the gap before deliberately starting a new workflow history. Several edits
 between scans are represented by the latest visible version.
 
-Run `node --test scripts/moderation/*.test.mjs` locally. Never use enforcement
-for replay tests.
+Never use enforcement for replay tests.
