@@ -1,3 +1,5 @@
-.githooks/* text eol=lf
+*.swift text eol=lf
+*.md text eol=lf
 *.sh text eol=lf
-*.bash text eol=lf
+*.py text eol=lf
+*.plist text eol=lf
