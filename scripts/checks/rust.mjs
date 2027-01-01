@@ -27,17 +27,12 @@ export function workspace() {
 
 export function isRustInput(path) {
   return (
-    /^(crates|src-tauri)\/AGENTS\.md$/.test(path) ||
     (/^(crates|src-tauri)\//.test(path) && !path.endsWith('.md')) ||
     /(^|\/)(Cargo\.(toml|lock)|.*\.rs)$/.test(path) ||
     path.startsWith('.cargo/') ||
     /^scripts\/checks\/(hooks|run|rust)\.mjs$/.test(path) ||
     (path.startsWith('makefiles/') && path !== 'makefiles/frontend.toml') ||
-    path === '.github/workflows/contract-parity.yml' ||
     /^(Makefile\.toml|rust-toolchain(\.toml)?|\.?(rustfmt|clippy)\.toml|deny\.toml|\.tool-versions)$/.test(
-      path,
-    ) ||
-    /^\.github\/workflows\/.*(rust|cargo|crate|desktop|clippy|cross_check|backend-guardrails).*\.ya?ml$/.test(
       path,
     )
   )

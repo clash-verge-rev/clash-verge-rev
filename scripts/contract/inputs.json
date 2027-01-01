@@ -22,7 +22,6 @@
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     "scripts/contract/inputs.json",
-    ".github/workflows/contract-parity.yml",
     ".githooks/pre-push"
   ]
 }

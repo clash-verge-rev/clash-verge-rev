@@ -2,7 +2,6 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
     "src/polyfills/*.js!",
-    "scripts/ci/renovate-assist.mjs",
     "scripts/contract/generate.mjs",
     "scripts/perf/entry.tsx",
     "scripts/perf/tauri-core-shim.ts",
@@ -28,7 +27,7 @@
     "duplicates",
     "cycles"
   ],
-  "ignoreBinaries": ["copilot", "rustc"],
+  "ignoreBinaries": ["rustc"],
   "ignoreDependencies": ["lint-staged"],
   "treatConfigHintsAsErrors": true,
   "ignoreIssues": {

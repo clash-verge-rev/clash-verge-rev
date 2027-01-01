@@ -10,7 +10,6 @@ update.json
 .idea
 .old
 .eslintcache
-.changelog_backups
 target
 .vfox.toml
 .vfox

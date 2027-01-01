@@ -12,9 +12,8 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 const nodeScripts = [
-  'scripts-workflow/release.mjs',
   '.githooks/setup.mjs',
-  'scripts/{build,checks,ci,contract,i18n,lib,moderation,release}/*.mjs',
+  'scripts/{build,checks,contract,i18n,lib}/*.mjs',
 ]
 const localStorageRestriction = {
   globals: ['localStorage'],
@@ -348,10 +347,6 @@ export default defineConfig([
         },
       ],
     },
-  },
-  {
-    files: ['scripts/release/release.mjs'],
-    rules: { 'es-x/no-object-groupby': 'off' },
   },
   {
     files: ['scripts/perf/*.{mjs,mts}'],

@@ -1,6 +1,5 @@
 const isFrontendApp = (path) =>
   (/^(src|tests)\//.test(path) && !/\.mdx?$/.test(path)) ||
-  path === '.github/workflows/frontend-check.yml' ||
   /^(package\.json|pnpm-(lock|workspace)\.yaml|\.npmrc)$/.test(path) ||
   /^(biome|knip|tsconfig(\.[^/]+)?)\.jsonc?$/.test(path) ||
   /^(eslint|vite|vitest)\.config\.[^/]+$/.test(path) ||
