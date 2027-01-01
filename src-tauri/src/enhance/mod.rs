@@ -62,11 +62,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
         verge_http_enabled.unwrap_or(false),
     );
 
-    #[cfg(not(target_os = "windows"))]
     let redir_enabled = verge_arc.verge_redir_enabled.unwrap_or(false);
-
-    #[cfg(target_os = "linux")]
-    let tproxy_enabled = verge_arc.verge_tproxy_enabled.unwrap_or(false);
 
     drop(verge_arc);
     drop(verge);
@@ -80,10 +76,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
             socks_enabled,
             http_enabled,
             enable_external_controller,
-            #[cfg(not(target_os = "windows"))]
             redir_enabled,
-            #[cfg(target_os = "linux")]
-            tproxy_enabled,
         },
         dns_settings,
         tailscale,

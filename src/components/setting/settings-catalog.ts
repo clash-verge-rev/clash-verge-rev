@@ -10,7 +10,6 @@ export interface SettingEntry {
   target?: string
   fallback?: string
   dialog?: string
-  platforms?: readonly string[]
 }
 
 type GroupDefaults = Pick<SettingEntry, 'section' | 'path'> &
@@ -222,11 +221,6 @@ const settingsCatalog: readonly SettingEntry[] = [
     'settings.modals.tun.fields.dnsMode': 'dns mode TUN 虚拟网卡',
     'settings.modals.tun.fields.device': 'device TUN 虚拟网卡',
     'settings.modals.tun.fields.autoRoute': 'auto route TUN 虚拟网卡',
-    'settings.modals.tun.fields.autoRedirect': {
-      aliases: 'auto redirect TUN 虚拟网卡',
-      prerequisite: 'settings.modals.tun.fields.autoRoute',
-      platforms: ['linux'],
-    },
     'settings.modals.tun.fields.strictRoute': 'strict route TUN 虚拟网卡',
     'settings.modals.tun.fields.autoDetectInterface':
       'auto detect interface TUN 虚拟网卡',
@@ -313,11 +307,6 @@ const settingsCatalog: readonly SettingEntry[] = [
     'settings.modals.clashPort.fields.http': 'clash port viewer',
     'settings.modals.clashPort.fields.redir': {
       aliases: 'clash port viewer',
-      platforms: ['macos', 'linux'],
-    },
-    'settings.modals.clashPort.fields.tproxy': {
-      aliases: 'clash port viewer',
-      platforms: ['linux'],
     },
     'settings.modals.clashPort.fields.mixed': 'clash port viewer',
     'settings.modals.clashPort.actions.random': {
@@ -390,10 +379,6 @@ const settingsCatalog: readonly SettingEntry[] = [
     },
   }),
   ...group(clash, {
-    'settings.sections.clash.form.fields.openUwpTool': {
-      aliases: 'open uwp tool ',
-      platforms: ['windows'],
-    },
     'settings.sections.clash.form.fields.updateGeoData': 'update geo data ',
     'settings.sections.clash.form.fields.tunnels.title': 'title ',
   }),
@@ -425,7 +410,6 @@ const settingsCatalog: readonly SettingEntry[] = [
     'settings.components.verge.basic.fields.themeMode': 'theme mode ',
     'settings.components.verge.basic.fields.trayClickEvent': {
       aliases: 'tray click event ',
-      platforms: ['windows', 'macos'],
     },
     'settings.components.verge.basic.fields.copyEnvType': 'copy env type ',
     'settings.components.verge.basic.fields.startPage': 'start page ',
@@ -470,11 +454,9 @@ const settingsCatalog: readonly SettingEntry[] = [
     'settings.components.verge.layout.fields.collapseNavBar': 'collapseNavBar',
     'settings.components.verge.layout.fields.trayIcon': {
       aliases: 'trayIcon',
-      platforms: ['macos'],
     },
     'settings.components.verge.layout.fields.enableTraySpeed': {
       aliases: 'enableTraySpeed',
-      platforms: ['macos'],
     },
     'settings.components.verge.layout.fields.proxyGroupsDisplayMode':
       'proxyGroupsDisplayMode',
@@ -623,14 +605,12 @@ const settingsCatalog: readonly SettingEntry[] = [
 
 export function searchSettings(
   query: string,
-  platform: string,
   translate: (key: TranslationKey) => string,
   english: (key: TranslationKey) => string,
 ) {
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return []
   return settingsCatalog
-    .filter((e) => !e.platforms || e.platforms.includes(platform))
     .map((entry, order) => {
       const names = (
         translate(entry.name) +

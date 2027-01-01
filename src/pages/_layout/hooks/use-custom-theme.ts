@@ -8,7 +8,6 @@ import { useEffect, useMemo } from 'react'
 import { useVerge } from '@/hooks/use-verge'
 import { defaultDarkTheme, defaultTheme } from '@/pages/_theme'
 import { useSetThemeMode, useThemeMode } from '@/services/states'
-import getSystem from '@/utils/get-system'
 
 const CSS_INJECTION_SCOPE_ROOT = '[data-css-injection-root]'
 const CSS_INJECTION_SCOPE_LIMIT =
@@ -136,12 +135,10 @@ export const useCustomTheme = () => {
         console.error(`Failed to set window theme to ${mode}:`, err)
       })
     }
-    if (getSystem() === 'macos') {
-      const background = mode === 'light' ? defaultTheme : defaultDarkTheme
-      appWindow.setBackgroundColor(background.background_color).catch((err) => {
-        console.error('Failed to set window background:', err)
-      })
-    }
+    const background = mode === 'light' ? defaultTheme : defaultDarkTheme
+    appWindow.setBackgroundColor(background.background_color).catch((err) => {
+      console.error('Failed to set window background:', err)
+    })
   }, [mode, appWindow, theme_mode])
 
   const theme = useMemo(() => {

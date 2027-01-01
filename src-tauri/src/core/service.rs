@@ -10,8 +10,8 @@ use crate::{
         owner_identity::current_owner_credentials,
         proxy_control,
         runstate::{
-            CORE_REJECTED_PREFIX, OwnerRecoveryReason, OwnerSample, OwnerStep, OwnerWatch, PendingAction, RUN_STATE,
-            ReadyWaitError, RunState, RunStateEnv, RunStateStore, ServiceHealth,
+            OwnerRecoveryReason, OwnerSample, OwnerStep, OwnerWatch, PendingAction, RUN_STATE, ReadyWaitError,
+            RunState, RunStateEnv, RunStateStore, ServiceHealth,
         },
         tray::Tray,
     },
@@ -39,7 +39,7 @@ use std::{
     process::Command as StdCommand,
     sync::{
         Arc, LazyLock,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -47,46 +47,7 @@ use tokio::{sync::watch, time::Instant};
 
 static OWNER_MONITOR_GENERATION: AtomicU64 = AtomicU64::new(0);
 static ACTIVE_SERVICE_SESSION: Mutex<Option<ActiveServiceSession>> = Mutex::new(None);
-static PENDING_SERVICE_FALLBACK_NOTICE: Mutex<Option<String>> = Mutex::new(None);
-static PENDING_SERVICE_REPAIR_NOTICE: AtomicBool = AtomicBool::new(false);
 static PENDING_SERVICE_OWNER_NOTICE: Mutex<Option<String>> = Mutex::new(None);
-
-/// Why the Service was unavailable when the core fell back to Sidecar.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
-#[serde(tag = "kind", content = "reason", rename_all = "camelCase")]
-pub enum ServiceFallbackNotice {
-    Unavailable,
-    CoreRejected(String),
-    NotAutoStarted,
-}
-
-const SERVICE_NOT_AUTO_STARTED: &str = "the Windows service is stopped and no longer starts with Windows";
-
-pub(crate) fn is_not_auto_started(reason: &str) -> bool {
-    // Detection prefixes its own context to the reason.
-    reason.contains(SERVICE_NOT_AUTO_STARTED)
-}
-
-#[cfg(target_os = "windows")]
-pub(crate) fn notify_service_fallback(reason: &str) {
-    *PENDING_SERVICE_FALLBACK_NOTICE.lock() = Some(reason.to_owned());
-    Handle::notice(NoticeStatus::ServiceCoreSidecarFallback, "");
-}
-
-pub(crate) fn take_service_fallback_notice() -> Option<ServiceFallbackNotice> {
-    let reason = PENDING_SERVICE_FALLBACK_NOTICE.lock().take()?;
-    Some(if reason.starts_with(CORE_REJECTED_PREFIX) {
-        ServiceFallbackNotice::CoreRejected(reason)
-    } else if is_not_auto_started(&reason) {
-        ServiceFallbackNotice::NotAutoStarted
-    } else {
-        ServiceFallbackNotice::Unavailable
-    })
-}
-
-pub(crate) fn take_service_repair_notice() -> bool {
-    PENDING_SERVICE_REPAIR_NOTICE.swap(false, Ordering::Relaxed)
-}
 
 pub(crate) fn take_service_owner_notice() -> Option<String> {
     PENDING_SERVICE_OWNER_NOTICE.lock().take()
@@ -250,7 +211,6 @@ impl ServiceStatus {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn path_entry_exists_without_follow(path: &Path) -> std::io::Result<bool> {
     match std::fs::symlink_metadata(path) {
         Ok(_) => Ok(true),
@@ -259,7 +219,6 @@ fn path_entry_exists_without_follow(path: &Path) -> std::io::Result<bool> {
     }
 }
 
-#[cfg(target_os = "macos")]
 static MACOS_SERVICE_INSTALL_MARKERS: LazyLock<Vec<String>> = LazyLock::new(|| {
     vec![
         format!(
@@ -275,7 +234,6 @@ static MACOS_SERVICE_INSTALL_MARKERS: LazyLock<Vec<String>> = LazyLock::new(|| {
     ]
 });
 
-#[cfg(target_os = "macos")]
 fn macos_service_install_marker_exists() -> std::io::Result<bool> {
     for marker in MACOS_SERVICE_INSTALL_MARKERS.iter() {
         if path_entry_exists_without_follow(Path::new(&marker))? {
@@ -285,96 +243,16 @@ fn macos_service_install_marker_exists() -> std::io::Result<bool> {
     Ok(false)
 }
 
-#[cfg(windows)]
-fn open_registered_service() -> Result<Option<windows_service::service::Service>> {
-    use windows_service::{
-        Error as WindowsServiceError,
-        service::ServiceAccess,
-        service_manager::{ServiceManager as WindowsServiceManager, ServiceManagerAccess},
-    };
-
-    const ERROR_SERVICE_DOES_NOT_EXIST: i32 = 1060;
-    let manager = WindowsServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
-    match manager.open_service(
-        clash_verge_service_ipc::WINDOWS_SERVICE_NAME,
-        ServiceAccess::QUERY_STATUS | ServiceAccess::QUERY_CONFIG,
-    ) {
-        Ok(service) => Ok(Some(service)),
-        Err(WindowsServiceError::Winapi(error)) if error.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST) => {
-            Ok(None)
-        }
-        Err(error) => Err(error).context("failed to inspect Windows service registration"),
-    }
-}
-
-#[cfg(windows)]
-pub(crate) fn trusted_service_evidence() -> Result<bool> {
-    Ok(open_registered_service()?.is_some())
-}
-
-/// Why IPC cannot succeed until the service is started again, if it cannot. A starting service,
-/// or an AutoStart one the SCM has yet to start this boot, is left to the IPC retries.
-#[cfg(windows)]
-pub(crate) fn service_stop_reason() -> Result<Option<&'static str>> {
-    use windows_service::service::{ServiceExitCode, ServiceStartType, ServiceState};
-
-    const ERROR_SERVICE_NEVER_STARTED: u32 = 1077;
-    const NOT_RUNNING: &str = "the Windows service is not running";
-    let Some(service) = open_registered_service()? else {
-        return Ok(Some(NOT_RUNNING));
-    };
-    let status = service
-        .query_status()
-        .context("failed to query Windows service status")?;
-    if status.current_state != ServiceState::Stopped {
-        return Ok(None);
-    }
-    if service
-        .query_config()
-        .context("failed to query Windows service configuration")?
-        .start_type
-        != ServiceStartType::AutoStart
-    {
-        return Ok(Some(SERVICE_NOT_AUTO_STARTED));
-    }
-    Ok((status.exit_code != ServiceExitCode::Win32(ERROR_SERVICE_NEVER_STARTED)).then_some(NOT_RUNNING))
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) fn trusted_service_evidence() -> Result<bool> {
-    // Without systemd, the installer registers an OpenRC script instead of a unit.
-    if !Path::new("/run/systemd/system").exists() && Path::new("/run/openrc").exists() {
-        return Ok(Path::new("/etc/init.d")
-            .join(clash_verge_service_ipc::SERVICE_SLUG)
-            .exists());
-    }
-    let unit = format!("{}.service", clash_verge_service_ipc::SERVICE_SLUG);
-    let output = StdCommand::new("systemctl")
-        .args(["show", "--property=LoadState", "--value", &unit])
-        .output()
-        .context("failed to inspect systemd service registration")?;
-    if !output.status.success() {
-        bail!(
-            "systemd service registration probe failed with status {}",
-            output.status
-        );
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim() != "not-found")
-}
-
-#[cfg(target_os = "macos")]
 pub(crate) fn trusted_service_evidence() -> Result<bool> {
     macos_service_install_marker_exists().context("failed to inspect launchd service registration")
 }
 
 pub struct ServiceManager;
 
-#[cfg(target_os = "macos")]
 fn escape_osascript_double_quoted_string(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-#[cfg(target_os = "macos")]
 fn shell_single_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', r"'\''"))
 }
@@ -387,34 +265,6 @@ fn uninstaller_tool_path(packaged_path: impl FnOnce() -> Result<PathBuf>) -> Res
     Ok(uninstall_path)
 }
 
-#[cfg(target_os = "windows")]
-pub(super) fn run_maybe_elevated(program: &Path, hide_window: bool) -> Result<std::process::ExitStatus> {
-    use deelevate::{PrivilegeLevel, Token};
-    use runas::Command as RunasCommand;
-    use std::os::windows::process::CommandExt as _;
-
-    let token = Token::with_current_process()?;
-    let level = token.privilege_level()?;
-    let status = match level {
-        PrivilegeLevel::NotPrivileged => {
-            let mut command = RunasCommand::new(program);
-            if hide_window {
-                command.show(false);
-            }
-            command.status()?
-        }
-        _ => {
-            let mut command = StdCommand::new(program);
-            if hide_window {
-                // 0x08000000 is CREATE_NO_WINDOW, the direct counterpart of runas's show(false).
-                command.creation_flags(0x08000000);
-            }
-            command.status()?
-        }
-    };
-    Ok(status)
-}
-
 fn ensure_uninstall_success(status: &std::process::ExitStatus) -> Result<()> {
     if !status.success() {
         bail!(
@@ -425,65 +275,6 @@ fn ensure_uninstall_success(status: &std::process::ExitStatus) -> Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "windows")]
-fn uninstall_service() -> Result<()> {
-    logging!(info, Type::Service, "uninstall service");
-
-    let uninstall_path =
-        uninstaller_tool_path(|| Ok(dirs::service_path()?.with_file_name("clash-verge-service-uninstall.exe")))?;
-
-    let status = run_maybe_elevated(&uninstall_path, true)?;
-    ensure_uninstall_success(&status)
-}
-
-#[cfg(target_os = "linux")]
-fn uninstall_service() -> Result<()> {
-    logging!(info, Type::Service, "uninstall service");
-
-    let uninstall_path = uninstaller_tool_path(|| {
-        Ok(tauri::utils::platform::current_exe()?.with_file_name("clash-verge-service-uninstall"))
-    })?;
-
-    let elevator = crate::utils::help::linux_elevator();
-    let status = if linux_running_as_root() {
-        StdCommand::new(&uninstall_path).status()?
-    } else {
-        let result = StdCommand::new(&elevator)
-            .arg("--disable-internal-agent")
-            .arg(&uninstall_path)
-            .status()?;
-
-        if !result.success() && elevator.contains("pkexec") {
-            logging!(
-                warn,
-                Type::Service,
-                "pkexec failed with code {}, falling back to sudo",
-                result.code().unwrap_or(-1)
-            );
-            StdCommand::new("sudo").arg(&uninstall_path).status()?
-        } else {
-            result
-        }
-    };
-    logging!(
-        info,
-        Type::Service,
-        "uninstall status code:{}",
-        status.code().unwrap_or(-1)
-    );
-
-    ensure_uninstall_success(&status)
-}
-
-#[cfg(target_os = "linux")]
-fn linux_running_as_root() -> bool {
-    use crate::core::handle;
-    use tauri_plugin_clash_verge_sysinfo::is_current_app_handle_admin;
-    let app_handle = handle::Handle::app_handle();
-    is_current_app_handle_admin(app_handle)
-}
-
-#[cfg(target_os = "macos")]
 fn uninstall_service() -> Result<()> {
     logging!(info, Type::Service, "uninstall service");
 
@@ -521,14 +312,8 @@ fn install_service() -> Result<()> {
 
 fn invoke_service_install(cores: &[clash_verge_service_ipc::management::CoreSource], core_only: bool) -> Result<()> {
     let name = format!("clash-verge-service-install{}", std::env::consts::EXE_SUFFIX);
-    #[cfg(target_os = "linux")]
-    let installer = tauri::utils::platform::current_exe()?.with_file_name(&name);
-    #[cfg(not(target_os = "linux"))]
     let installer = dirs::service_path()?.with_file_name(&name);
-    #[cfg(unix)]
     let gid = Some(tauri_plugin_clash_verge_sysinfo::current_gid());
-    #[cfg(windows)]
-    let gid = None;
     clash_verge_service_ipc::management::install(
         &installer,
         cores,
@@ -735,11 +520,6 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
             response.code,
             err_msg
         );
-        #[cfg(target_os = "windows")]
-        if response.code == ServiceErrorCode::InvalidInstallLocation as u16 {
-            PENDING_SERVICE_REPAIR_NOTICE.store(true, Ordering::Relaxed);
-            Handle::notice(NoticeStatus::ServiceCoreRepairRequired, "");
-        }
         if response.code == ServiceErrorCode::AppDataRootNotOwned as u16 {
             *PENDING_SERVICE_OWNER_NOTICE.lock() = app_data_owner_command(&credentials);
             Handle::notice(NoticeStatus::ServiceCoreAppDataNotOwned, "");
@@ -772,8 +552,6 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
     // PAC follows the Running Mode; the caller opens it via `core_started(Service)`.
     start_owner_monitor();
     tracing::Span::current().record("outcome", "started");
-    PENDING_SERVICE_FALLBACK_NOTICE.lock().take();
-    PENDING_SERVICE_REPAIR_NOTICE.store(false, Ordering::Relaxed);
     PENDING_SERVICE_OWNER_NOTICE.lock().take();
     logging!(
         info,
@@ -1450,9 +1228,9 @@ struct OwnerRecoveryPolicy {
 
 /// The macOS proxy is machine-wide and only the helper may write it, for the session it still
 /// honours; a displaced or unreachable owner must leave it alone.
-const fn owner_recovery_policy(reason: OwnerRecoveryReason, is_macos: bool) -> OwnerRecoveryPolicy {
+const fn owner_recovery_policy(reason: OwnerRecoveryReason) -> OwnerRecoveryPolicy {
     OwnerRecoveryPolicy {
-        reset_system_proxy: !is_macos || matches!(reason, OwnerRecoveryReason::SameOwnerFailure),
+        reset_system_proxy: matches!(reason, OwnerRecoveryReason::SameOwnerFailure),
     }
 }
 
@@ -1675,7 +1453,7 @@ async fn recover_after_owner_loss_while_locked(reason: OwnerRecoveryReason) {
     );
     mark_service_unavailable_after_owner_loss(&RUN_STATE, reason);
     proxy_control::stop_guard().await;
-    let policy = owner_recovery_policy(reason, cfg!(target_os = "macos"));
+    let policy = owner_recovery_policy(reason);
     // Clear while still in Service mode with the session: on macOS it routes through the helper.
     if policy.reset_system_proxy {
         clear_proxy_after_owner_loss().await;
@@ -2004,10 +1782,9 @@ mod tests {
             OwnerRecoveryReason::TransportFailure,
         ] {
             assert_eq!(
-                owner_recovery_policy(reason, true).reset_system_proxy,
+                owner_recovery_policy(reason).reset_system_proxy,
                 reason == OwnerRecoveryReason::SameOwnerFailure
             );
-            assert!(owner_recovery_policy(reason, false).reset_system_proxy);
         }
 
         let generation = AtomicU64::new(7);
@@ -2152,7 +1929,6 @@ mod tests {
         ));
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn legacy_socket_alone_is_not_install_evidence() {
         assert!(

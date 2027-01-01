@@ -109,7 +109,6 @@
           "external": "外部制御",
           "webUI": "Webインターフェース",
           "clashCore": "Clashコア",
-          "openUwpTool": "UWPツールを開く",
           "updateGeoData": "GeoDataを更新",
           "tunnels": {
             "title": "トンネル管理",
@@ -141,8 +140,7 @@
         "tooltips": {
           "networkInterface": "ネットワークインターフェース",
           "unifiedDelay": "統一遅延を有効にすると、2回の遅延テストが行われ、接続ハンドシェイクなどによる異なるタイプのノードの遅延差を解消します。",
-          "logLevel": "ログディレクトリのServiceフォルダ内のコアログファイルにのみ適用されます。",
-          "openUwpTool": "Windows 8以降では、UWPアプリケーション（Microsoft Storeなど）がローカルホストのネットワークサービスに直接アクセスすることが制限されています。このツールを使用すると、この制限を回避できます。"
+          "logLevel": "ログディレクトリのServiceフォルダ内のコアログファイルにのみ適用されます。"
         },
         "options": {
           "logLevel": {
@@ -284,8 +282,7 @@
         "mixed": "混合プロキシポート",
         "socks": "SOCKSプロキシポート",
         "http": "HTTP(S)プロキシポート",
-        "redir": "Redir透明プロキシポート",
-        "tproxy": "TPROXY透明プロキシポート"
+        "redir": "Redir透明プロキシポート"
       },
       "actions": {
         "random": "ランダムポート"
@@ -554,13 +551,11 @@
         "autoDetectInterface": "トラフィックの出口インターフェースを自動選択",
         "dnsHijack": "DNSハイジャック",
         "dnsMode": "DNSモード",
-        "mtu": "最大転送単位",
-        "autoRedirect": "Auto Redirect"
+        "mtu": "最大転送単位"
       },
       "tooltips": {
         "dnsHijack": "Please use , to separate multiple DNS servers",
-        "dnsMode": "macOS で Fake-IP DNS が有効な場合、Auto は native を使用します。hijack には Windows で厳格なルートまたは Linux で Auto Redirect が必要です",
-        "autoRedirect": "Automatically configures nftables/iptables TCP redirects"
+        "dnsMode": "macOS で Fake-IP DNS が有効な場合、Auto は native を使用します。hijack には Windows で厳格なルートまたは Linux で Auto Redirect が必要です"
       },
       "messages": {
         "applied": "設定が適用されました",
@@ -734,8 +729,7 @@
         "directFallback": "システムプロキシの設定に失敗したため、直接接続に戻しました。",
         "guardStopped": "システムプロキシガードが連続して失敗したため停止しました。システムプロキシは自動的に維持されなくなりました。",
         "sidecarWhileServiceReady": "システムプロキシを設定できませんでした: Clash Verge サービスは準備できていますが、コアはまだ Sidecar で動作しています。コアを再起動するとサービスモードに切り替わります。",
-        "coreNotReady": "コアが実行されていないため、システムプロキシを有効にできませんでした。コアを起動する（または Clash Verge サービスをインストール／修復する）してから再試行してください。",
-        "systemCallFailed": "Windows のシステムコールが失敗したため、システムプロキシを書き込めませんでした。多くは一時的な問題です。再試行してください。"
+        "coreNotReady": "コアが実行されていないため、システムプロキシを有効にできませんでした。コアを起動する（または Clash Verge サービスをインストール／修復する）してから再試行してください。"
       }
     },
     "notifications": {
@@ -751,10 +745,8 @@
       "clashService": {
         "appDataNotOwned": "サービスがコアの起動を拒否しました。ディスク上のアプリデータフォルダーの所有者が現在のアカウントではありません（ホームフォルダーが外付けドライブにある場合によく起こります）。サービスを修復しても解決しません。ターミナルで次のコマンドを実行してから、アプリを再起動してください：",
         "installSuccess": "サービスのインストールに成功しました。",
-        "permissionFallback": "{{reason}} 通常モード（Sidecar）に切り替えました。TUN には管理者権限が必要です。手順に従って修復しサービスを再インストールするか、サービスをインストールせずにアプリを管理者として実行してください。",
         "permissionWritableReason": "一般アカウントがコアファイルまたは上位フォルダーを変更できるため、サービスは高い権限での実行を拒否しました。",
         "permissionRejectedReason": "コアファイルとフォルダーを高い権限で安全に実行できるか確認できませんでした。",
-        "permissionRepairGuide": "修復方法を見る",
         "sidecarFallback": "サービスでコアを起動できなかったため、Sidecar モードで動作を継続しています。サービスは引き続き利用できません。",
         "uninstallSuccess": "サービスのアンインストールに成功しました。"
       },

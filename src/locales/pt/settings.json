@@ -109,7 +109,6 @@
           "external": "Externo",
           "webUI": "Web UI",
           "clashCore": "Núcleo do Clash",
-          "openUwpTool": "Abrir ferramenta UWP",
           "updateGeoData": "Atualizar GeoData",
           "tunnels": {
             "title": "Gerenciamento de Túneis",
@@ -141,8 +140,7 @@
         "tooltips": {
           "networkInterface": "Interface de Rede",
           "unifiedDelay": "Com o atraso unificado ativado, dois testes de atraso são realizados para eliminar as diferenças de atraso entre diferentes tipos de nós causadas por handshakes de conexão, etc.",
-          "logLevel": "Este parâmetro é válido apenas para os arquivos de log do núcleo na pasta Service do diretório de logs",
-          "openUwpTool": "Desde o Windows 8, os aplicativos UWP (como a Microsoft Store) são impedidos de acessar diretamente os serviços de rede do host local, e esta ferramenta pode ser usada para contornar essa restrição"
+          "logLevel": "Este parâmetro é válido apenas para os arquivos de log do núcleo na pasta Service do diretório de logs"
         },
         "options": {
           "logLevel": {
@@ -284,8 +282,7 @@
         "mixed": "Porta Mista",
         "socks": "Porta Socks",
         "http": "Porta Http(s)",
-        "redir": "Porta Redir",
-        "tproxy": "Porta Tproxy"
+        "redir": "Porta Redir"
       },
       "actions": {
         "random": "Porta Aleatória"
@@ -554,13 +551,11 @@
         "autoDetectInterface": "Detectar Interface Automaticamente",
         "dnsHijack": "Sequestro de DNS",
         "dnsMode": "Modo DNS",
-        "mtu": "Unidade Máxima de Transmissão",
-        "autoRedirect": "Redirecionamento Automático"
+        "mtu": "Unidade Máxima de Transmissão"
       },
       "tooltips": {
         "dnsHijack": "Use , para separar vários servidores DNS",
-        "dnsMode": "No macOS, Auto usa native quando o DNS Fake-IP está ativado; hijack requer Rota Estrita no Windows ou Redirecionamento Automático no Linux",
-        "autoRedirect": "Configura automaticamente os redirecionamentos TCP do nftables/iptables"
+        "dnsMode": "No macOS, Auto usa native quando o DNS Fake-IP está ativado; hijack requer Rota Estrita no Windows ou Redirecionamento Automático no Linux"
       },
       "messages": {
         "applied": "Configurações Aplicadas",
@@ -734,8 +729,7 @@
         "directFallback": "Falha ao definir o proxy do sistema; o tráfego foi revertido para conexão direta.",
         "guardStopped": "A proteção do proxy do sistema parou após falhar várias vezes ao executar. O proxy do sistema não está mais sendo mantido.",
         "sidecarWhileServiceReady": "Não foi possível definir o proxy do sistema porque o núcleo ainda está em execução como Sidecar, embora o serviço do Clash Verge esteja pronto. Reinicie o núcleo para mudar para o modo serviço.",
-        "coreNotReady": "Não foi possível ativar o proxy do sistema porque o núcleo não está em execução. Inicie o núcleo (ou instale/repare o serviço do Clash Verge) e tente novamente.",
-        "systemCallFailed": "Não foi possível gravar o proxy do sistema porque uma chamada de sistema do Windows falhou. Geralmente é temporário, então tente novamente."
+        "coreNotReady": "Não foi possível ativar o proxy do sistema porque o núcleo não está em execução. Inicie o núcleo (ou instale/repare o serviço do Clash Verge) e tente novamente."
       }
     },
     "notifications": {
@@ -751,10 +745,8 @@
       "clashService": {
         "appDataNotOwned": "O serviço se recusou a iniciar o núcleo porque, no disco, a pasta de dados do aplicativo não pertence à sua conta (comum quando a pasta pessoal está em um disco externo). Reparar o serviço não resolverá isso. Execute este comando em um terminal e reinicie o aplicativo:",
         "installSuccess": "Serviço Instalado com Sucesso",
-        "permissionFallback": "{{reason}} Mudou para o modo normal (Sidecar); o TUN requer privilégios de administrador. Siga o guia para corrigir e reinstalar o serviço. Se preferir não corrigir ou não souber como, execute o aplicativo como administrador sem instalar o serviço.",
         "permissionWritableReason": "Contas comuns podem modificar os arquivos do núcleo ou uma pasta superior, então o serviço se recusou a executar o núcleo com privilégios elevados.",
         "permissionRejectedReason": "O serviço não conseguiu confirmar que os arquivos e pastas do núcleo são seguros para execução com privilégios elevados.",
-        "permissionRepairGuide": "Ver instruções de reparo",
         "sidecarFallback": "O serviço não conseguiu iniciar o núcleo. Mudou para o modo Sidecar; o serviço continua indisponível.",
         "uninstallSuccess": "Serviço Desinstalado com Sucesso"
       },

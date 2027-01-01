@@ -32,14 +32,12 @@ use tauri::{
 use tristr::alias::String;
 
 mod menu_def;
-#[cfg(target_os = "macos")]
 mod speed_task;
 use menu_def::{MenuIds, MenuTexts};
 
 // TODO: 是否需要将可变菜单抽离存储起来，后续直接更新对应菜单实例，无需重新创建菜单(待考虑)
 
 /// macOS scales tray images down to 22pt; pad the height so the artwork itself is drawn at 20pt.
-#[cfg(target_os = "macos")]
 fn tray_image(bytes: &[u8]) -> tauri::Result<Image<'static>> {
     const IMAGE_POINTS: u32 = 22;
     const ARTWORK_POINTS: u32 = 20;
@@ -52,11 +50,6 @@ fn tray_image(bytes: &[u8]) -> tauri::Result<Image<'static>> {
     rgba.extend_from_slice(image.rgba());
     rgba.resize(row * height as usize, 0);
     Ok(Image::new_owned(rgba, image.width(), height))
-}
-
-#[cfg(not(target_os = "macos"))]
-fn tray_image(bytes: &[u8]) -> tauri::Result<Image<'static>> {
-    Image::from_bytes(bytes)
 }
 
 type ProxyMenuItem = (Option<Submenu<Wry>>, Vec<Box<dyn IsMenuItem<Wry>>>);
@@ -91,7 +84,6 @@ enum IconKind {
 
 pub struct Tray {
     limiter: SystemLimiter,
-    #[cfg(target_os = "macos")]
     speed_controller: speed_task::TraySpeedController,
 }
 
@@ -128,20 +120,14 @@ impl TrayState {
 
     #[allow(clippy::missing_const_for_fn)]
     fn default_icon(verge: &IVerge, kind: IconKind) -> Cow<'_, [u8]> {
-        #[cfg(target_os = "macos")]
-        {
-            let is_mono = verge.tray_icon.as_deref().unwrap_or("monochrome") == "monochrome";
-            if is_mono {
-                return match kind {
-                    IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-mono.ico")),
-                    IconKind::SysProxy => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-sys-mono-new.ico")),
-                    IconKind::Tun => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-tun-mono-new.ico")),
-                };
-            }
+        let is_mono = verge.tray_icon.as_deref().unwrap_or("monochrome") == "monochrome";
+        if is_mono {
+            return match kind {
+                IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-mono.ico")),
+                IconKind::SysProxy => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-sys-mono-new.ico")),
+                IconKind::Tun => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-tun-mono-new.ico")),
+            };
         }
-
-        #[cfg(not(target_os = "macos"))]
-        let _ = verge;
 
         match kind {
             IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon.ico")),
@@ -156,7 +142,6 @@ impl Default for Tray {
     fn default() -> Self {
         Self {
             limiter: Limiter::new(Duration::from_millis(TRAY_CLICK_DEBOUNCE_MS), SystemClock),
-            #[cfg(target_os = "macos")]
             speed_controller: speed_task::TraySpeedController::new(),
         }
     }
@@ -297,14 +282,11 @@ impl Tray {
         let icon_bytes = TrayState::get_tray_icon(verge).await;
 
         let icon = Some(tray_image(&icon_bytes)?);
-        #[cfg(target_os = "macos")]
         let result = if verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome") {
             tray.set_icon_templated(icon)
         } else {
             tray.set_icon(icon)
         };
-        #[cfg(not(target_os = "macos"))]
-        let result = tray.set_icon(icon);
         logging_error!(Type::Tray, result);
 
         Ok(())
@@ -376,7 +358,6 @@ impl Tray {
         let app_handle = handle::Handle::app_handle();
         self.update_menu_internal(app_handle, false).await?;
         self.update_icon(&verge).await?;
-        #[cfg(target_os = "macos")]
         self.update_speed_task(verge.enable_tray_speed.unwrap_or(false));
         self.update_tooltip().await?;
         Ok(())
@@ -396,19 +377,13 @@ impl Tray {
         let icon = tray_image(&icon_bytes)?;
 
         let builder = TrayIconBuilder::with_id(TRAY_ID);
-        #[cfg(target_os = "macos")]
         let builder = if verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome") {
             builder.icon_templated(icon)
         } else {
             builder.icon(icon)
         };
-        #[cfg(not(target_os = "macos"))]
-        let builder = builder.icon(icon);
 
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
         let show_menu_on_left_click = verge.tray_event.as_ref().is_some_and(|v| v == "tray_menu");
-
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
         let builder = builder.show_menu_on_left_click(show_menu_on_left_click);
 
         let tray = builder.build(app_handle)?;
@@ -425,7 +400,6 @@ impl Tray {
         allow
     }
 
-    #[cfg(target_os = "macos")]
     pub fn update_speed_task(&self, enable_tray_speed: bool) {
         self.speed_controller.update_task(enable_tray_speed);
     }
@@ -437,13 +411,7 @@ fn create_hotkeys(hotkeys: &Option<Vec<String>>) -> HashMap<&str, &str> {
             .filter_map(|item| {
                 let mut parts = item.split(',');
                 match (parts.next(), parts.next()) {
-                    (Some(func), Some(key)) => {
-                        // 托盘菜单的 `accelerator` 在 Linux/Windows 下不支持小键盘按键，Windows 下也不支持 Win 键（前端上报为 `CMD`）
-                        let uppercase_key = key.to_uppercase();
-                        let unsupported =
-                            uppercase_key.contains("NUMPAD") || (cfg!(windows) && uppercase_key.contains("CMD"));
-                        if unsupported { None } else { Some((func, key)) }
-                    }
+                    (Some(func), Some(key)) => Some((func, key)),
                     _ => None,
                 }
             })
@@ -807,10 +775,7 @@ fn build_tray_menu(
         ],
     )?;
 
-    let quit_accelerator = hotkeys.get("quit").copied();
-
-    #[cfg(target_os = "macos")]
-    let quit_accelerator = quit_accelerator.or(Some("Cmd+Q"));
+    let quit_accelerator = hotkeys.get("quit").copied().or(Some("Cmd+Q"));
 
     let quit = &MenuItem::with_id(app_handle, MenuIds::EXIT, &texts.exit, true, quit_accelerator)?;
 
@@ -864,11 +829,7 @@ fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
         return;
     }
 
-    const CLICK_STATE: MouseButtonState = if cfg!(target_os = "linux") {
-        MouseButtonState::Up
-    } else {
-        MouseButtonState::Down
-    };
+    const CLICK_STATE: MouseButtonState = MouseButtonState::Down;
     if let TrayIconEvent::Click {
         button: MouseButton::Left,
         button_state: CLICK_STATE,
@@ -881,11 +842,7 @@ fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
         }
 
         AsyncHandler::spawn(|| async move {
-            let configured_event = if cfg!(target_os = "linux") {
-                None
-            } else {
-                Config::verge().await.data_arc().tray_event.clone()
-            };
+            let configured_event = Config::verge().await.data_arc().tray_event.clone();
             let verge_tray_event = configured_event.as_deref().unwrap_or("main_window");
             let verge_tray_action = TrayAction::from(verge_tray_event);
             logging!(debug, Type::Tray, "tray event: {verge_tray_action:?}");

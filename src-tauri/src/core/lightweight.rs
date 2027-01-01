@@ -202,7 +202,6 @@ pub async fn exit_lightweight_mode() -> bool {
     true
 }
 
-#[cfg(target_os = "macos")]
 pub async fn add_light_weight_timer() {
     let generation = TIMER_GENERATION.load(Ordering::Acquire);
     if auto_light_weight_is_enabled().await {

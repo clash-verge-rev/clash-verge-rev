@@ -193,41 +193,6 @@
   }
 }
 
-.linux,
-.windows,
-.unknown {
-  &.layout {
-    .the_titlebar {
-      width: 100%;
-      display: flex;
-      justify-content: flex-end;
-      padding: 10px;
-      box-sizing: border-box;
-      height: 36px;
-      border-bottom: 1px solid var(--divider-color);
-
-      &-drag-region {
-        align-self: stretch;
-        flex: 1 1 auto;
-      }
-    }
-
-    .layout-content__left .the-logo {
-      flex: 1 0 58px;
-      margin-top: 10px;
-      margin-left: 10px;
-      padding-top: 5px;
-      padding-left: 10px;
-      padding-right: 20px;
-      padding-bottom: 16px;
-    }
-
-    .layout-content__right .the-content {
-      top: 5px;
-    }
-  }
-}
-
 .macos {
   &.layout {
     .the_titlebar {

@@ -1,14 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
-import {
-  getCoreStartupError,
-  takeDnsOverrideNotice,
-  takeServiceFallbackNotice,
-  takeServiceRepairNotice,
-} from '@/services/cmds'
+import { getCoreStartupError, takeDnsOverrideNotice } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 import { revalidateQueries } from '@/services/query-client'
-import { requestService } from '@/services/service-request'
 import { unknownRunState } from '@/services/unknown-run-state'
 import type { AppStoreAction } from '@/store/app-state'
 
@@ -25,8 +19,6 @@ vi.mock('@/services/cmds', () => ({
   takeCoreFallbackNotice: vi.fn().mockResolvedValue(false),
   takeDiscardedKeysNotice: vi.fn().mockResolvedValue(null),
   takeDnsOverrideNotice: vi.fn().mockResolvedValue(false),
-  takeServiceFallbackNotice: vi.fn().mockResolvedValue(null),
-  takeServiceRepairNotice: vi.fn().mockResolvedValue(false),
   takeServiceOwnerNotice: vi.fn().mockResolvedValue(null),
 }))
 vi.mock('@/services/service-request', () => ({ requestService: vi.fn() }))
@@ -162,39 +154,4 @@ it('drains a DNS notice after listeners mount without duplicating its live event
     'settings.modals.dns.protection.autoDisabled',
   )
   expect(revalidateQueries).toHaveBeenCalledWith([['getVergeConfig']])
-})
-
-it('offers service reinstallation for a startup path refusal even before listeners mount', async () => {
-  vi.mocked(takeServiceRepairNotice)
-    .mockResolvedValueOnce(true)
-    .mockResolvedValue(false)
-
-  const bus = await mountBus()
-
-  bus.onSubscribed()
-  bus.handlers['verge://notice-message'](['service_core::repair_required', ''])
-  await flush()
-
-  expect(requestService).toHaveBeenCalledExactlyOnceWith({
-    reason: 'serviceLocationRefused',
-  })
-})
-
-it('explains a startup core rejection instead of the generic fallback notice', async () => {
-  const reason =
-    'approved core was rejected: core path "C:\\" has an untrusted write ACE'
-  vi.mocked(takeServiceFallbackNotice)
-    .mockResolvedValueOnce({ kind: 'coreRejected', reason })
-    .mockResolvedValue(null)
-
-  const bus = await mountBus()
-  bus.onSubscribed()
-  bus.handlers['verge://notice-message'](['service_core::sidecar_fallback', ''])
-  await flush()
-
-  expect(showNotice.warning).toHaveBeenCalledExactlyOnceWith(
-    'settings.feedback.notifications.clashService.permissionFallback',
-    { reason },
-    0,
-  )
 })

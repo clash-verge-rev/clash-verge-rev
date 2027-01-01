@@ -9,9 +9,6 @@ use clash_verge_logging::{Type, logging};
 use std::sync::mpsc::RecvTimeoutError;
 use tokio::time::Duration;
 
-#[cfg(target_os = "windows")]
-const SESSION_ENDING_STOP_TIMEOUT: Duration = Duration::from_secs(2);
-#[cfg(not(target_os = "windows"))]
 const SESSION_ENDING_STOP_TIMEOUT: Duration = Duration::from_secs(3);
 
 // Backstop for when the cleanup's own deadlines cannot fire.
@@ -150,7 +147,6 @@ async fn clean_session_ending_best_effort() {
     );
 }
 
-#[cfg(target_os = "macos")]
 pub async fn hide() {
     crate::core::lightweight::add_light_weight_timer().await;
 

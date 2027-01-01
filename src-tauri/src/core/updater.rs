@@ -150,16 +150,6 @@ pub fn is_build_to_stable(current: &str, remote: &str) -> bool {
     !build.is_empty() && !base.contains('-') && base == remote.trim_start_matches('v')
 }
 
-#[cfg(target_os = "windows")]
-fn nsis_language_id(app_language: &str) -> &'static str {
-    match app_language {
-        "zh" | "zhtw" => "2052", // SimpChinese
-        "ru" => "1049",          // Russian
-        "vi" => "1066",          // Vietnamese
-        _ => "1033",             // English
-    }
-}
-
 /// Same wire shape as the updater plugin's JS `DownloadEvent`, plus `Installing` when the
 /// install starts.
 #[derive(Clone, Serialize, specta::Type)]
@@ -181,9 +171,6 @@ const MIRRORS: [&str; 2] = ["https://update.hwdns.net/", "https://gh-proxy.org/"
 /// A source delivering less than this per window is dropped for the next one.
 const MIN_PROGRESS: u64 = 1024 * 1024;
 const PROGRESS_WINDOW: Duration = Duration::from_secs(30);
-#[cfg(target_os = "windows")]
-const INSTALL_TIMEOUT: Duration = Duration::from_secs(30);
-#[cfg(not(target_os = "windows"))]
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(120);
 
 fn download_sources(url: &tauri::Url) -> Vec<tauri::Url> {
@@ -261,22 +248,13 @@ async fn download_from(
 }
 
 impl SilentUpdater {
-    /// Checks the server; Windows receives `/LANG` to suppress the NSIS language dialog,
-    /// see `packages/windows/installer.nsi`.
+    /// Checks the server for an available update.
     async fn check(app_handle: &tauri::AppHandle) -> Result<Option<Update>> {
-        let updater_builder = app_handle.updater_builder();
-        #[cfg(target_os = "windows")]
-        let updater_builder = {
-            let verge_lang = Config::verge().await.latest_arc().language.clone();
-            let lang_id = nsis_language_id(&clash_verge_i18n::current_language(verge_lang.as_deref()));
-            updater_builder.installer_arg(format!("/LANG={lang_id}"))
-        };
-        Ok(updater_builder.build()?.check().await?)
+        Ok(app_handle.updater_builder().build()?.check().await?)
     }
 
     /// Installs verified bytes, dropping the cache first so a failure leaves nothing to
-    /// re-trigger. A timeout abandons the await, not the detached install task; a successful
-    /// Windows install exits the process inside the plugin (#2558).
+    /// re-trigger. A timeout abandons the await, not the detached install task.
     async fn install(update: Update, bytes: Vec<u8>, guard: tokio::sync::MutexGuard<'static, ()>) -> Result<()> {
         Self::delete_cache().await;
         let install = tokio::task::spawn_blocking(move || {

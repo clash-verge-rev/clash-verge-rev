@@ -80,7 +80,6 @@ export const commands = {
   getProxyView: () => __TAURI_INVOKE<ProxyViewV1_Serialize>('get_proxy_view'),
   getRuntimeYaml: () => __TAURI_INVOKE<string>('get_runtime_yaml'),
   getRuntimeLogs: () => __TAURI_INVOKE<RuntimeLogs>('get_runtime_logs'),
-  invokeUwpTool: () => __TAURI_INVOKE<null>('invoke_uwp_tool'),
   copyClashEnv: () => __TAURI_INVOKE<null>('copy_clash_env'),
   setProxyChain: (
     profileUid: string,
@@ -110,14 +109,8 @@ export const commands = {
     }),
   takeDnsOverrideNotice: () =>
     __TAURI_INVOKE<boolean>('take_dns_override_notice'),
-  takeServiceFallbackNotice: () =>
-    __TAURI_INVOKE<ServiceFallbackNotice | null>(
-      'take_service_fallback_notice',
-    ),
   getCoreStartupError: () =>
     __TAURI_INVOKE<CoreFailure | null>('get_core_startup_error'),
-  takeServiceRepairNotice: () =>
-    __TAURI_INVOKE<boolean>('take_service_repair_notice'),
   takeServiceOwnerNotice: () =>
     __TAURI_INVOKE<string | null>('take_service_owner_notice'),
   takeDiscardedKeysNotice: () =>
@@ -399,6 +392,7 @@ export type IVerge_Deserialize = {
   enable_group_icon?: boolean | null
   pause_render_traffic_stats_on_blur?: boolean | null
   common_tray_icon?: boolean | null
+  tray_icon?: string | null
   menu_icon?: string | null
   menu_order?: string[] | null
   proxy_group_tools_position?: string | null
@@ -444,6 +438,8 @@ export type IVerge_Deserialize = {
   enable_auto_backup_schedule?: boolean | null
   auto_backup_interval_hours?: number | null
   auto_backup_on_change?: boolean | null
+  verge_redir_port?: number | null
+  verge_redir_enabled?: boolean | null
   verge_mixed_port?: number | null
   verge_socks_port?: number | null
   verge_socks_enabled?: boolean | null
@@ -452,6 +448,7 @@ export type IVerge_Deserialize = {
   webdav_url?: string | null
   webdav_username?: string | null
   webdav_password?: string | null
+  enable_tray_speed?: boolean | null
   tray_proxy_groups_display_mode?: string | null
   tray_inline_outbound_modes?: boolean | null
   enable_auto_light_weight_mode?: boolean | null
@@ -460,12 +457,6 @@ export type IVerge_Deserialize = {
   /**  代理页面自动滚动延迟（毫秒） */
   hover_jump_navigator_delay?: number | null
   enable_external_controller?: boolean | null
-  tray_icon?: string | null
-  verge_redir_port?: number | null
-  verge_redir_enabled?: boolean | null
-  verge_tproxy_port?: number | null
-  verge_tproxy_enabled?: boolean | null
-  enable_tray_speed?: boolean | null
 }
 
 export type IVerge_Serialize = {
@@ -486,6 +477,7 @@ export type IVerge_Serialize = {
   enable_group_icon?: boolean
   pause_render_traffic_stats_on_blur: boolean | null
   common_tray_icon?: boolean
+  tray_icon?: string
   menu_icon?: string
   menu_order?: string[]
   proxy_group_tools_position?: string
@@ -531,6 +523,8 @@ export type IVerge_Serialize = {
   enable_auto_backup_schedule: boolean | null
   auto_backup_interval_hours: number | null
   auto_backup_on_change: boolean | null
+  verge_redir_port: number | null
+  verge_redir_enabled: boolean | null
   verge_mixed_port: number | null
   verge_socks_port: number | null
   verge_socks_enabled: boolean | null
@@ -539,6 +533,7 @@ export type IVerge_Serialize = {
   webdav_url?: string
   webdav_username?: string
   webdav_password?: string
+  enable_tray_speed: boolean | null
   tray_proxy_groups_display_mode?: string
   tray_inline_outbound_modes: boolean | null
   enable_auto_light_weight_mode: boolean | null
@@ -547,12 +542,6 @@ export type IVerge_Serialize = {
   /**  代理页面自动滚动延迟（毫秒） */
   hover_jump_navigator_delay: number | null
   enable_external_controller: boolean | null
-  tray_icon?: string | null
-  verge_redir_port?: number | null
-  verge_redir_enabled?: boolean | null
-  verge_tproxy_port?: number | null
-  verge_tproxy_enabled?: boolean | null
-  enable_tray_speed?: boolean | null
 }
 
 export type IconInfo = {
@@ -621,9 +610,7 @@ export type NoticeStatus =
   | 'import_sub_url::error'
   | 'set_config::error'
   | 'core_start::error'
-  | 'service_core::repair_required'
   | 'service_core::app_data_not_owned'
-  | 'service_core::sidecar_fallback'
   | 'dns_override::auto_disabled'
   | 'enhance::discarded_keys'
   | 'tun_mode::auto_disabled'
@@ -665,28 +652,6 @@ export type PendingFailure = {
   operation: FailedOperation
   /**  Monotonic identity for repeated failures under the same code. */
   sequence: number
-}
-
-export type PlatformVergeFields =
-  | PlatformVergeFields_Serialize
-  | PlatformVergeFields_Deserialize
-
-export type PlatformVergeFields_Deserialize = {
-  tray_icon?: string | null
-  verge_redir_port?: number | null
-  verge_redir_enabled?: boolean | null
-  verge_tproxy_port?: number | null
-  verge_tproxy_enabled?: boolean | null
-  enable_tray_speed?: boolean | null
-}
-
-export type PlatformVergeFields_Serialize = {
-  tray_icon?: string | null
-  verge_redir_port?: number | null
-  verge_redir_enabled?: boolean | null
-  verge_tproxy_port?: number | null
-  verge_tproxy_enabled?: boolean | null
-  enable_tray_speed?: boolean | null
 }
 
 export type PrfExtra = {
@@ -943,7 +908,6 @@ export type ProxyPortSettings = {
   socks: ToggleableProxyPort
   http: ToggleableProxyPort
   redir: ToggleableProxyPort
-  tproxy: ToggleableProxyPort
 }
 
 export type ProxyProviderVehicleType = 'HTTP' | 'File' | 'Inline'
@@ -1041,12 +1005,6 @@ export type SaveProxyPortsOutcome =
   | { status: 'saved' }
   | { status: 'conflict'; port: number; transport: ListenerTransport }
 
-/**  Why the Service was unavailable when the core fell back to Sidecar. */
-export type ServiceFallbackNotice =
-  | { kind: 'unavailable' }
-  | { kind: 'coreRejected'; reason: string }
-  | { kind: 'notAutoStarted' }
-
 export type ServiceHealthKind =
   | 'unknown'
   | 'ready'
@@ -1054,9 +1012,7 @@ export type ServiceHealthKind =
   | 'versionMismatch'
   | 'unavailable'
 
-export type ServiceInstallOutcome =
-  | { status: 'installed' }
-  | { status: 'sidecar'; reason: string }
+export type ServiceInstallOutcome = { status: 'installed' }
 
 /**  A removal has a revision too, so a delayed read cannot restore a resolved failure. */
 export type SidecarFailureSnapshot =

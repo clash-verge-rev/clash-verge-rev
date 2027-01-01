@@ -4,10 +4,7 @@ pub mod network {
     pub const DEFAULT_EXTERNAL_CONTROLLER: &str = "127.0.0.1:9097";
 
     pub mod ports {
-        #[cfg(not(target_os = "windows"))]
         pub const DEFAULT_REDIR: u16 = 7895;
-        #[cfg(target_os = "linux")]
-        pub const DEFAULT_TPROXY: u16 = 7896;
         pub const DEFAULT_MIXED: u16 = 7897;
         pub const DEFAULT_SOCKS: u16 = 7898;
         pub const DEFAULT_HTTP: u16 = 7899;
@@ -16,7 +13,6 @@ pub mod network {
 
 pub mod sysproxy {
     /// Single source of the macOS default bypass list; both proxy backends compose from it.
-    #[cfg(target_os = "macos")]
     pub const MACOS_DEFAULT_BYPASS: &str =
         "127.0.0.1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,localhost,*.local,*.crashlytics.com,<local>";
 }
@@ -33,18 +29,6 @@ pub mod timing {
     pub const RUNTIME_PROVIDER_SYNC_RETRY_DELAY: Duration = Duration::from_secs(15);
     // mihomo rewrites provider caches in place.
     pub const RUNTIME_PROVIDER_SETTLE: Duration = Duration::from_secs(2);
-
-    // Windows 服务冷启动较慢,避免过早回退 sidecar。
-    #[cfg(target_os = "windows")]
-    pub const SERVICE_WAIT_MAX: Duration = Duration::from_millis(30000);
-    #[cfg(target_os = "windows")]
-    pub const SERVICE_WAIT_INTERVAL: Duration = Duration::from_millis(200);
-
-    // 交接时等待 sidecar 释放 ext-controller 通道。
-    #[cfg(target_os = "windows")]
-    pub const SERVICE_START_RETRIES: usize = 5;
-    #[cfg(target_os = "windows")]
-    pub const SERVICE_START_RETRY_DELAY: Duration = Duration::from_millis(300);
 }
 
 pub mod profile {

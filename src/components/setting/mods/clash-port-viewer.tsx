@@ -20,11 +20,8 @@ import { type ProxyPortSettings, saveProxyPorts } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import type { TranslationKey } from '@/types/generated/i18n-keys'
-import getSystem from '@/utils/get-system'
 
 import { useSettingDialog } from '../settings-search-context'
-
-const OS = getSystem()
 
 interface ClashPortViewerRef {
   open: () => void
@@ -36,27 +33,18 @@ type ListenerKey = Exclude<keyof ProxyPortSettings, 'mixedPort'>
 const LISTENERS: {
   key: ListenerKey
   label: TranslationKey
-  visible: boolean
 }[] = [
   {
     key: 'socks',
     label: 'settings.modals.clashPort.fields.socks',
-    visible: true,
   },
   {
     key: 'http',
     label: 'settings.modals.clashPort.fields.http',
-    visible: true,
   },
   {
     key: 'redir',
     label: 'settings.modals.clashPort.fields.redir',
-    visible: OS !== 'windows',
-  },
-  {
-    key: 'tproxy',
-    label: 'settings.modals.clashPort.fields.tproxy',
-    visible: OS === 'linux',
   },
 ]
 
@@ -81,10 +69,6 @@ const readPortSettings = (
   redir: {
     enabled: verge?.verge_redir_enabled ?? false,
     port: verge?.verge_redir_port ?? 7895,
-  },
-  tproxy: {
-    enabled: verge?.verge_tproxy_enabled ?? false,
-    port: verge?.verge_tproxy_port ?? 7896,
   },
 })
 
@@ -269,7 +253,7 @@ export const ClashPortViewer = forwardRef<ClashPortViewerRef>((_, ref) => {
             setPorts((prev) => ({ ...prev, mixedPort }))
           }
         />
-        {LISTENERS.filter(({ visible }) => visible).map(({ key, label }) => (
+        {LISTENERS.map(({ key, label }) => (
           <PortRow
             key={key}
             label={t(label)}

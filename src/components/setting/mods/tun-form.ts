@@ -1,5 +1,4 @@
 import type { JsonValue } from '@/services/bindings'
-import getSystem from '@/utils/get-system'
 import {
   isOpaqueSource,
   jsonValueText,
@@ -8,9 +7,7 @@ import {
   stringValue,
 } from '@/utils/values'
 
-const OS = getSystem()
-
-const DEFAULT_DEVICE = OS === 'macos' ? 'utun1024' : 'Mihomo'
+const DEFAULT_DEVICE = 'utun1024'
 
 export const splitRouteExcludeAddress = (value: string) =>
   value
@@ -23,7 +20,6 @@ export interface TunFormValues {
   device: JsonValue
   autoRoute: JsonValue
   routeExcludeAddress: string
-  autoRedirect: JsonValue
   autoDetectInterface: JsonValue
   dnsHijack: JsonValue[]
   strictRoute: JsonValue
@@ -48,7 +44,6 @@ export const tunPatchFromValues = (
   device: values.device === '' ? DEFAULT_DEVICE : values.device,
   'auto-route': values.autoRoute,
   'route-exclude-address': routeExcludeAddress,
-  ...(OS === 'linux' ? { 'auto-redirect': values.autoRedirect } : {}),
   'auto-detect-interface': values.autoDetectInterface,
   'dns-hijack': values.dnsHijack[0] === '' ? [] : values.dnsHijack,
   'dns-mode': values.dnsMode,
@@ -70,15 +65,12 @@ export function projectTunForm(source: JsonValue | undefined): {
     ...(isOpaqueSource(dns) ? { 'dns-hijack': dns } : {}),
   }
   const autoRoute = tun['auto-route'] ?? true
-  const rawAutoRedirect = tun['auto-redirect'] ?? false
   return {
     values: {
       stack: tun['stack'] ?? 'mips',
       device: tun['device'] ?? DEFAULT_DEVICE,
       autoRoute,
       routeExcludeAddress: Array.isArray(route) ? jsonValueText(route) : '',
-      autoRedirect:
-        OS === 'linux' ? (autoRoute ? rawAutoRedirect : false) : false,
       autoDetectInterface: tun['auto-detect-interface'] ?? true,
       dnsHijack: Array.isArray(dns) ? dns : ['any:53'],
       strictRoute: tun['strict-route'] ?? false,

@@ -17,10 +17,9 @@ import { useClashLog } from '@/hooks/use-clash-log'
 import { useDisplayedMixedPort } from '@/hooks/use-displayed-mixed-port'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useVerge } from '@/hooks/use-verge'
-import { invoke_uwp_tool, setDnsOverride } from '@/services/cmds'
+import { setDnsOverride } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
-import getSystem from '@/utils/get-system'
 import { booleanValue, stringValue } from '@/utils/values'
 
 import { ClashCoreViewer } from './mods/clash-core-viewer'
@@ -35,8 +34,6 @@ import { TailscaleViewer } from './mods/tailscale-viewer'
 import { TunnelsViewer } from './mods/tunnels-viewer'
 import { WebUIViewer } from './mods/web-ui-viewer'
 import { useSettingDialog } from './settings-search-context'
-
-const isWIN = getSystem() === 'windows'
 
 interface Props {
   onError: (err: unknown) => void
@@ -403,20 +400,6 @@ const SettingClash = ({ onError }: Props) => {
       >
         <Typography sx={{ py: '7px', pr: 1 }}>{version}</Typography>
       </SettingItem>
-
-      {isWIN && (
-        <SettingItem
-          data-setting-target="settings.sections.clash.form.fields.openUwpTool"
-          onClick={invoke_uwp_tool}
-          label={t('settings.sections.clash.form.fields.openUwpTool')}
-          extra={
-            <TooltipIcon
-              title={t('settings.sections.clash.form.tooltips.openUwpTool')}
-              sx={{ opacity: '0.7' }}
-            />
-          }
-        />
-      )}
 
       <SettingItem
         data-setting-target="settings.sections.clash.form.fields.updateGeoData"

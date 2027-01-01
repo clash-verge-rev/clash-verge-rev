@@ -9,7 +9,6 @@ import {
   reinstallService,
   repairService,
   restartCore,
-  type ServiceInstallOutcome,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
@@ -66,26 +65,26 @@ export const ServiceMigrationDialog = () => {
   const handleServiceAction = async () => {
     setLoading(true)
     setWorkflowIncomplete(true)
-    let outcome: ServiceInstallOutcome | undefined
+    let actionSucceeded = false
     try {
       if (remedy === 'install') {
         const result = await mutate(() => installService(), {
           id: 'install-service',
           errorNotice: false,
         })
-        if (result.ok) outcome = result.value
+        actionSucceeded = result.ok
       } else if (remedy === 'repair') {
         const result = await mutate(() => repairService(), {
           id: 'repair-service',
           errorNotice: false,
         })
-        if (result.ok) outcome = result.value
+        actionSucceeded = result.ok
       } else {
         const result = await mutate(() => reinstallService(), {
           id: 'reinstall-service',
           errorNotice: false,
         })
-        if (result.ok) outcome = result.value
+        actionSucceeded = result.ok
       }
     } catch (error) {
       showNotice.error(
@@ -104,18 +103,8 @@ export const ServiceMigrationDialog = () => {
         error,
       )
     }
-    if (!outcome || !initialRefreshSucceeded) {
+    if (!actionSucceeded || !initialRefreshSucceeded) {
       setLoading(false)
-      return
-    }
-    if (outcome.status === 'sidecar') {
-      setWorkflowIncomplete(false)
-      setLoading(false)
-      showNotice.warning(
-        'settings.feedback.notifications.clashService.permissionFallback',
-        { reason: outcome.reason },
-        0,
-      )
       return
     }
 

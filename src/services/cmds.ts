@@ -25,7 +25,6 @@ export type {
   FailedOperation,
   PendingFailure,
   SidecarFailureSnapshot,
-  ServiceInstallOutcome,
   ProxyPortSettings,
   ListenerTransport,
   ListenerProbe,
@@ -221,16 +220,8 @@ export async function takeDnsOverrideNotice() {
   return commands.takeDnsOverrideNotice()
 }
 
-export async function takeServiceFallbackNotice() {
-  return commands.takeServiceFallbackNotice()
-}
-
 export async function getCoreStartupError() {
   return commands.getCoreStartupError()
-}
-
-export async function takeServiceRepairNotice() {
-  return commands.takeServiceRepairNotice()
 }
 
 export async function takeServiceOwnerNotice() {
@@ -338,10 +329,6 @@ export async function syncRuntimeProviders() {
 
 export async function cmdTestDelay(url: string) {
   return commands.testDelay(url)
-}
-
-export async function invoke_uwp_tool() {
-  return commands.invokeUwpTool().catch((err) => showNotice.error(err, 1500))
 }
 
 export async function openDevTools() {

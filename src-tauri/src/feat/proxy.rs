@@ -111,24 +111,10 @@ pub async fn copy_clash_env() -> anyhow::Result<()> {
 
     let clipboard = app_handle.clipboard();
 
-    let default_env = {
-        #[cfg(not(target_os = "windows"))]
-        {
-            "bash"
-        }
-        #[cfg(target_os = "windows")]
-        {
-            "powershell"
-        }
-    };
-    let env_type = verge_cfg.env_type.as_deref().unwrap_or(default_env);
+    let env_type = verge_cfg.env_type.as_deref().unwrap_or("bash");
 
     let export_text = match env_type {
         "bash" => format!("export https_proxy={http_proxy} http_proxy={http_proxy} all_proxy={socks5_proxy}"),
-        "cmd" => format!("set http_proxy={http_proxy}\r\nset https_proxy={http_proxy}"),
-        "powershell" => {
-            format!("$env:HTTP_PROXY=\"{http_proxy}\"; $env:HTTPS_PROXY=\"{http_proxy}\"")
-        }
         "nushell" => {
             format!("load-env {{ http_proxy: \"{http_proxy}\", https_proxy: \"{http_proxy}\" }}")
         }

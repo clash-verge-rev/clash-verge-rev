@@ -7,14 +7,7 @@ use crate::core::service::{SERVICE_MANAGER, ServiceStatus};
 use anyhow::Result;
 use clash_verge_logging::{Type, logging};
 use std::{mem::DropGuard, path::Path};
-#[cfg(target_os = "windows")]
-use tauri_plugin_clash_verge_sysinfo::is_current_app_handle_admin;
 use tristr::alias::String;
-
-#[cfg(any(target_os = "windows", test))]
-const fn should_wait_for_service(tun_enabled: bool, service_ready: bool, is_admin: bool) -> bool {
-    tun_enabled && !service_ready && !is_admin
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StartupDecision {
@@ -29,9 +22,9 @@ enum ProxyStopIntent {
     HandOverToService,
 }
 
-const fn proxy_stop_intent(is_macos: bool, running_mode: RunningMode, decision: StartupDecision) -> ProxyStopIntent {
-    match (is_macos, running_mode, decision) {
-        (true, RunningMode::Sidecar, StartupDecision::Service) => ProxyStopIntent::HandOverToService,
+const fn proxy_stop_intent(running_mode: RunningMode, decision: StartupDecision) -> ProxyStopIntent {
+    match (running_mode, decision) {
+        (RunningMode::Sidecar, StartupDecision::Service) => ProxyStopIntent::HandOverToService,
         _ => ProxyStopIntent::Clear,
     }
 }
@@ -115,7 +108,6 @@ impl ProxyRestoreExpectation {
 }
 
 async fn run_controlled_stop_transition<StopGuard, StopGuardFuture, Clear, ClearFuture, Stop, StopFuture>(
-    is_macos: bool,
     running_mode: RunningMode,
     proxy_intent: ProxyStopIntent,
     stop_guard: StopGuard,
@@ -134,8 +126,8 @@ where
         (RunningMode::NotRunning, _) => {}
         // A guard that will not stop must not block the core from stopping.
         (RunningMode::Sidecar, ProxyStopIntent::HandOverToService) => warn_if_guard_lingers(stop_guard().await),
-        (RunningMode::Service, _) if is_macos => warn_if_guard_lingers(stop_guard().await),
-        (RunningMode::Service | RunningMode::Sidecar, _) => clear_proxy().await?,
+        (RunningMode::Service, _) => warn_if_guard_lingers(stop_guard().await),
+        (RunningMode::Sidecar, _) => clear_proxy().await?,
     }
     stop_core().await
 }
@@ -188,48 +180,6 @@ where
     apply_proxy().await
 }
 
-#[cfg(any(target_os = "windows", test))]
-async fn run_service_start_with_sidecar_fallback<Start, StartFuture, Check, CheckFuture, Fallback, FallbackFuture>(
-    start_service: Start,
-    confirm_idle: Check,
-    start_sidecar: Fallback,
-    record_unavailable: impl FnOnce(std::string::String),
-) -> Result<()>
-where
-    Start: FnOnce() -> StartFuture,
-    StartFuture: std::future::Future<Output = Result<()>>,
-    Check: FnOnce() -> CheckFuture,
-    CheckFuture: std::future::Future<Output = Result<()>>,
-    Fallback: FnOnce(anyhow::Error) -> FallbackFuture,
-    FallbackFuture: std::future::Future<Output = Result<()>>,
-{
-    let Err(error) = start_service().await else {
-        return Ok(());
-    };
-    let refusal = error.downcast_ref::<crate::core::service::ServiceStartRefusal>();
-    let location_refused = refusal.is_some_and(|refusal| {
-        refusal.code == clash_verge_service_ipc::ServiceErrorCode::InvalidInstallLocation as u16
-    });
-    if refusal.is_some() && !location_refused {
-        return Err(error);
-    }
-    // A lost start response can hide a running core; the shared check must resolve occupancy.
-    if let Err(probe_error) = confirm_idle().await {
-        let error = error.context(format!("Sidecar fallback was not safe: {probe_error:#}"));
-        record_unavailable(format!("{error:#}"));
-        return Err(error);
-    }
-    logging!(
-        warn,
-        Type::Core,
-        "Service could not start the core; falling back to Sidecar: {error:#}"
-    );
-    let reason = format!("{error:#}");
-    start_sidecar(error)
-        .await
-        .map_err(|error| error.context(format!("Sidecar fallback failed after Service failure: {reason}")))
-}
-
 async fn run_sidecar_termination_transition(
     clear_proxy: impl Future<Output = Result<()>>,
     terminate_sidecar: impl Future<Output = Result<()>>,
@@ -251,7 +201,6 @@ async fn run_service_config_replacement_transition<
     Restore,
     RestoreFuture,
 >(
-    is_macos: bool,
     stop_guard: StopGuard,
     clear_proxy: Clear,
     stop_core: Stop,
@@ -273,7 +222,6 @@ where
     RestoreFuture: std::future::Future<Output = Result<()>>,
 {
     run_controlled_stop_transition(
-        is_macos,
         RunningMode::Service,
         ProxyStopIntent::Clear,
         stop_guard,
@@ -383,12 +331,6 @@ impl CoreManager {
             let mode = self.get_running_mode();
             if !can_allow_sidecar_for_session(&mode, &status) {
                 anyhow::bail!("Sidecar continuation is not allowed from {mode:?} / {status:?}");
-            }
-            #[cfg(target_os = "windows")]
-            if matches!(*mode, RunningMode::NotRunning) {
-                clash_verge_service_ipc::execution::check_sidecar_available()
-                    .await
-                    .map_err(super::state::explain_core_occupancy)?;
             }
             if !matches!(status, ServiceStatus::SidecarAllowed) {
                 SERVICE_MANAGER.allow_sidecar_for_session()?;
@@ -506,7 +448,6 @@ impl CoreManager {
 
     pub(super) async fn replace_service_core_with_config(&self, config_file: &Path) -> Result<()> {
         run_service_config_replacement_transition(
-            cfg!(target_os = "macos"),
             proxy_control::stop_guard,
             proxy_control::clear,
             || self.stop_core_unprepared_inner(),
@@ -531,11 +472,9 @@ impl CoreManager {
             anyhow::anyhow!("cannot apply system proxy before core readiness").context(SysproxyFailure::CoreNotReady)
         })?;
         // Only automatic restores can wait for the watcher; explicit requests must report failure.
-        #[cfg(target_os = "macos")]
         let defer_until_network = crate::core::network_watch::is_armed()
             && crate::core::notification::what_was_asked()
                 == crate::core::notification::FailedOperation::SystemProxyRestore;
-        #[cfg(target_os = "macos")]
         if defer_until_network
             && Config::verge()
                 .await
@@ -551,9 +490,6 @@ impl CoreManager {
             );
             return Ok(());
         }
-        #[cfg(not(target_os = "macos"))]
-        proxy_control::apply().await?;
-        #[cfg(target_os = "macos")]
         if let Err(error) = proxy_control::apply().await {
             if defer_until_network && proxy_control::is_missing_network_service_failure(&error) {
                 logging!(
@@ -614,8 +550,6 @@ impl CoreManager {
         tracing::Span::current().record("decision", tracing::field::debug(&startup));
         if matches!(startup, StartupDecision::Wait) {
             self.rollback_failed_start().await;
-            #[cfg(target_os = "windows")]
-            self.try_sidecar_after_service_unavailable().await?;
             return Ok(());
         }
         if Handle::global().is_exiting() {
@@ -624,27 +558,7 @@ impl CoreManager {
         }
 
         let result = match startup {
-            StartupDecision::Service => {
-                #[cfg(target_os = "windows")]
-                {
-                    run_service_start_with_sidecar_fallback(
-                        || self.start_core_by_service(),
-                        || async {
-                            clash_verge_service_ipc::execution::check_sidecar_available()
-                                .await
-                                .map_err(super::state::explain_core_occupancy)
-                        },
-                        |error| self.start_sidecar_after_service_failure(error),
-                        |reason| {
-                            crate::core::runstate::RUN_STATE
-                                .observe(crate::core::runstate::ServiceHealth::Unavailable(reason));
-                        },
-                    )
-                    .await
-                }
-                #[cfg(not(target_os = "windows"))]
-                self.start_core_by_service().await
-            }
+            StartupDecision::Service => self.start_core_by_service().await,
             StartupDecision::Sidecar => self.start_core_by_sidecar().await,
             StartupDecision::Wait => Ok(()),
         };
@@ -655,53 +569,6 @@ impl CoreManager {
         }
 
         result
-    }
-
-    #[cfg(target_os = "windows")]
-    async fn try_sidecar_after_service_unavailable(&self) -> Result<()> {
-        use crate::core::runstate::{RUN_STATE, ServiceHealth};
-
-        let state = RUN_STATE.state();
-        if state.pending.is_some() || state.op_in_flight || Handle::global().is_exiting() {
-            return Ok(());
-        }
-        let reason = match state.health {
-            ServiceHealth::Unavailable(reason) => reason,
-            ServiceHealth::VersionMismatch => "registered service is unavailable or incompatible".to_owned(),
-            _ => return Ok(()),
-        };
-        if let Err(error) = clash_verge_service_ipc::execution::check_sidecar_available()
-            .await
-            .map_err(super::state::explain_core_occupancy)
-        {
-            logging!(
-                warn,
-                Type::Core,
-                "Service unavailable ({reason}); Sidecar fallback withheld: {error:#}"
-            );
-            return Ok(());
-        }
-        self.start_sidecar_after_service_failure(anyhow::anyhow!(reason)).await
-    }
-
-    #[cfg(target_os = "windows")]
-    async fn start_sidecar_after_service_failure(&self, error: anyhow::Error) -> Result<()> {
-        use crate::core::runstate::RUN_STATE;
-
-        if Handle::global().is_exiting() {
-            return Err(error.context("application exited before Sidecar fallback"));
-        }
-        let reason = format!("{error:#}");
-        RUN_STATE.allow_sidecar_after_service_refusal(reason.clone())?;
-        logging!(warn, Type::Core, "Starting Sidecar with Service unavailable: {reason}");
-        let result = self.start_core_by_sidecar().await;
-        if result.is_err() {
-            SERVICE_MANAGER.withdraw_sidecar_allowance();
-            self.rollback_failed_start().await;
-        } else {
-            crate::core::service::notify_service_fallback(&reason);
-        }
-        result.map_err(|error| error.context(format!("Service failure before Sidecar startup: {reason}")))
     }
 
     #[tracing::instrument(skip_all, level = "info", fields(mode = ?*self.get_running_mode()))]
@@ -717,7 +584,6 @@ impl CoreManager {
     async fn controlled_stop_core_with_intent(&self, proxy_intent: ProxyStopIntent) -> Result<()> {
         let running_mode = *self.get_running_mode();
         run_controlled_stop_transition(
-            cfg!(target_os = "macos"),
             running_mode,
             proxy_intent,
             proxy_control::stop_guard,
@@ -729,10 +595,10 @@ impl CoreManager {
 
     async fn proxy_stop_intent(&self) -> ProxyStopIntent {
         let running_mode = *self.get_running_mode();
-        if !cfg!(target_os = "macos") || !matches!(running_mode, RunningMode::Sidecar) {
+        if !matches!(running_mode, RunningMode::Sidecar) {
             return ProxyStopIntent::Clear;
         }
-        proxy_stop_intent(cfg!(target_os = "macos"), running_mode, self.prepare_startup().await)
+        proxy_stop_intent(running_mode, self.prepare_startup().await)
     }
 
     async fn stop_core_unprepared_inner(&self) -> Result<()> {
@@ -799,9 +665,6 @@ impl CoreManager {
     }
 
     async fn prepare_startup(&self) -> StartupDecision {
-        #[cfg(target_os = "windows")]
-        self.wait_for_service_if_needed().await;
-
         let service_required = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
         if service_required
             && matches!(SERVICE_MANAGER.current().await, ServiceStatus::NotInstalled)
@@ -811,41 +674,6 @@ impl CoreManager {
         }
         startup_decision(&SERVICE_MANAGER.current().await, service_required)
     }
-
-    #[cfg(target_os = "windows")]
-    async fn wait_for_service_if_needed(&self) {
-        use crate::{config::Config, constants::timing};
-
-        let tun_enabled = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
-        let service_ready = matches!(SERVICE_MANAGER.current().await, ServiceStatus::Ready);
-        let is_admin = is_current_app_handle_admin(Handle::app_handle());
-
-        if !should_wait_for_service(tun_enabled, service_ready, is_admin) {
-            if tun_enabled && !service_ready && is_admin {
-                logging!(
-                    info,
-                    Type::Core,
-                    "service unavailable while app is elevated; starting sidecar immediately"
-                );
-            }
-            return;
-        }
-
-        let state = crate::core::runstate::RUN_STATE.state();
-        // Waiting cannot bring up a service nothing will start.
-        if state.service_usable()
-            || matches!(&state.health, crate::core::runstate::ServiceHealth::Unavailable(reason)
-                if crate::core::service::is_not_auto_started(reason))
-        {
-            return;
-        }
-
-        // Failing to become ready is not fatal here: the caller falls back to Sidecar, and a
-        // transient transport failure must not overwrite the last confirmed install state.
-        let attempts = (timing::SERVICE_WAIT_MAX.as_millis() / timing::SERVICE_WAIT_INTERVAL.as_millis()) as usize;
-        let wait = crate::core::runstate::RUN_STATE.await_ready(attempts, timing::SERVICE_WAIT_INTERVAL);
-        let _ = tokio::time::timeout(timing::SERVICE_WAIT_MAX, wait).await;
-    }
 }
 
 #[cfg(test)]
@@ -854,7 +682,7 @@ mod tests {
         CoreManager, ProxyRestoreExpectation, ProxyStopIntent, StartupDecision, can_allow_sidecar_for_session,
         run_controlled_stop_transition, run_core_replacement_transition, run_core_start_transition,
         run_ready_core_start_transition, run_service_config_replacement_transition, run_sidecar_termination_transition,
-        run_uninstall_transition, should_wait_for_service, startup_decision,
+        run_uninstall_transition, startup_decision,
     };
     use crate::core::{manager::RunningMode, service::ServiceStatus};
     use parking_lot::Mutex;
@@ -937,21 +765,20 @@ mod tests {
         use super::proxy_stop_intent;
 
         assert_eq!(
-            proxy_stop_intent(true, RunningMode::Sidecar, StartupDecision::Service),
+            proxy_stop_intent(RunningMode::Sidecar, StartupDecision::Service),
             ProxyStopIntent::HandOverToService
         );
 
-        for (is_macos, mode, decision) in [
-            (true, RunningMode::Sidecar, StartupDecision::Sidecar),
-            (true, RunningMode::Sidecar, StartupDecision::Wait),
-            (true, RunningMode::Service, StartupDecision::Service),
-            (true, RunningMode::NotRunning, StartupDecision::Service),
-            (false, RunningMode::Sidecar, StartupDecision::Service),
+        for (mode, decision) in [
+            (RunningMode::Sidecar, StartupDecision::Sidecar),
+            (RunningMode::Sidecar, StartupDecision::Wait),
+            (RunningMode::Service, StartupDecision::Service),
+            (RunningMode::NotRunning, StartupDecision::Service),
         ] {
             assert_eq!(
-                proxy_stop_intent(is_macos, mode, decision),
+                proxy_stop_intent(mode, decision),
                 ProxyStopIntent::Clear,
-                "{is_macos} {mode:?} {decision:?}"
+                "{mode:?} {decision:?}"
             );
         }
     }
@@ -961,7 +788,6 @@ mod tests {
         let calls = Arc::new(Mutex::new(Vec::new()));
 
         let result = run_controlled_stop_transition(
-            true,
             RunningMode::Sidecar,
             ProxyStopIntent::HandOverToService,
             || {
@@ -986,7 +812,6 @@ mod tests {
             let calls = Arc::new(Mutex::new(Vec::new()));
 
             let result = run_controlled_stop_transition(
-                true,
                 mode,
                 intent,
                 || future::ready(false),
@@ -1001,23 +826,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_ordinary_sidecar_stop_still_clears_even_off_macos() {
-        for is_macos in [true, false] {
-            let calls = Arc::new(Mutex::new(Vec::new()));
+    async fn an_ordinary_sidecar_stop_still_clears() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
 
-            let result = run_controlled_stop_transition(
-                is_macos,
-                RunningMode::Sidecar,
-                ProxyStopIntent::Clear,
-                || future::ready(true),
-                || transition_step(&calls, "proxy_clear", None),
-                || transition_step(&calls, "core_stop", None),
-            )
-            .await;
+        let result = run_controlled_stop_transition(
+            RunningMode::Sidecar,
+            ProxyStopIntent::Clear,
+            || future::ready(true),
+            || transition_step(&calls, "proxy_clear", None),
+            || transition_step(&calls, "core_stop", None),
+        )
+        .await;
 
-            assert!(result.is_ok());
-            assert_eq!(&*calls.lock(), &["proxy_clear", "core_stop"]);
-        }
+        assert!(result.is_ok());
+        assert_eq!(&*calls.lock(), &["proxy_clear", "core_stop"]);
     }
 
     #[tokio::test]
@@ -1025,7 +847,6 @@ mod tests {
         let calls = Arc::new(Mutex::new(Vec::new()));
 
         let result = run_controlled_stop_transition(
-            true,
             RunningMode::Service,
             ProxyStopIntent::Clear,
             || {
@@ -1065,7 +886,6 @@ mod tests {
         guard_started.wait().await;
 
         let mut stop = Box::pin(run_controlled_stop_transition(
-            true,
             RunningMode::Service,
             ProxyStopIntent::Clear,
             || coordinator.stop_guard(&calls),
@@ -1152,29 +972,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn handoff_cleanup_failure_aborts_fallback_and_leaves_service_alive() {
-        let calls = Arc::new(Mutex::new(Vec::new()));
-        let service_alive = AtomicBool::new(true);
-
-        let result = run_controlled_stop_transition(
-            false,
-            RunningMode::Service,
-            ProxyStopIntent::Clear,
-            || future::ready(true),
-            || transition_step(&calls, "service-proxy-clear", Some("service-proxy-clear")),
-            || {
-                service_alive.store(false, Ordering::Release);
-                transition_step(&calls, "service-stop", None)
-            },
-        )
-        .await;
-
-        assert!(result.is_err());
-        assert!(service_alive.load(Ordering::Acquire));
-        assert_eq!(&*calls.lock(), &["service-proxy-clear"]);
-    }
-
-    #[tokio::test]
     async fn controlled_start_applies_proxy_only_after_core_is_ready() {
         let calls = Arc::new(Mutex::new(Vec::new()));
 
@@ -1234,73 +1031,69 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn service_config_replacement_is_controlled_and_generation_safe_on_every_platform() {
-        for is_macos in [false, true] {
-            let calls = Arc::new(Mutex::new(Vec::new()));
-            let manager = CoreManager::isolated();
-            let old_readiness_generation = manager.mark_core_ready();
-            manager.core_started(RunningMode::Service);
-            let owner_monitor_generation = AtomicU64::new(1);
-            let old_owner_monitor_generation = owner_monitor_generation.load(Ordering::Acquire);
+    async fn service_config_replacement_is_controlled_and_generation_safe() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let manager = CoreManager::isolated();
+        let old_readiness_generation = manager.mark_core_ready();
+        manager.core_started(RunningMode::Service);
+        let owner_monitor_generation = AtomicU64::new(1);
+        let old_owner_monitor_generation = owner_monitor_generation.load(Ordering::Acquire);
 
-            let result = run_service_config_replacement_transition(
-                is_macos,
-                || {
-                    calls.lock().push("guard-stopped");
-                    future::ready(true)
-                },
-                || transition_step(&calls, "proxy-clear", None),
-                || {
-                    calls.lock().push("helper-stop");
-                    owner_monitor_generation.fetch_add(1, Ordering::AcqRel);
-                    manager.core_stopped();
-                    future::ready(Ok(()))
-                },
-                || {
-                    calls.lock().push("service-start");
-                    owner_monitor_generation.fetch_add(1, Ordering::AcqRel);
-                    manager.mark_core_ready();
-                    manager.core_started(RunningMode::Service);
-                    if owner_monitor_generation
-                        .compare_exchange(
-                            old_owner_monitor_generation,
-                            old_owner_monitor_generation.wrapping_add(1),
-                            Ordering::AcqRel,
-                            Ordering::Acquire,
-                        )
-                        .is_ok()
-                    {
-                        calls.lock().push("old-monitor-invalidated-readiness");
-                        manager.invalidate_core_readiness();
-                    } else {
-                        calls.lock().push("old-monitor-rejected");
-                    }
-                    future::ready(Ok(()))
-                },
-                || {
-                    calls.lock().push("readiness-checked");
-                    matches!(*manager.get_running_mode(), RunningMode::Service)
-                        && manager.current_core_readiness_generation().is_some()
-                        && manager.current_core_readiness_generation() != Some(old_readiness_generation)
-                },
-                || transition_step(&calls, "proxy-apply", None),
-            )
-            .await;
+        let result = run_service_config_replacement_transition(
+            || {
+                calls.lock().push("guard-stopped");
+                future::ready(true)
+            },
+            || transition_step(&calls, "proxy-clear", None),
+            || {
+                calls.lock().push("helper-stop");
+                owner_monitor_generation.fetch_add(1, Ordering::AcqRel);
+                manager.core_stopped();
+                future::ready(Ok(()))
+            },
+            || {
+                calls.lock().push("service-start");
+                owner_monitor_generation.fetch_add(1, Ordering::AcqRel);
+                manager.mark_core_ready();
+                manager.core_started(RunningMode::Service);
+                if owner_monitor_generation
+                    .compare_exchange(
+                        old_owner_monitor_generation,
+                        old_owner_monitor_generation.wrapping_add(1),
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    )
+                    .is_ok()
+                {
+                    calls.lock().push("old-monitor-invalidated-readiness");
+                    manager.invalidate_core_readiness();
+                } else {
+                    calls.lock().push("old-monitor-rejected");
+                }
+                future::ready(Ok(()))
+            },
+            || {
+                calls.lock().push("readiness-checked");
+                matches!(*manager.get_running_mode(), RunningMode::Service)
+                    && manager.current_core_readiness_generation().is_some()
+                    && manager.current_core_readiness_generation() != Some(old_readiness_generation)
+            },
+            || transition_step(&calls, "proxy-apply", None),
+        )
+        .await;
 
-            assert!(result.is_ok());
-            let expected_preparation = if is_macos { "guard-stopped" } else { "proxy-clear" };
-            assert_eq!(
-                &*calls.lock(),
-                &[
-                    expected_preparation,
-                    "helper-stop",
-                    "service-start",
-                    "old-monitor-rejected",
-                    "readiness-checked",
-                    "proxy-apply",
-                ]
-            );
-        }
+        assert!(result.is_ok());
+        assert_eq!(
+            &*calls.lock(),
+            &[
+                "guard-stopped",
+                "helper-stop",
+                "service-start",
+                "old-monitor-rejected",
+                "readiness-checked",
+                "proxy-apply",
+            ]
+        );
     }
 
     #[test]
@@ -1342,14 +1135,6 @@ mod tests {
     }
 
     #[test]
-    fn service_wait_is_only_required_for_non_admin_tun() {
-        assert!(should_wait_for_service(true, false, false));
-        assert!(!should_wait_for_service(true, false, true));
-        assert!(!should_wait_for_service(true, true, false));
-        assert!(!should_wait_for_service(false, false, false));
-    }
-
-    #[test]
     fn sidecar_session_allowance_is_cross_platform_and_explicit() {
         let allowed_statuses = [
             ServiceStatus::NotInstalled,
@@ -1380,46 +1165,6 @@ mod tests {
         ];
         for status in &rejected_statuses {
             assert!(!can_allow_sidecar_for_session(&RunningMode::NotRunning, status));
-        }
-    }
-
-    #[tokio::test]
-    async fn blocked_windows_fallback_records_failure_without_starting_sidecar() {
-        use crate::core::runstate::{FakeEnv, RunStateStore, ServiceHealth};
-
-        for idle in [false, true] {
-            let store = RunStateStore::new(FakeEnv::new());
-            store.observe(ServiceHealth::Ready);
-            let started = AtomicBool::new(false);
-            let result = super::run_service_start_with_sidecar_fallback(
-                || async {
-                    Err(crate::core::service::ServiceStartRefusal {
-                        code: clash_verge_service_ipc::ServiceErrorCode::InvalidInstallLocation as u16,
-                        core_path: "verge-mihomo.exe".into(),
-                        message: "no administrator-approved copy is installed".into(),
-                    }
-                    .into())
-                },
-                || async move {
-                    anyhow::ensure!(idle, "another core is running");
-                    Ok(())
-                },
-                |_| async {
-                    started.store(true, Ordering::SeqCst);
-                    Ok(())
-                },
-                |reason| store.observe(ServiceHealth::Unavailable(reason)),
-            )
-            .await;
-
-            assert_eq!(started.load(Ordering::SeqCst), idle);
-            assert_eq!(result.is_ok(), idle);
-            assert!(!store.state().sidecar_allowed);
-            if !idle {
-                assert!(store.state().service_needs_attention());
-                assert!(!store.state().service_usable());
-                assert!(result.is_err_and(|error| format!("{error:#}").contains("another core is running")));
-            }
         }
     }
 

@@ -6,19 +6,15 @@ use std::sync::{
 };
 use tauri::AppHandle;
 use tauri_plugin_mihomo::{Mihomo, MihomoExt as _};
-#[cfg(target_os = "macos")]
 use tristr::alias::String;
 
 use super::notification::{FrontendEvent, NotificationSystem};
-#[cfg(target_os = "macos")]
 use crate::process::AsyncHandler;
 
 /// Time for the next app to take over the menu bar after this one hides.
-#[cfg(target_os = "macos")]
 const MENU_BAR_HANDOVER: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// Counts returns to the Dock, so reopening the window cancels a pending `leave_dock`.
-#[cfg(target_os = "macos")]
 static DOCK_SHOWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[derive(Debug)]
@@ -109,7 +105,6 @@ impl Handle {
     }
 }
 
-#[cfg(target_os = "macos")]
 impl Handle {
     pub fn set_activation_policy(&self, policy: tauri::ActivationPolicy) -> Result<(), String> {
         Self::app_handle()

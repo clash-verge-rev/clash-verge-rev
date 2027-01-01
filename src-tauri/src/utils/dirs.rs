@@ -90,7 +90,7 @@ pub fn clash_core_path(core: &str) -> Result<PathBuf> {
     }
 }
 
-/// Earlier versions bundled every core beside the app, and an in-place Windows upgrade leaves it there.
+/// Earlier versions bundled every core beside the app, and an in-place upgrade leaves it there.
 pub fn adopt_legacy_core(core: &str) -> Result<()> {
     let target = clash_core_path(core)?;
     let legacy = std::env::current_exe()?.with_file_name(format!("{core}{}", std::env::consts::EXE_SUFFIX));
@@ -109,14 +109,8 @@ pub fn app_logs_dir() -> Result<PathBuf> {
     Ok(app_home_dir()?.join("logs"))
 }
 
-#[cfg(target_os = "macos")]
 pub fn service_logs_root_dir() -> Result<PathBuf> {
     Ok(app_home_dir()?.join("service-logs"))
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn service_logs_root_dir() -> Result<PathBuf> {
-    app_logs_dir()
 }
 
 pub fn app_latest_log() -> Result<PathBuf> {
@@ -145,16 +139,9 @@ pub fn update_interval_migrated_path() -> Result<PathBuf> {
     Ok(app_home_dir()?.join(UPDATE_INTERVAL_MIGRATED))
 }
 
-#[cfg(target_os = "macos")]
 pub fn service_path() -> Result<PathBuf> {
     let res_dir = app_resources_dir()?;
     Ok(res_dir.join("clash-verge-service"))
-}
-
-#[cfg(windows)]
-pub fn service_path() -> Result<PathBuf> {
-    let res_dir = app_resources_dir()?;
-    Ok(res_dir.join("clash-verge-service.exe"))
 }
 
 pub fn sidecar_log_dir() -> Result<PathBuf> {
@@ -207,7 +194,6 @@ pub fn ipc_path() -> Result<PathBuf> {
     )))
 }
 
-#[cfg(target_os = "macos")]
 pub fn sidecar_ipc_path() -> Result<PathBuf> {
     sidecar_ipc_path_for(
         std::path::Path::new(""),
@@ -215,20 +201,6 @@ pub fn sidecar_ipc_path() -> Result<PathBuf> {
     )
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn sidecar_ipc_path() -> Result<PathBuf> {
-    Ok(sidecar_ipc_path_for(
-        &preinit_app_data_dir()?,
-        &crate::core::owner_identity::current_owner_identity()?,
-    ))
-}
-
-#[cfg(target_os = "linux")]
-fn sidecar_ipc_path_for(app_root: &std::path::Path, _identity: &clash_verge_service_ipc::OwnerIdentity) -> PathBuf {
-    app_root.join("verge-mihomo.sock")
-}
-
-#[cfg(target_os = "macos")]
 fn sidecar_ipc_path_for(
     _app_root: &std::path::Path,
     _identity: &clash_verge_service_ipc::OwnerIdentity,
@@ -267,41 +239,7 @@ fn sidecar_ipc_path_for(
     Ok(path)
 }
 
-#[cfg(windows)]
-fn sidecar_ipc_path_for(_app_root: &std::path::Path, identity: &clash_verge_service_ipc::OwnerIdentity) -> PathBuf {
-    PathBuf::from(sidecar_pipe_name(identity, cfg!(debug_assertions)))
-}
-
-#[cfg(any(windows, test))]
-fn sidecar_pipe_name(identity: &clash_verge_service_ipc::OwnerIdentity, is_dev: bool) -> String {
-    let flavor = if is_dev { "dev" } else { "release" };
-    format!(
-        r"\\.\pipe\verge-mihomo-sidecar-{flavor}-{}",
-        clash_verge_service_ipc::owner_key(identity)
-    )
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod ipc_tests {
-    use super::sidecar_ipc_path_for;
-    use clash_verge_service_ipc::OwnerIdentity;
-    use std::path::Path;
-
-    #[test]
-    fn sidecar_ipc_stays_in_the_app_root() {
-        let identity = OwnerIdentity::Unix { uid: 501, gid: 20 };
-        let app_root = Path::new("/home/test/.local/share/io.github.clash-verge-rev.clash-verge-rev");
-        let path = sidecar_ipc_path_for(app_root, &identity);
-
-        assert_eq!(path, app_root.join("verge-mihomo.sock"));
-        assert_ne!(
-            path.to_string_lossy(),
-            clash_verge_service_ipc::mihomo_ipc_path(&identity)
-        );
-    }
-}
-
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod ipc_tests {
     use super::sidecar_ipc_path_for;
     use clash_verge_service_ipc::OwnerIdentity;
@@ -326,30 +264,6 @@ mod ipc_tests {
     }
 }
 
-#[cfg(all(test, windows))]
-mod ipc_tests {
-    use super::sidecar_ipc_path_for;
-    use clash_verge_service_ipc::OwnerIdentity;
-    use std::path::Path;
-
-    #[test]
-    fn sidecar_ipc_uses_the_current_owners_named_pipe() {
-        let identity = OwnerIdentity::Windows {
-            sid: "S-1-5-21-1000".to_owned(),
-        };
-        let path = sidecar_ipc_path_for(Path::new(r"C:\ignored"), &identity);
-
-        assert_eq!(
-            path,
-            Path::new(&format!(
-                r"\\.\pipe\verge-mihomo-sidecar-{}-{}",
-                if cfg!(debug_assertions) { "dev" } else { "release" },
-                clash_verge_service_ipc::owner_key(&identity)
-            ))
-        );
-    }
-}
-
 #[async_trait]
 pub trait PathBufExec {
     async fn remove_if_exists(&self) -> Result<()>;
@@ -363,28 +277,5 @@ impl PathBufExec for PathBuf {
             logging!(debug, Type::File, "Removed file: {:?}", self);
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod windows_pipe_name_tests {
-    use super::sidecar_pipe_name;
-    use clash_verge_service_ipc::OwnerIdentity;
-
-    #[test]
-    fn windows_sidecar_pipe_separates_dev_and_release_for_the_same_owner() {
-        let identity = OwnerIdentity::Windows {
-            sid: "S-1-5-21-1000".to_owned(),
-        };
-        let owner_key = clash_verge_service_ipc::owner_key(&identity);
-
-        assert_eq!(
-            sidecar_pipe_name(&identity, false),
-            format!(r"\\.\pipe\verge-mihomo-sidecar-release-{owner_key}")
-        );
-        assert_eq!(
-            sidecar_pipe_name(&identity, true),
-            format!(r"\\.\pipe\verge-mihomo-sidecar-dev-{owner_key}")
-        );
     }
 }

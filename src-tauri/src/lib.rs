@@ -26,7 +26,6 @@ use anyhow::Result;
 use clash_verge_logging::{Type, logging};
 use std::sync::OnceLock;
 use tauri::{AppHandle, Manager as _};
-#[cfg(target_os = "macos")]
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_deep_link::DeepLinkExt as _;
 
@@ -78,12 +77,6 @@ mod app_init {
     }
 
     pub fn setup_deep_links(app: &tauri::App) {
-        #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
-        {
-            logging!(debug, Type::Setup, "注册深层链接...");
-            let _ = app.deep_link().register_all();
-        }
-
         app.deep_link().on_open_url(|event| {
             let urls = event.urls();
             AsyncHandler::spawn(move || async move {
@@ -95,17 +88,10 @@ mod app_init {
     }
 
     pub fn setup_autostart(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-        #[cfg(target_os = "macos")]
         let mut auto_start_plugin_builder = tauri_plugin_autostart::Builder::new();
-        #[cfg(not(target_os = "macos"))]
-        let auto_start_plugin_builder = tauri_plugin_autostart::Builder::new();
-
-        #[cfg(target_os = "macos")]
-        {
-            auto_start_plugin_builder = auto_start_plugin_builder
-                .macos_launcher(MacosLauncher::LaunchAgent)
-                .app_name(&app.config().identifier);
-        }
+        auto_start_plugin_builder = auto_start_plugin_builder
+            .macos_launcher(MacosLauncher::LaunchAgent)
+            .app_name(&app.config().identifier);
         app.handle().plugin(auto_start_plugin_builder.build())?;
         Ok(())
     }
@@ -150,20 +136,10 @@ fn handle_singleton_startup(
 }
 
 pub fn run() -> std::process::ExitCode {
-    #[cfg(all(target_os = "macos", not(debug_assertions), not(test)))]
+    #[cfg(all(not(debug_assertions), not(test)))]
     if utils::macos_launch_guard::enforce_before_initialization() == utils::macos_launch_guard::LaunchDisposition::Exit
     {
         return std::process::ExitCode::SUCCESS;
-    }
-
-    // Runs before the singleton check, which is the first thing to open a file in that directory.
-    #[cfg(windows)]
-    if let Err(error) =
-        utils::dirs::preinit_app_data_dir().and_then(|root| core::owner_identity::repair_app_data_root_owner(&root))
-    {
-        // The logger is installed later in setup(), so this would otherwise be lost.
-        eprintln!("[clash-verge] 应用数据目录所有权修复失败: {error:#}");
-        logging!(error, Type::Setup, "应用数据目录所有权修复失败: {error:#}");
     }
 
     match handle_singleton_startup(app_init::init_singleton_check(), utils::startup::report_error) {
@@ -171,11 +147,6 @@ pub fn run() -> std::process::ExitCode {
         StartupAction::ExitSuccess => return std::process::ExitCode::SUCCESS,
         StartupAction::ExitFailure => return std::process::ExitCode::FAILURE,
     }
-
-    #[cfg(target_os = "linux")]
-    utils::linux::workarounds::apply_nvidia_dmabuf_renderer_workaround();
-    #[cfg(target_os = "linux")]
-    utils::linux::workarounds::apply_wayland_webkit_fix();
 
     let builder = app_init::setup_plugins(tauri::Builder::default())
         .setup(|app| {
@@ -226,8 +197,6 @@ pub fn run() -> std::process::ExitCode {
             if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 resolve::resolve_setup_async();
                 resolve::resolve_setup_sync();
-                #[cfg(target_os = "linux")]
-                resolve::init_signal();
             })) {
                 log_setup_panic("window-core", panic);
             }
@@ -236,11 +205,9 @@ pub fn run() -> std::process::ExitCode {
         })
         .invoke_handler(app_init::generate_handlers());
 
-    #[cfg(target_os = "macos")]
     let builder = builder.on_web_content_process_terminate(resolve::window::on_web_content_process_terminated);
 
     mod event_handlers {
-        #[cfg(target_os = "macos")]
         use crate::core::lightweight;
         use crate::utils::window_manager::WindowManager;
         use crate::{
@@ -250,7 +217,6 @@ pub fn run() -> std::process::ExitCode {
         };
         use clash_verge_logging::{Type, logging};
         use tauri::AppHandle;
-        #[cfg(target_os = "macos")]
         use tauri::Manager as _;
 
         pub fn handle_ready_resumed(_app_handle: &AppHandle) {
@@ -262,13 +228,11 @@ pub fn run() -> std::process::ExitCode {
             logging!(info, Type::System, "应用就绪");
             crate::utils::server::set_commands_ready();
 
-            #[cfg(target_os = "macos")]
             if let Some(window) = _app_handle.get_webview_window("main") {
                 let _ = window.set_title("Clash Verge");
             }
         }
 
-        #[cfg(target_os = "macos")]
         pub async fn handle_reopen(has_visible_windows: bool) {
             if lightweight::is_in_lightweight_mode() {
                 lightweight::exit_lightweight_mode().await;
@@ -291,7 +255,6 @@ pub fn run() -> std::process::ExitCode {
                 }
             }
 
-            #[cfg(target_os = "macos")]
             handle::Handle::global().leave_dock();
         }
 
@@ -300,7 +263,6 @@ pub fn run() -> std::process::ExitCode {
                 let is_enable_global_hotkey = Config::verge().await.data_arc().enable_global_hotkey.unwrap_or(true);
 
                 if focused {
-                    #[cfg(target_os = "macos")]
                     {
                         use crate::core::hotkey::SystemHotkey;
                         let _ = hotkey::Hotkey::global()
@@ -316,7 +278,6 @@ pub fn run() -> std::process::ExitCode {
                     return;
                 }
 
-                #[cfg(target_os = "macos")]
                 {
                     use crate::core::hotkey::SystemHotkey;
                     let _ = hotkey::Hotkey::global().unregister_system_hotkey(SystemHotkey::CmdQ);
@@ -329,7 +290,6 @@ pub fn run() -> std::process::ExitCode {
             });
         }
 
-        #[cfg(target_os = "macos")]
         pub fn handle_window_destroyed() {
             use crate::core::hotkey::SystemHotkey;
             AsyncHandler::spawn(move || async move {
@@ -359,7 +319,6 @@ pub fn run() -> std::process::ExitCode {
             }
             event_handlers::handle_ready_resumed(app_handle);
         }
-        #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen {
             has_visible_windows, ..
         } => {
@@ -371,13 +330,10 @@ pub fn run() -> std::process::ExitCode {
             });
         }
         tauri::RunEvent::Exit => {
-            // Windows session ending currently reaches Tao as WM_ENDSESSION and
-            // destroys the loop without a preventable ExitRequested event.
             if !handle::Handle::global().is_exiting() {
                 handle::Handle::global().set_is_exiting();
                 feat::clean_session_ending_with_hard_deadline();
             }
-            #[cfg(target_os = "macos")]
             resolve::wait_for_dns_recovery_exit();
             logging!(info, Type::System, "Application exited");
             crate::core::logger::Logger::global().flush_logs();
@@ -400,13 +356,11 @@ pub fn run() -> std::process::ExitCode {
                 event_handlers::handle_window_close(&event);
             }
             tauri::WindowEvent::Focused(focused) => {
-                #[cfg(target_os = "macos")]
                 if focused {
                     crate::utils::resolve::window::reload_main_window_if_needed();
                 }
                 event_handlers::handle_window_focus(focused);
             }
-            #[cfg(target_os = "macos")]
             tauri::WindowEvent::Destroyed => {
                 event_handlers::handle_window_destroyed();
             }

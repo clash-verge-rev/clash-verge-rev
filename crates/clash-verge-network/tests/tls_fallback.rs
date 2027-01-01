@@ -60,17 +60,9 @@ async fn real_tls_handshake_preserves_certificate_failure() {
     let error = result.expect_err("self-signed certificate should fail verification");
     let message = format!("{error:#}").to_ascii_lowercase();
     let certificate_failures = message.matches("invalid peer certificate").count();
-    // Linux's platform verifier reports UnknownIssuer, which retries with static roots by design.
-    if cfg!(target_os = "linux") {
-        assert!(
-            message.contains("static webpki roots fallback failed") && certificate_failures >= 2,
-            "both verifiers should report the certificate failure: {message}"
-        );
-    } else {
-        assert!(
-            certificate_failures > 0 && message.contains("not trusted"),
-            "missing certificate details in real TLS error: {message}"
-        );
-        assert!(!message.contains("static webpki roots fallback failed"));
-    }
+    assert!(
+        certificate_failures > 0 && message.contains("not trusted"),
+        "missing certificate details in real TLS error: {message}"
+    );
+    assert!(!message.contains("static webpki roots fallback failed"));
 }

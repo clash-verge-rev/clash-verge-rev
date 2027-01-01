@@ -5,13 +5,10 @@ import {
   takeCoreFallbackNotice,
   takeDiscardedKeysNotice,
   takeDnsOverrideNotice,
-  takeServiceFallbackNotice,
   takeServiceOwnerNotice,
-  takeServiceRepairNotice,
 } from '@/services/cmds'
 import type { NoticeStatus } from '@/services/contract'
 import { hideNotice, showNotice } from '@/services/notice-service'
-import { requestService } from '@/services/service-request'
 
 type NavigateFunction = (
   path: string,
@@ -80,17 +77,6 @@ const handlers: Record<
         console.error('Failed to read the pending core startup error', error)
       })
   },
-  'service_core::repair_required': () => {
-    void takeServiceRepairNotice()
-      .then((pending) => {
-        if (pending) {
-          requestService({ reason: 'serviceLocationRefused' })
-        }
-      })
-      .catch((error) => {
-        console.error('Failed to read the pending service repair notice', error)
-      })
-  },
   'service_core::app_data_not_owned': () => {
     void takeServiceOwnerNotice()
       .then((command) => {
@@ -105,30 +91,6 @@ const handlers: Record<
       })
       .catch((error) => {
         console.error('Failed to read the pending service owner notice', error)
-      })
-  },
-  'service_core::sidecar_fallback': () => {
-    void takeServiceFallbackNotice()
-      .then((notice) => {
-        if (notice?.kind === 'coreRejected') {
-          showNotice.warning(
-            'settings.feedback.notifications.clashService.permissionFallback',
-            { reason: notice.reason },
-            0,
-          )
-        } else if (notice?.kind === 'notAutoStarted') {
-          requestService({ reason: 'serviceNotAutoStarted' })
-        } else if (notice) {
-          showNotice.warning(
-            'settings.feedback.notifications.clashService.sidecarFallback',
-          )
-        }
-      })
-      .catch((error) => {
-        console.error(
-          'Failed to read the pending service fallback notice',
-          error,
-        )
       })
   },
   'dns_override::auto_disabled': () => {

@@ -44,7 +44,6 @@ pub(crate) fn use_tun(mut config: Mapping, enable: bool) -> Mapping {
     config
 }
 
-#[cfg(target_os = "macos")]
 pub(super) fn apply_native_dns_default(config: &mut Mapping) {
     if let Some(dns) = config.get("dns")
         && dns.get("enable").and_then(Value::as_bool) == Some(true)
@@ -65,8 +64,6 @@ pub(super) const GUI_KEYS: &[&str] = &[
     "device",
     "auto-route",
     "route-exclude-address",
-    #[cfg(target_os = "linux")]
-    "auto-redirect",
     "auto-detect-interface",
     "dns-hijack",
     "dns-mode",

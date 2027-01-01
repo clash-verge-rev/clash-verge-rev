@@ -23,13 +23,7 @@ type MutateClashUpdater =
   | RuntimeConfig
   | undefined
 
-const PORT_KEYS = [
-  'port',
-  'socks-port',
-  'mixed-port',
-  'redir-port',
-  'tproxy-port',
-] as const
+const PORT_KEYS = ['port', 'socks-port', 'mixed-port', 'redir-port'] as const
 
 type ClashInfoPatch = Partial<
   Pick<
@@ -38,7 +32,6 @@ type ClashInfoPatch = Partial<
     | 'socks-port'
     | 'mixed-port'
     | 'redir-port'
-    | 'tproxy-port'
     | 'external-controller'
     | 'secret'
   >

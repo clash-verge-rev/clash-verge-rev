@@ -109,7 +109,6 @@
           "external": "Bên ngoài",
           "webUI": "Web UI",
           "clashCore": "Clash Core",
-          "openUwpTool": "Mở công cụ UWP",
           "updateGeoData": "Cập nhật GeoData",
           "tunnels": {
             "title": "Quản lý tunnel",
@@ -141,8 +140,7 @@
         "tooltips": {
           "networkInterface": "Giao diện mạng",
           "unifiedDelay": "Khi bật độ trễ hợp nhất, quá trình kiểm tra độ trễ sẽ được thực hiện hai lần để loại bỏ chênh lệch độ trễ giữa các loại node do bắt tay kết nối gây ra",
-          "logLevel": "Tham số này chỉ có tác dụng với tệp nhật ký kernel trong thư mục Service của thư mục nhật ký",
-          "openUwpTool": "Từ Windows 8, ứng dụng UWP (như Microsoft Store) bị hạn chế truy cập trực tiếp các dịch vụ mạng của máy cục bộ; công cụ này giúp bỏ qua hạn chế đó"
+          "logLevel": "Tham số này chỉ có tác dụng với tệp nhật ký kernel trong thư mục Service của thư mục nhật ký"
         },
         "options": {
           "logLevel": {
@@ -284,8 +282,7 @@
         "mixed": "Cổng hỗn hợp",
         "socks": "Cổng Socks",
         "http": "Cổng Http(s)",
-        "redir": "Cổng Redir",
-        "tproxy": "Cổng Tproxy"
+        "redir": "Cổng Redir"
       },
       "actions": {
         "random": "Cổng ngẫu nhiên"
@@ -554,13 +551,11 @@
         "autoDetectInterface": "Tự động nhận diện giao diện mạng",
         "dnsHijack": "Chặn bắt DNS",
         "dnsMode": "Chế độ DNS",
-        "mtu": "Đơn vị truyền tối đa (MTU)",
-        "autoRedirect": "Tự động chuyển hướng"
+        "mtu": "Đơn vị truyền tối đa (MTU)"
       },
       "tooltips": {
         "dnsHijack": "Dùng dấu , để phân tách nhiều máy chủ DNS",
-        "dnsMode": "Trên macOS, Tự động dùng native khi bật DNS Fake-IP; chặn bắt cần Định tuyến nghiêm ngặt trên Windows hoặc Tự động chuyển hướng trên Linux",
-        "autoRedirect": "Tự động cấu hình chuyển hướng TCP bằng nftables/iptables"
+        "dnsMode": "Trên macOS, Tự động dùng native khi bật DNS Fake-IP; chặn bắt cần Định tuyến nghiêm ngặt trên Windows hoặc Tự động chuyển hướng trên Linux"
       },
       "messages": {
         "applied": "Đã áp dụng cài đặt",
@@ -734,8 +729,7 @@
         "directFallback": "Không đặt được proxy hệ thống; lưu lượng đã được chuyển về kết nối trực tiếp.",
         "guardStopped": "Tiến trình bảo vệ proxy hệ thống đã dừng sau nhiều lần chạy thất bại. Proxy hệ thống không còn được giữ nguyên nữa.",
         "sidecarWhileServiceReady": "Không thể đặt proxy hệ thống vì core vẫn đang chạy dưới dạng Sidecar, dù dịch vụ Clash Verge đã sẵn sàng. Hãy khởi động lại core để chuyển sang chế độ dịch vụ.",
-        "coreNotReady": "Không thể bật proxy hệ thống vì core chưa chạy. Hãy khởi động core (hoặc cài/sửa chữa dịch vụ Clash Verge) rồi thử lại.",
-        "systemCallFailed": "Không ghi được proxy hệ thống vì lệnh gọi hệ thống của Windows thất bại. Lỗi này thường chỉ tạm thời, hãy thử lại."
+        "coreNotReady": "Không thể bật proxy hệ thống vì core chưa chạy. Hãy khởi động core (hoặc cài/sửa chữa dịch vụ Clash Verge) rồi thử lại."
       }
     },
     "notifications": {
@@ -751,10 +745,8 @@
       "clashService": {
         "appDataNotOwned": "Dịch vụ từ chối khởi chạy core vì trên ổ đĩa, thư mục dữ liệu của ứng dụng không thuộc tài khoản của bạn (thường gặp khi thư mục người dùng nằm trên ổ ngoài). Sửa chữa dịch vụ sẽ không khắc phục được lỗi này. Hãy chạy lệnh sau trong terminal rồi khởi động lại ứng dụng:",
         "installSuccess": "Đã cài dịch vụ thành công",
-        "permissionFallback": "{{reason}} Đã chuyển sang chế độ thường (Sidecar); TUN cần quyền quản trị viên. Hãy làm theo hướng dẫn để khắc phục và cài lại dịch vụ. Nếu bạn không muốn khắc phục hoặc không biết cách, hãy chạy ứng dụng với quyền quản trị viên mà không cần cài dịch vụ.",
         "permissionWritableReason": "Tài khoản thường có thể sửa các tệp của core hoặc thư mục cha, nên dịch vụ từ chối chạy core với quyền nâng cao.",
         "permissionRejectedReason": "Dịch vụ không thể xác nhận rằng các tệp và thư mục của core an toàn để chạy với quyền nâng cao.",
-        "permissionRepairGuide": "Xem hướng dẫn khắc phục",
         "sidecarFallback": "Dịch vụ không khởi chạy được core. Đã chuyển sang chế độ Sidecar; dịch vụ vẫn không khả dụng.",
         "uninstallSuccess": "Đã gỡ dịch vụ thành công"
       },

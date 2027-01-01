@@ -1,20 +1,19 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![deny(clippy::expect_used, clippy::unwrap_used)]
 
 use std::process::ExitCode;
-#[cfg(not(all(feature = "perf-harness", target_os = "macos")))]
+#[cfg(not(feature = "perf-harness"))]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-#[cfg(all(feature = "perf-harness", target_os = "macos"))]
+#[cfg(feature = "perf-harness")]
 #[path = "../../scripts/perf/app.rs"]
 mod perf;
 
-#[cfg(all(feature = "perf-harness", target_os = "macos"))]
+#[cfg(feature = "perf-harness")]
 fn main() -> ExitCode {
     perf::run()
 }
 
-#[cfg(not(all(feature = "perf-harness", target_os = "macos")))]
+#[cfg(not(feature = "perf-harness"))]
 fn main() -> ExitCode {
     let default_parallelism = std::thread::available_parallelism().map_or(1, |n| n.get());
     let worker_limit = std::cmp::min(default_parallelism, 4);

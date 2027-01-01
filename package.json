@@ -85,7 +85,6 @@
     "@types/validator": "^13.15.10",
     "@vitejs/plugin-legacy": "^8.2.3",
     "@vitejs/plugin-react": "^6.1.1",
-    "adm-zip": "^0.7.0",
     "cli-color": "^2.0.4",
     "cross-env": "^10.1.0",
     "eslint": "^10.16.0",

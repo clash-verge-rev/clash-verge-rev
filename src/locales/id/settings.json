@@ -109,7 +109,6 @@
           "external": "Eksternal",
           "webUI": "Antarmuka Web",
           "clashCore": "Inti Clash",
-          "openUwpTool": "Buka alat UWP",
           "updateGeoData": "Perbarui GeoData",
           "tunnels": {
             "title": "Manajemen Terowongan",
@@ -141,8 +140,7 @@
         "tooltips": {
           "networkInterface": "Antarmuka Jaringan",
           "unifiedDelay": "Saat keterlambatan terpadu diaktifkan, dua tes keterlambatan akan dilakukan untuk menghilangkan perbedaan keterlambatan antara berbagai jenis node yang disebabkan oleh jabat tangan koneksi, dll.",
-          "logLevel": "Ini hanya berlaku untuk file log kernel di folder layanan di direktori log.",
-          "openUwpTool": "Sejak Windows 8, aplikasi UWP (seperti Microsoft Store) dibatasi dari mengakses layanan jaringan host lokal secara langsung, dan alat ini dapat digunakan untuk melewati pembatasan ini"
+          "logLevel": "Ini hanya berlaku untuk file log kernel di folder layanan di direktori log."
         },
         "options": {
           "logLevel": {
@@ -284,8 +282,7 @@
         "mixed": "Port Campuran",
         "socks": "Port Socks",
         "http": "Port Http(s)",
-        "redir": "Port Redir",
-        "tproxy": "Port Tproxy"
+        "redir": "Port Redir"
       },
       "actions": {
         "random": "Port Acak"
@@ -554,13 +551,11 @@
         "autoDetectInterface": "Deteksi Antarmuka Otomatis",
         "dnsHijack": "Pembajakan DNS",
         "dnsMode": "Mode DNS",
-        "mtu": "Unit Transmisi Maksimum",
-        "autoRedirect": "Auto Redirect"
+        "mtu": "Unit Transmisi Maksimum"
       },
       "tooltips": {
         "dnsHijack": "Please use , to separate multiple DNS servers",
-        "dnsMode": "Di macOS, Auto menggunakan native saat DNS Fake-IP aktif; hijack memerlukan Rute Ketat di Windows atau Auto Redirect di Linux",
-        "autoRedirect": "Automatically configures nftables/iptables TCP redirects"
+        "dnsMode": "Di macOS, Auto menggunakan native saat DNS Fake-IP aktif; hijack memerlukan Rute Ketat di Windows atau Auto Redirect di Linux"
       },
       "messages": {
         "applied": "Pengaturan Diterapkan",
@@ -734,8 +729,7 @@
         "directFallback": "Gagal mengatur proxy sistem; lalu lintas dikembalikan ke koneksi langsung.",
         "guardStopped": "Penjaga proxy sistem berhenti setelah gagal beberapa kali berturut-turut. Proxy sistem tidak lagi dipertahankan secara otomatis.",
         "sidecarWhileServiceReady": "Proxy sistem tidak dapat diatur: layanan Clash Verge sudah siap, tetapi inti masih berjalan sebagai Sidecar. Mulai ulang inti untuk beralih ke mode layanan.",
-        "coreNotReady": "Proxy sistem tidak dapat diaktifkan karena inti tidak berjalan. Jalankan inti (atau pasang/perbaiki layanan Clash Verge) lalu coba lagi.",
-        "systemCallFailed": "Proxy sistem gagal ditulis karena panggilan sistem Windows gagal. Ini biasanya sementara, coba lagi."
+        "coreNotReady": "Proxy sistem tidak dapat diaktifkan karena inti tidak berjalan. Jalankan inti (atau pasang/perbaiki layanan Clash Verge) lalu coba lagi."
       }
     },
     "notifications": {
@@ -751,10 +745,8 @@
       "clashService": {
         "appDataNotOwned": "Layanan menolak memulai inti karena, di disk, folder data aplikasi tidak dimiliki oleh akun Anda (sering terjadi jika folder beranda berada di drive eksternal). Memperbaiki layanan tidak akan mengatasinya. Jalankan perintah ini di terminal, lalu mulai ulang aplikasi:",
         "installSuccess": "Layanan Berhasil Diinstal",
-        "permissionFallback": "{{reason}} Beralih ke mode Sidecar; TUN memerlukan hak administrator. Ikuti panduan untuk memperbaiki dan menginstal ulang layanan, atau jalankan aplikasi sebagai administrator tanpa menginstal layanan.",
         "permissionWritableReason": "Akun biasa dapat mengubah berkas inti atau folder induknya, sehingga layanan menolak menjalankan inti dengan hak istimewa.",
         "permissionRejectedReason": "Layanan tidak dapat memastikan bahwa berkas dan folder inti aman dijalankan dengan hak istimewa.",
-        "permissionRepairGuide": "Lihat panduan perbaikan",
         "sidecarFallback": "Layanan tidak dapat memulai inti. Beralih ke mode Sidecar; layanan masih tidak tersedia.",
         "uninstallSuccess": "Layanan Berhasil Dicopot"
       },

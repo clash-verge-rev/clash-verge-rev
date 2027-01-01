@@ -23,13 +23,6 @@ pub struct RealEnv;
 
 impl RunStateEnv for RealEnv {
     async fn probe_service_version(&self) -> Result<ServiceVersionReply> {
-        #[cfg(windows)]
-        if let Some(reason) = tokio::task::spawn_blocking(crate::core::service::service_stop_reason)
-            .await
-            .context("service status probe did not finish")??
-        {
-            anyhow::bail!(reason);
-        }
         let response = clash_verge_service_ipc::get_version().await?;
         let core = if response.code == 0
             && response.data.as_ref().is_some_and(|info| {
@@ -66,7 +59,6 @@ impl RunStateEnv for RealEnv {
             .await
             .context("service registration probe did not finish")??;
         // A helper that outlived its registration is a broken Service, not an absent one.
-        #[cfg(unix)]
         if !registered && let Err(error) = clash_verge_service_ipc::execution::check_sidecar_available().await {
             return Ok(error
                 .downcast_ref::<clash_verge_service_ipc::execution::ResidualServiceError>()

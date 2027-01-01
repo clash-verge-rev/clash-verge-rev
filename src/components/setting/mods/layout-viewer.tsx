@@ -31,13 +31,10 @@ import { useWindowDecorations } from '@/hooks/use-window'
 import { copyIconFile, getAppDir } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
-import getSystem from '@/utils/get-system'
 
 import { useSettingDialog } from '../settings-search-context'
 
 import { GuardState } from './guard-state'
-
-const OS = getSystem()
 
 const clampHoverDelay = (value: number) => {
   if (!Number.isFinite(value)) {
@@ -393,53 +390,44 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
           </GuardState>
         </Item>
 
-        {OS === 'macos' && (
-          <Item data-setting-target="settings.components.verge.layout.fields.trayIcon">
-            <ListItemText
-              primary={t('settings.components.verge.layout.fields.trayIcon')}
-            />
-            <GuardState
-              value={verge?.tray_icon ?? 'monochrome'}
-              onCatch={onError}
-              onFormat={(e: { target: { value: string } }) => e.target.value}
-              onChange={(e) => onChangeData({ tray_icon: e })}
-              onGuard={(e) => patchVerge({ tray_icon: e })}
-            >
-              <Select
-                size="small"
-                sx={{ width: 140, '> div': { py: '7.5px' } }}
-              >
-                <MenuItem value="monochrome">
-                  {t(
-                    'settings.components.verge.layout.options.icon.monochrome',
-                  )}
-                </MenuItem>
-                <MenuItem value="colorful">
-                  {t('settings.components.verge.layout.options.icon.colorful')}
-                </MenuItem>
-              </Select>
-            </GuardState>
-          </Item>
-        )}
-        {OS === 'macos' && (
-          <Item data-setting-target="settings.components.verge.layout.fields.enableTraySpeed">
-            <ListItemText
-              primary={t(
-                'settings.components.verge.layout.fields.enableTraySpeed',
-              )}
-            />
-            <GuardState
-              value={verge?.enable_tray_speed ?? false}
-              valueProps="checked"
-              onCatch={onError}
-              onFormat={switchChangeValue}
-              onChange={(e) => onChangeData({ enable_tray_speed: e })}
-              onGuard={(e) => patchVerge({ enable_tray_speed: e })}
-            >
-              <Switch edge="end" />
-            </GuardState>
-          </Item>
-        )}
+        <Item data-setting-target="settings.components.verge.layout.fields.trayIcon">
+          <ListItemText
+            primary={t('settings.components.verge.layout.fields.trayIcon')}
+          />
+          <GuardState
+            value={verge?.tray_icon ?? 'monochrome'}
+            onCatch={onError}
+            onFormat={(e: { target: { value: string } }) => e.target.value}
+            onChange={(e) => onChangeData({ tray_icon: e })}
+            onGuard={(e) => patchVerge({ tray_icon: e })}
+          >
+            <Select size="small" sx={{ width: 140, '> div': { py: '7.5px' } }}>
+              <MenuItem value="monochrome">
+                {t('settings.components.verge.layout.options.icon.monochrome')}
+              </MenuItem>
+              <MenuItem value="colorful">
+                {t('settings.components.verge.layout.options.icon.colorful')}
+              </MenuItem>
+            </Select>
+          </GuardState>
+        </Item>
+        <Item data-setting-target="settings.components.verge.layout.fields.enableTraySpeed">
+          <ListItemText
+            primary={t(
+              'settings.components.verge.layout.fields.enableTraySpeed',
+            )}
+          />
+          <GuardState
+            value={verge?.enable_tray_speed ?? false}
+            valueProps="checked"
+            onCatch={onError}
+            onFormat={switchChangeValue}
+            onChange={(e) => onChangeData({ enable_tray_speed: e })}
+            onGuard={(e) => patchVerge({ enable_tray_speed: e })}
+          >
+            <Switch edge="end" />
+          </GuardState>
+        </Item>
         <Item data-setting-target="settings.components.verge.layout.fields.proxyGroupsDisplayMode">
           <ListItemText
             primary={t(

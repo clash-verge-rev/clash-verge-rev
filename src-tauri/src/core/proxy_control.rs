@@ -33,9 +33,6 @@ use tokio::{
     time::timeout,
 };
 
-const CLEAR_ATTEMPTS: u32 = 3;
-const CLEAR_RETRY_DELAY: Duration = Duration::from_millis(100);
-
 /// Actionable system-proxy failure attached to an `anyhow` chain.
 ///
 /// Classification remains downcastable while the original error stays available for diagnostics.
@@ -46,7 +43,6 @@ pub enum SysproxyFailure {
     SidecarWhileServiceReady,
     GuardStopped { detail: String },
     CoreNotReady,
-    SystemCallFailed,
 }
 
 impl SysproxyFailure {
@@ -58,7 +54,6 @@ impl SysproxyFailure {
             Self::SidecarWhileServiceReady => "SYSPROXY_SIDECAR_WHILE_SERVICE_READY",
             Self::GuardStopped { .. } => "SYSPROXY_GUARD_STOPPED",
             Self::CoreNotReady => "SYSPROXY_CORE_NOT_READY",
-            Self::SystemCallFailed => "SYSPROXY_SYSTEM_CALL_FAILED",
         }
     }
 
@@ -82,7 +77,6 @@ impl std::fmt::Display for SysproxyFailure {
                 write!(f, "system proxy guard stopped after repeated failures: {detail}")
             }
             Self::CoreNotReady => f.write_str("the core is not ready, so the system proxy was not enabled"),
-            Self::SystemCallFailed => f.write_str("a Windows system call failed while writing the system proxy"),
         }
     }
 }
@@ -132,48 +126,23 @@ fn classify_local_failure(error: anyhow::Error) -> anyhow::Error {
     if was_refused_locally(&error) {
         return error.context(SysproxyFailure::PrivilegeRequired);
     }
-    if was_a_failed_system_call(&error) {
-        return error.context(SysproxyFailure::SystemCallFailed);
-    }
     error
 }
 
-#[cfg(target_os = "windows")]
-fn was_a_failed_system_call(error: &anyhow::Error) -> bool {
+fn was_refused_locally(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<sysproxy::Error>(),
-            Some(sysproxy::Error::SystemCall(_))
+            Some(sysproxy::Error::RequiresAdminPrivileges)
         )
     })
 }
 
-#[cfg(not(target_os = "windows"))]
-const fn was_a_failed_system_call(_error: &anyhow::Error) -> bool {
-    false
-}
-
-fn was_refused_locally(error: &anyhow::Error) -> bool {
-    cfg!(target_os = "macos")
-        && error.chain().any(|cause| {
-            matches!(
-                cause.downcast_ref::<sysproxy::Error>(),
-                Some(sysproxy::Error::RequiresAdminPrivileges)
-            )
-        })
-}
-
-#[cfg(target_os = "macos")]
 pub const fn is_missing_network_service(error: &sysproxy::Error) -> bool {
     matches!(
         error,
         sysproxy::Error::NoActiveNetworkService | sysproxy::Error::NetworkInterface
     )
-}
-
-#[cfg(not(target_os = "macos"))]
-pub const fn is_missing_network_service(_error: &sysproxy::Error) -> bool {
-    false
 }
 
 pub fn is_missing_network_service_failure(error: &anyhow::Error) -> bool {
@@ -319,8 +288,8 @@ enum ProxyBackendRoute {
     Service,
 }
 
-const fn proxy_backend_route(is_macos: bool, running_mode: &RunningMode) -> ProxyBackendRoute {
-    if is_macos && matches!(running_mode, RunningMode::Service) {
+const fn proxy_backend_route(running_mode: &RunningMode) -> ProxyBackendRoute {
+    if matches!(running_mode, RunningMode::Service) {
         ProxyBackendRoute::Service
     } else {
         ProxyBackendRoute::Local
@@ -377,7 +346,6 @@ fn service_apply_result(requested: &MacosProxyConfig, outcome: ProxyApplyOutcome
         // Direct fallback satisfies a disable request.
         ProxyApplyOutcome::DirectFallback { .. } if matches!(requested, MacosProxyConfig::Disabled) => Ok(()),
         // Older helpers encode a failed service lookup as fallback even when no OS write occurred.
-        #[cfg(target_os = "macos")]
         ProxyApplyOutcome::DirectFallback { message }
             if message == sysproxy::Error::NoActiveNetworkService.to_string() =>
         {
@@ -400,7 +368,6 @@ async fn current_service_proxy_config(verge: &IVerge) -> Result<MacosProxyConfig
     service_proxy_config(verge, mixed_port, 0)
 }
 
-#[cfg(target_os = "macos")]
 pub async fn has_network_service() -> bool {
     tokio::task::spawn_blocking(|| sysproxy::Sysproxy::has_network_service().unwrap_or(true))
         .await
@@ -489,7 +456,7 @@ fn table_effect(result: &Result<()>) -> TableEffect<'_> {
 pub async fn apply() -> Result<()> {
     let running_mode = CoreManager::global().get_running_mode();
     let verge = Config::verge().await.latest_arc();
-    let route = proxy_backend_route(cfg!(target_os = "macos"), &running_mode);
+    let route = proxy_backend_route(&running_mode);
     tracing::Span::current().record("route", tracing::field::debug(&route));
     let result = match route {
         ProxyBackendRoute::Local => match Sysopt::global().update_sysproxy().await {
@@ -522,7 +489,7 @@ pub async fn apply() -> Result<()> {
 }
 
 pub async fn clear() -> Result<()> {
-    let result = clear_with_retry().await;
+    let result = clear_inner().await;
     // Clear failures must be filed even when a restart aborts before apply.
     settle_table(
         clear_table_effect(&result),
@@ -534,41 +501,10 @@ pub async fn clear() -> Result<()> {
     result
 }
 
-async fn clear_with_retry() -> Result<()> {
-    use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
-    retry(
-        RetryPolicy::fixed(
-            std::num::NonZeroUsize::MIN.saturating_add((CLEAR_ATTEMPTS - 1) as usize),
-            CLEAR_RETRY_DELAY,
-        ),
-        |attempt| async move {
-            clear_inner().await.map_err(|error| {
-                if matches!(
-                    SysproxyFailure::from_chain(&error),
-                    Some(SysproxyFailure::SystemCallFailed)
-                ) {
-                    if attempt + 1 < CLEAR_ATTEMPTS as usize {
-                        logging!(
-                            warn,
-                            Type::Core,
-                            "clearing the system proxy failed (attempt {}/{CLEAR_ATTEMPTS}); retrying: {error:#}",
-                            attempt + 1
-                        );
-                    }
-                    RetryError::Retry(error)
-                } else {
-                    RetryError::Stop(error)
-                }
-            })
-        },
-    )
-    .await
-}
-
 #[tracing::instrument(skip_all, level = "info", fields(route = tracing::field::Empty))]
 async fn clear_inner() -> Result<()> {
     let running_mode = CoreManager::global().get_running_mode();
-    let route = proxy_backend_route(cfg!(target_os = "macos"), &running_mode);
+    let route = proxy_backend_route(&running_mode);
     tracing::Span::current().record("route", tracing::field::debug(&route));
     match route {
         ProxyBackendRoute::Local => Sysopt::global().reset_sysproxy().await.map_err(classify_local_failure),
@@ -590,10 +526,7 @@ pub async fn refresh_guard() -> Result<()> {
         .cancel_and_drain(|| Sysopt::global().stop_proxy_guard())
         .await;
     let running_mode = CoreManager::global().get_running_mode();
-    if matches!(
-        proxy_backend_route(cfg!(target_os = "macos"), &running_mode),
-        ProxyBackendRoute::Local
-    ) {
+    if matches!(proxy_backend_route(&running_mode), ProxyBackendRoute::Local) {
         // Retire the warning only after a guard is enforcing.
         if Sysopt::global().refresh_guard().await {
             notification::retire_guard_failures();
@@ -685,13 +618,10 @@ async fn monitor_guard(guard: Arc<ServiceGuard>, mut updates: watch::Receiver<Op
             () = tokio::time::sleep(*interval) => {}
         }
 
-        #[cfg(target_os = "macos")]
         let snapshot = tokio::task::spawn_blocking(sysproxy::Sysproxy::snapshot)
             .await
             .ok()
             .and_then(Result::ok);
-        #[cfg(not(target_os = "macos"))]
-        let snapshot = None;
 
         match SERVICE_PROXY_OPERATIONS
             .run_guard_request(
@@ -796,18 +726,8 @@ mod tests {
 
     #[test]
     fn only_macos_service_routes_proxy_to_helper() {
-        assert_eq!(
-            proxy_backend_route(true, &RunningMode::Service),
-            ProxyBackendRoute::Service
-        );
-        assert_eq!(
-            proxy_backend_route(true, &RunningMode::Sidecar),
-            ProxyBackendRoute::Local
-        );
-        assert_eq!(
-            proxy_backend_route(false, &RunningMode::Service),
-            ProxyBackendRoute::Local
-        );
+        assert_eq!(proxy_backend_route(&RunningMode::Service), ProxyBackendRoute::Service);
+        assert_eq!(proxy_backend_route(&RunningMode::Sidecar), ProxyBackendRoute::Local);
     }
 
     #[tokio::test]
@@ -1186,7 +1106,6 @@ mod tests {
         assert_eq!(format!("{untouched:#}"), "port already in use");
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_refusal_wrapped_in_write_progress_is_still_classified() {
         let wrapped = anyhow::Error::new(sysproxy::Error::ProxyWrite {
@@ -1203,7 +1122,6 @@ mod tests {
         ));
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_refused_write_is_classified_on_macos() {
         let classified = classify_local_failure(wrapped_privilege_failure());
@@ -1221,14 +1139,6 @@ mod tests {
             "classifying must keep the original failure reachable: {classified:#}"
         );
         assert!(format!("{classified:#}").contains("failed to apply the system proxy"));
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn nothing_is_classified_off_macos() {
-        let classified = classify_local_failure(wrapped_privilege_failure());
-
-        assert!(SysproxyFailure::from_chain(&classified).is_none());
     }
 
     #[test]
@@ -1271,10 +1181,8 @@ mod tests {
 
     use super::{SystemProxyStateUnknown, is_reportable_given, rollback_failure};
 
-    #[cfg(target_os = "macos")]
     use super::service_apply_result;
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn an_enable_the_os_never_received_is_never_reported_as_applied() {
         let requested = MacosProxyConfig::Global {
@@ -1299,7 +1207,6 @@ mod tests {
         ));
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_disable_is_satisfied_by_the_os_ending_up_direct() {
         assert!(

@@ -36,10 +36,7 @@ function main(action, args) {
         execFileSync(
           'pnpm',
           ['install', '--frozen-lockfile', '--ignore-scripts'],
-          {
-            stdio: 'inherit',
-            shell: process.platform === 'win32',
-          },
+          { stdio: 'inherit' },
         )
       if (checks.contract) make('contract-check')
       if (checks.rust.length) validate(plan(workspace(), checks.rust))
@@ -61,10 +58,6 @@ function main(action, args) {
       new Set(packages).size !== packages.length
     )
       throw new Error('Expected a nonempty array of unique package names')
-    for (const pkg of packages) {
-      if (plan(members, [], { package: pkg }).unavailable.length)
-        throw new Error(`${pkg} requires Linux`)
-    }
     runPackages(packages, `crate-${action}`)
     return
   }
@@ -75,8 +68,6 @@ function main(action, args) {
   }
   if (action === 'input') {
     if (args.length !== 1) throw new Error('Expected exactly one crate name')
-    if (plan(members, [], { package: args[0] }).unavailable.length)
-      throw new Error(`${args[0]} requires Linux`)
     return
   }
   const { values } = parseArgs({
@@ -138,9 +129,7 @@ function validate(result, cratesOnly, dryRun) {
   if (!cratesOnly) run(result.formatTask)
   if (result.boundaries) run('crate-boundaries')
   for (const pkg of result.crates) {
-    if (result.unavailable.includes(pkg))
-      console.log(`${pkg} requires Linux; not run`)
-    else run('crate-validate', pkg)
+    run('crate-validate', pkg)
   }
   if (!cratesOnly && result.localDesktop !== 'none')
     run(`desktop-${result.localDesktop}`)

@@ -1,6 +1,6 @@
 {
   "identifier": "desktop-capability",
-  "platforms": ["macOS", "windows", "linux"],
+  "platforms": ["macOS"],
   "webviews": ["main"],
   "windows": ["main"],
   "permissions": [
@@ -24,7 +24,14 @@
     "http:allow-fetch",
     {
       "identifier": "http:default",
-      "allow": [{ "url": "https://*/*" }, { "url": "http://*/*" }]
+      "allow": [
+        {
+          "url": "https://*/*"
+        },
+        {
+          "url": "http://*/*"
+        }
+      ]
     },
     "mihomo:default"
   ]

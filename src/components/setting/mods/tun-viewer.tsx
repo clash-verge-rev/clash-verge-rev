@@ -23,7 +23,6 @@ import { useClash } from '@/hooks/use-clash'
 import { enhanceProfiles } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
-import getSystem from '@/utils/get-system'
 import { areValidIpCidrs } from '@/utils/network'
 import { jsonValueText, stringValue } from '@/utils/values'
 
@@ -40,8 +39,6 @@ import {
   type TunFormValues,
   type TunSourceValues,
 } from './tun-form'
-
-const OS = getSystem()
 
 export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const { t } = useTranslation()
@@ -216,39 +213,10 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
               setValues((v) => ({
                 ...v,
                 autoRoute: c,
-                autoRedirect: c ? v.autoRedirect : false,
               }))
             }
           />
         </ListItem>
-
-        {OS === 'linux' && (
-          <ListItem
-            data-setting-target="settings.modals.tun.fields.autoRedirect"
-            sx={{ padding: '5px 2px' }}
-          >
-            <ListItemText
-              primary={t('settings.modals.tun.fields.autoRedirect')}
-              sx={{ maxWidth: 'fit-content' }}
-            />
-            <TooltipIcon
-              title={t('settings.modals.tun.tooltips.autoRedirect')}
-              sx={{ opacity: values.autoRoute ? 0.7 : 0.3 }}
-            />
-            <Switch
-              edge="end"
-              checked={Boolean(values.autoRedirect)}
-              onChange={(_, c) =>
-                setValues((v) => ({
-                  ...v,
-                  autoRedirect: v.autoRoute ? c : v.autoRedirect,
-                }))
-              }
-              disabled={!values.autoRoute}
-              sx={{ marginLeft: 'auto' }}
-            />
-          </ListItem>
-        )}
 
         <ListItem
           data-setting-target="settings.modals.tun.fields.strictRoute"

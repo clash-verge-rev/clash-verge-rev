@@ -264,9 +264,7 @@ export interface TranslationResources {
             sidecarFailed: string
             stateRefreshFailed: string
           }
-          locationRefusedMessage: string
           message: string
-          notAutoStartedMessage: string
           reinstall: string
           repair: string
           success: string
@@ -879,7 +877,6 @@ export interface TranslationResources {
             guardStopped: string
             privilegeRequired: string
             sidecarWhileServiceReady: string
-            systemCallFailed: string
           }
         }
         notifications: {
@@ -895,9 +892,7 @@ export interface TranslationResources {
           clashService: {
             appDataNotOwned: string
             installSuccess: string
-            permissionFallback: string
             permissionRejectedReason: string
-            permissionRepairGuide: string
             permissionWritableReason: string
             sidecarFallback: string
             uninstallSuccess: string
@@ -1008,7 +1003,6 @@ export interface TranslationResources {
             mixed: string
             redir: string
             socks: string
-            tproxy: string
           }
           messages: {
             automaticFallback: string
@@ -1287,7 +1281,6 @@ export interface TranslationResources {
         tun: {
           fields: {
             autoDetectInterface: string
-            autoRedirect: string
             autoRoute: string
             device: string
             dnsHijack: string
@@ -1304,7 +1297,6 @@ export interface TranslationResources {
           }
           title: string
           tooltips: {
-            autoRedirect: string
             dnsHijack: string
             dnsMode: string
           }
@@ -1373,7 +1365,6 @@ export interface TranslationResources {
               external: string
               ipv6: string
               logLevel: string
-              openUwpTool: string
               portConfig: string
               tunnels: {
                 actions: {
@@ -1417,7 +1408,6 @@ export interface TranslationResources {
             tooltips: {
               logLevel: string
               networkInterface: string
-              openUwpTool: string
               unifiedDelay: string
             }
           }

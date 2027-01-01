@@ -58,9 +58,9 @@ function cratePackages(members) {
 
 export function checkPlatforms(members) {
   for (const { name, dir, metadata } of cratePackages(members)) {
-    if (!['portable', 'native', 'linux'].includes(metadata?.cvr?.platform))
+    if (!['portable', 'native'].includes(metadata?.cvr?.platform))
       throw new Error(
-        `Set [package.metadata.cvr] platform = "portable", "native", or "linux" in ${dir}/Cargo.toml (${name})`,
+        `Set [package.metadata.cvr] platform = "portable" or "native" in ${dir}/Cargo.toml (${name})`,
       )
   }
 }
@@ -108,19 +108,12 @@ export function plan(members, paths, options = {}) {
   const crates = selectedPackages.map((pkg) => pkg.name)
   const groups = new Map()
   for (const pkg of selectedPackages) {
-    const runners = ['ubuntu-22.04']
-    if (
-      pkg.metadata.cvr.platform === 'native' ||
-      (options.deep && pkg.metadata.cvr.platform === 'portable')
-    )
-      runners.push('windows-latest', 'macos-latest')
+    const os = 'macos-latest'
     const tauri = pkg.dependencies.some((dep) => dep.name === 'tauri')
-    for (const os of runners) {
-      if (!groups.has(os)) groups.set(os, { os, packages: [], tauri: false })
-      const group = groups.get(os)
-      group.packages.push(pkg.name)
-      group.tauri ||= tauri
-    }
+    if (!groups.has(os)) groups.set(os, { os, packages: [], tauri: false })
+    const group = groups.get(os)
+    group.packages.push(pkg.name)
+    group.tauri ||= tauri
   }
   const matrix = [...groups.values()]
   const host = process.platform
@@ -136,11 +129,7 @@ export function plan(members, paths, options = {}) {
     crates,
     matrix,
     host,
-    unavailable: selectedPackages
-      .filter(
-        (pkg) => pkg.metadata.cvr.platform === 'linux' && host !== 'linux',
-      )
-      .map((pkg) => pkg.name),
+    unavailable: [],
     format: formatTask !== null,
     formatTask,
     boundaries,

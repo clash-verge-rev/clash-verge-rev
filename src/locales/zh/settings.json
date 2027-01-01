@@ -109,7 +109,6 @@
           "external": "外部控制",
           "webUI": "网页界面",
           "clashCore": "Clash 内核",
-          "openUwpTool": "UWP 工具",
           "updateGeoData": "更新 GeoData",
           "tunnels": {
             "title": "流量隧道管理",
@@ -141,8 +140,7 @@
         "tooltips": {
           "networkInterface": "网络接口",
           "unifiedDelay": "开启统一延迟时，会进行两次延迟测试，以消除连接握手等带来的不同类型节点的延迟差异",
-          "logLevel": "仅对日志目录 Service 文件夹下的内核日志文件生效",
-          "openUwpTool": "Windows 8 开始限制 UWP 应用（如微软商店）直接访问本地主机的网络服务，使用此工具可绕过该限制"
+          "logLevel": "仅对日志目录 Service 文件夹下的内核日志文件生效"
         },
         "options": {
           "logLevel": {
@@ -284,8 +282,7 @@
         "mixed": "混合代理端口",
         "socks": "SOCKS 代理端口",
         "http": "HTTP(S) 代理端口",
-        "redir": "Redir 透明代理端口",
-        "tproxy": "Tproxy 透明代理端口"
+        "redir": "Redir 透明代理端口"
       },
       "actions": {
         "random": "随机端口"
@@ -554,13 +551,11 @@
         "autoDetectInterface": "自动选择流量出口接口",
         "dnsHijack": "DNS 劫持",
         "dnsMode": "DNS 模式",
-        "mtu": "最大传输单元",
-        "autoRedirect": "自动重定向"
+        "mtu": "最大传输单元"
       },
       "tooltips": {
         "dnsHijack": "多个 DNS 服务器请使用 , 分隔",
-        "dnsMode": "在 macOS 上启用 Fake-IP DNS 时，Auto 使用 native；hijack 需 Windows 开启严格路由或 Linux 开启自动重定向",
-        "autoRedirect": "自动配置 nftables/iptables 的 TCP 重定向"
+        "dnsMode": "在 macOS 上启用 Fake-IP DNS 时，Auto 使用 native；hijack 需 Windows 开启严格路由或 Linux 开启自动重定向"
       },
       "messages": {
         "applied": "设置已应用",
@@ -734,8 +729,7 @@
         "directFallback": "系统代理设置失败，已回退为直连。",
         "guardStopped": "系统代理守卫连续多次失败后已停止，系统代理不再被自动维持。",
         "sidecarWhileServiceReady": "系统代理设置失败：Clash Verge 服务已就绪，但内核仍以 Sidecar 运行。重启内核即可切换到服务模式。",
-        "coreNotReady": "无法开启系统代理：内核尚未运行。请先启动内核（或安装/修复 Clash Verge 服务）后重试。",
-        "systemCallFailed": "系统代理写入失败：Windows 系统调用未成功，通常是瞬时故障。请稍后重试。"
+        "coreNotReady": "无法开启系统代理：内核尚未运行。请先启动内核（或安装/修复 Clash Verge 服务）后重试。"
       }
     },
     "notifications": {
@@ -751,10 +745,8 @@
       "clashService": {
         "appDataNotOwned": "服务拒绝启动内核：磁盘上应用数据目录的所有者不是当前账户（常见于用户目录位于外置磁盘）。修复服务无法解决此问题，请在终端运行以下命令，然后重启软件：",
         "installSuccess": "已成功安装服务",
-        "permissionFallback": "{{reason}} 已切换到普通模式（Sidecar），普通权限下无法使用 TUN。可按文档修复后重装服务；不想或不会修复时，可直接以管理员身份运行软件，无需安装服务。",
         "permissionWritableReason": "内核文件或上级文件夹允许普通账户修改，服务为防止内核被替换而拒绝高权限运行。",
         "permissionRejectedReason": "服务无法确认内核文件及所在目录是否安全，已拒绝高权限运行。",
-        "permissionRepairGuide": "查看修复方法",
         "sidecarFallback": "服务无法启动内核，已降级为 Sidecar 模式运行，服务仍不可用。",
         "uninstallSuccess": "已成功卸载服务"
       },

@@ -79,7 +79,7 @@ ipnet = { workspace = true }
 sha2 = { workspace = true }
 tauri-plugin-shell = "2.6.0"
 tauri-plugin-opener = "2.7.3"
-tauri-plugin-dialog = { version = "2.9.0", default-features = false, features = ["gtk3"] }
+tauri-plugin-dialog = { version = "2.9.0", default-features = false }
 tauri-plugin-fs = "2.8.0"
 tauri-plugin-deep-link = "2.6.3"
 tauri-plugin-window-state = "2.5.1"
@@ -108,19 +108,12 @@ tokio-util = { version = "0.7.20", features = ["time"] }
 specta = { workspace = true, features = ["derive", "function", "serde_json"] }
 tauri-specta = { version = "=2.0.0-rc.26", features = ["derive"] }
 
-[target.'cfg(unix)'.dependencies]
 libc = "0.2.192"
+rfd = { version = "0.18.0", default-features = false }
+tauri-plugin-autostart = "2.7.0"
+tauri-plugin-global-shortcut = "2.4.1"
+tauri-plugin-updater = "2.14.1"
 
-[target.'cfg(target_os = "linux")'.dependencies]
-gtk = "0.19"
-tauri = { workspace = true, features = ["linux-ksni"] }
-# Upstream has no session-end signal support on Linux; see crates/clash-verge-signal.
-clash-verge-signal = { workspace = true }
-
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-rfd = { version = "0.18.0", default-features = false, features = ["common-controls-v6"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
 tauri-plugin-wdio-webdriver = { version = "=2.0.0", optional = true }
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", features = [
@@ -143,25 +136,6 @@ objc2-app-kit = { version = "0.3.2", features = [
   "NSStringDrawing",
   "NSText",
 ] }
-
-[target.'cfg(windows)'.dependencies]
-deelevate = { workspace = true }
-quick-xml = "0.43.0"
-runas = "=1.2.0"
-winreg = "0.56.0"
-windows-service = "0.8.1"
-windows = { version = "0.101.0", features = [
-  "Win32_System_Com",
-  "Win32_System_Ole",
-  "Win32_System_TaskScheduler",
-  "Win32_System_Variant",
-] }
-windows-sys.workspace = true
-
-[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-autostart = "2.7.0"
-tauri-plugin-global-shortcut = "2.4.1"
-tauri-plugin-updater = "2.14.1"
 
 [dev-dependencies]
 specta-typescript = "=0.0.13"

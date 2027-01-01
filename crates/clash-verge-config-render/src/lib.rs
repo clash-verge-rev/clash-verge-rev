@@ -55,10 +55,7 @@ pub struct RenderSettings {
     pub socks_enabled: bool,
     pub http_enabled: bool,
     pub enable_external_controller: bool,
-    #[cfg(not(target_os = "windows"))]
     pub redir_enabled: bool,
-    #[cfg(target_os = "linux")]
-    pub tproxy_enabled: bool,
 }
 
 #[derive(Debug)]
@@ -195,19 +192,14 @@ fn apply_sequence_overrides(
 /// App-owned control-plane keys; DNS settings are captured separately.
 const CONTROL_PLANE_KEYS: &[&str] = &[
     "external-controller",
-    #[cfg(unix)]
     "external-controller-unix",
-    #[cfg(windows)]
     "external-controller-pipe",
     "external-controller-cors",
     "secret",
     "mixed-port",
     "socks-port",
     "port",
-    #[cfg(not(target_os = "windows"))]
     "redir-port",
-    #[cfg(target_os = "linux")]
-    "tproxy-port",
     "mode",
     "allow-lan",
     "log-level",
@@ -460,8 +452,7 @@ fn merge_default_config(
     socks_enabled: bool,
     http_enabled: bool,
     enable_external_controller: bool,
-    #[cfg(not(target_os = "windows"))] redir_enabled: bool,
-    #[cfg(target_os = "linux")] tproxy_enabled: bool,
+    redir_enabled: bool,
 ) -> Mapping {
     for (key, value) in clash_config.into_iter() {
         if key.as_str() == Some("tun") {
@@ -479,32 +470,13 @@ fn merge_default_config(
                 config.remove("port");
                 continue;
             }
-            #[cfg(target_os = "windows")]
-            {
-                if key.as_str() == Some("redir-port") {
-                    continue;
-                }
+            if key.as_str() == Some("redir-port") && !redir_enabled {
+                config.remove("redir-port");
+                continue;
             }
-            #[cfg(not(target_os = "windows"))]
-            {
-                if key.as_str() == Some("redir-port") && !redir_enabled {
-                    config.remove("redir-port");
-                    continue;
-                }
-            }
-            #[cfg(target_os = "linux")]
-            {
-                if key.as_str() == Some("tproxy-port") && !tproxy_enabled {
-                    config.remove("tproxy-port");
-                    continue;
-                }
-            }
-            #[cfg(not(target_os = "linux"))]
-            {
-                if key.as_str() == Some("tproxy-port") {
-                    config.remove("tproxy-port");
-                    continue;
-                }
+            if key.as_str() == Some("tproxy-port") {
+                config.remove("tproxy-port");
+                continue;
             }
             if key.as_str() == Some("external-controller") {
                 if enable_external_controller {
@@ -752,10 +724,7 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
         socks_enabled,
         http_enabled,
         enable_external_controller,
-        #[cfg(not(target_os = "windows"))]
         redir_enabled,
-        #[cfg(target_os = "linux")]
-        tproxy_enabled,
     } = settings;
     let config = apply_sequence_overrides(
         profile.config,
@@ -773,10 +742,7 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
         socks_enabled,
         http_enabled,
         enable_external_controller,
-        #[cfg(not(target_os = "windows"))]
         redir_enabled,
-        #[cfg(target_os = "linux")]
-        tproxy_enabled,
     );
 
     let config = apply_builtin_scripts(config, enable_builtin);
@@ -806,7 +772,6 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
 
     let discarded_keys = authoritative.overridden(&authoritative.fingerprints, &authoritative.current(&config));
     config = authoritative.enforce(config);
-    #[cfg(target_os = "macos")]
     tun::apply_native_dns_default(&mut config);
     let config = ensure_tun_default_mtu(config);
     let config = ensure_lan_bind_address(config);
@@ -1084,31 +1049,11 @@ mod merge_default_config_tests {
     }
 
     fn merge(config: Mapping, clash_config: Mapping, external_controller: bool) -> Mapping {
-        merge_default_config(
-            config,
-            clash_config,
-            true,
-            true,
-            external_controller,
-            #[cfg(not(target_os = "windows"))]
-            true,
-            #[cfg(target_os = "linux")]
-            true,
-        )
+        merge_default_config(config, clash_config, true, true, external_controller, true)
     }
 
     fn merge_without_optional_listeners(config: Mapping, clash_config: Mapping) -> Mapping {
-        merge_default_config(
-            config,
-            clash_config,
-            false,
-            false,
-            true,
-            #[cfg(not(target_os = "windows"))]
-            false,
-            #[cfg(target_os = "linux")]
-            false,
-        )
+        merge_default_config(config, clash_config, false, false, true, false)
     }
 
     #[test]
@@ -1344,7 +1289,7 @@ mod tests {
 
     #[tokio::test]
     async fn tun_dns_mode_follows_the_final_fake_ip_config() {
-        let native_default = cfg!(target_os = "macos").then_some("native");
+        let native_default = Some("native");
         for (enable_tun, saved, merged, expected) in [
             (true, "{}", "tun: {enable: false}", native_default),
             (
@@ -1379,10 +1324,7 @@ mod tests {
                 socks_enabled: false,
                 http_enabled: false,
                 enable_external_controller: false,
-                #[cfg(not(target_os = "windows"))]
                 redir_enabled: false,
-                #[cfg(target_os = "linux")]
-                tproxy_enabled: false,
             };
             let result = super::render(profile, settings, None, apply_script_fixture).await;
             assert_eq!(

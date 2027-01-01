@@ -36,10 +36,7 @@
         "https://github.com/clash-verge-rev/clash-verge-rev/releases/download/updater/update.json",
         "https://update.hwdns.net/https://github.com/clash-verge-rev/clash-verge-rev/releases/download/updater/update-proxy.json",
         "https://gh-proxy.org/https://github.com/clash-verge-rev/clash-verge-rev/releases/download/updater/update-proxy.json"
-      ],
-      "windows": {
-        "installMode": "passive"
-      }
+      ]
     },
     "deep-link": {
       "desktop": {

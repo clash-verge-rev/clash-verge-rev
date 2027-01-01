@@ -1,18 +1,3 @@
-type Platform =
-  | 'aix'
-  | 'android'
-  | 'darwin'
-  | 'freebsd'
-  | 'haiku'
-  | 'linux'
-  | 'openbsd'
-  | 'sunos'
-  | 'win32'
-  | 'cygwin'
-  | 'netbsd'
-
-declare const OS_PLATFORM: Platform
-
 type ValidationOutcome = import('@/services/bindings').ValidationOutcome
 
 interface IConfigData {
@@ -25,7 +10,6 @@ interface IConfigData {
   'mixed-port': number
   'redir-port': number
   'socks-port': number
-  'tproxy-port': number
   'external-controller': string
   'external-controller-cors': {
     'allow-private-network': boolean
@@ -37,7 +21,6 @@ interface IConfigData {
     stack: import('@/services/bindings').JsonValue
     device: import('@/services/bindings').JsonValue
     'auto-route': import('@/services/bindings').JsonValue
-    'auto-redirect'?: import('@/services/bindings').JsonValue
     'auto-detect-interface': import('@/services/bindings').JsonValue
     'dns-hijack': import('@/services/bindings').JsonValue
     'dns-mode'?: import('@/services/bindings').JsonValue

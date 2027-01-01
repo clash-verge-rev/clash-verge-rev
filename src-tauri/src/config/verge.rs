@@ -42,7 +42,6 @@ pub struct IVerge {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub common_tray_icon: Option<bool>,
 
-    #[cfg(target_os = "macos")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tray_icon: Option<String>,
 
@@ -137,17 +136,9 @@ pub struct IVerge {
 
     pub auto_backup_on_change: Option<bool>,
 
-    #[cfg(not(target_os = "windows"))]
     pub verge_redir_port: Option<u16>,
 
-    #[cfg(not(target_os = "windows"))]
     pub verge_redir_enabled: Option<bool>,
-
-    #[cfg(target_os = "linux")]
-    pub verge_tproxy_port: Option<u16>,
-
-    #[cfg(target_os = "linux")]
-    pub verge_tproxy_enabled: Option<bool>,
 
     pub verge_mixed_port: Option<u16>,
 
@@ -186,7 +177,6 @@ pub struct IVerge {
     #[specta(type = Option<std::string::String>)]
     pub webdav_password: Option<String>,
 
-    #[cfg(target_os = "macos")]
     pub enable_tray_speed: Option<bool>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -347,16 +337,12 @@ impl IVerge {
             clash_core: Some("verge-mihomo".into()),
             language: Some(clash_verge_i18n::system_language().into()),
             theme_mode: Some("system".into()),
-            #[cfg(not(target_os = "windows"))]
             env_type: Some("bash".into()),
-            #[cfg(target_os = "windows")]
-            env_type: Some("powershell".into()),
             start_page: Some("/".into()),
             traffic_graph: Some(true),
             enable_memory_usage: Some(true),
             enable_group_icon: Some(true),
             pause_render_traffic_stats_on_blur: Some(true),
-            #[cfg(target_os = "macos")]
             tray_icon: Some("monochrome".into()),
             menu_icon: Some("monochrome".into()),
             notice_position: Some("top-right".into()),
@@ -372,14 +358,8 @@ impl IVerge {
             proxy_auto_config: Some(false),
             pac_file_content: Some(DEFAULT_PAC.into()),
             proxy_host: Some("127.0.0.1".into()),
-            #[cfg(not(target_os = "windows"))]
             verge_redir_port: Some(7895),
-            #[cfg(not(target_os = "windows"))]
             verge_redir_enabled: Some(false),
-            #[cfg(target_os = "linux")]
-            verge_tproxy_port: Some(7896),
-            #[cfg(target_os = "linux")]
-            verge_tproxy_enabled: Some(false),
             verge_mixed_port: Some(network::ports::DEFAULT_MIXED),
             verge_socks_port: Some(7898),
             verge_socks_enabled: Some(false),
@@ -400,7 +380,6 @@ impl IVerge {
             webdav_url: None,
             webdav_username: None,
             webdav_password: None,
-            #[cfg(target_os = "macos")]
             enable_tray_speed: Some(false),
             tray_proxy_groups_display_mode: Some("default".into()),
             tray_inline_outbound_modes: Some(false),
@@ -434,7 +413,6 @@ impl IVerge {
         patch_opt_field!(self, patch, enable_memory_usage);
         patch_opt_field!(self, patch, enable_group_icon);
         patch_opt_field!(self, patch, pause_render_traffic_stats_on_blur);
-        #[cfg(target_os = "macos")]
         patch_opt_field!(self, patch, tray_icon);
         patch_opt_field!(self, patch, menu_icon);
         patch_opt_field!(self, patch, menu_order);
@@ -455,14 +433,8 @@ impl IVerge {
         patch_opt_field!(self, patch, enable_silent_start);
         patch_opt_field!(self, patch, enable_hover_jump_navigator);
         patch_opt_field!(self, patch, hover_jump_navigator_delay);
-        #[cfg(not(target_os = "windows"))]
         patch_opt_field!(self, patch, verge_redir_port);
-        #[cfg(not(target_os = "windows"))]
         patch_opt_field!(self, patch, verge_redir_enabled);
-        #[cfg(target_os = "linux")]
-        patch_opt_field!(self, patch, verge_tproxy_port);
-        #[cfg(target_os = "linux")]
-        patch_opt_field!(self, patch, verge_tproxy_enabled);
         patch_opt_field!(self, patch, verge_mixed_port);
         patch_opt_field!(self, patch, verge_socks_port);
         patch_opt_field!(self, patch, verge_socks_enabled);
@@ -501,7 +473,6 @@ impl IVerge {
         patch_opt_field!(self, patch, webdav_url);
         patch_opt_field!(self, patch, webdav_username);
         patch_opt_field!(self, patch, webdav_password);
-        #[cfg(target_os = "macos")]
         patch_opt_field!(self, patch, enable_tray_speed);
         patch_opt_field!(self, patch, tray_proxy_groups_display_mode);
         patch_opt_field!(self, patch, tray_inline_outbound_modes);

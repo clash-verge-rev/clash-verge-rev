@@ -37,7 +37,6 @@ import {
 import { showNotice } from '@/services/notice-service'
 import { useQuery } from '@/services/query-client'
 import { debugLog } from '@/utils/debug'
-import getSystem from '@/utils/get-system'
 
 import { useSettingDialog } from '../settings-search-context'
 
@@ -55,19 +54,12 @@ const ipv6_part = '(?:[a-fA-F0-9:])+'
 
 const rLocal = `localhost|<local>|localdomain`
 
-const getValidReg = (isWindows: boolean) => {
-  const rIPv4Unix = String.raw`(?:${ipv4_part}\.){3}${ipv4_part}(?:\/\d{1,2})?`
-  const rIPv4Windows = String.raw`(?:${ipv4_part}\.){3}${ipv4_part}`
-
-  const rIPv6Unix = String.raw`(?:${ipv6_part}:+)+${ipv6_part}(?:\/\d{1,3})?`
-  const rIPv6Windows = String.raw`(?:${ipv6_part}:+)+${ipv6_part}`
-
-  const rValidPart = `${rDomainSimple}|${
-    isWindows ? rIPv4Windows : rIPv4Unix
-  }|${isWindows ? rIPv6Windows : rIPv6Unix}|${rLocal}`
-  const separator = isWindows ? ';' : ','
+const getValidReg = () => {
+  const rIPv4 = String.raw`(?:${ipv4_part}\.){3}${ipv4_part}(?:\/\d{1,2})?`
+  const rIPv6 = String.raw`(?:${ipv6_part}:+)+${ipv6_part}(?:\/\d{1,3})?`
+  const rValidPart = `${rDomainSimple}|${rIPv4}|${rIPv6}|${rLocal}`
+  const separator = ','
   const rValid = String.raw`^(${rValidPart})(?:${separator}\s?(${rValidPart}))*${separator}?$`
-
   return new RegExp(rValid)
 }
 
@@ -77,18 +69,12 @@ const splitBypass = (value?: string) =>
     .map((item) => item.trim())
     .filter(Boolean)
 
-const OS = getSystem()
-
 const DEFAULT_BYPASS =
-  OS === 'windows'
-    ? 'localhost;127.*;192.168.*;10.*;172.16.*;172.17.*;172.18.*;172.19.*;172.20.*;172.21.*;172.22.*;172.23.*;172.24.*;172.25.*;172.26.*;172.27.*;172.28.*;172.29.*;172.30.*;172.31.*;*.local;<local>'
-    : OS === 'linux'
-      ? 'localhost,127.0.0.1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,::1'
-      : '127.0.0.1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,localhost,*.local,*.crashlytics.com,<local>'
+  '127.0.0.1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,localhost,*.local,*.crashlytics.com,<local>'
 
 const DEFAULT_BYPASS_CHIPS = splitBypass(DEFAULT_BYPASS)
 
-const BYPASS_SEPARATOR = OS === 'windows' ? ';' : ','
+const BYPASS_SEPARATOR = ','
 
 const buildInitialValues = (verge?: IVergeConfig) => ({
   guard: verge?.enable_proxy_guard,
@@ -144,8 +130,7 @@ const SysproxyViewerDialog = ({
   onClose: () => void
 }) => {
   const { t } = useTranslation()
-  const isWindows = OS === 'windows'
-  const validReg = useMemo(() => getValidReg(isWindows), [isWindows])
+  const validReg = getValidReg()
 
   const [editorOpen, setEditorOpen] = useState(false)
   const [pacEditorValue, setPacEditorValue] = useState(DEFAULT_PAC)

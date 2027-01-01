@@ -7,11 +7,9 @@ import { useDialogFailure } from '@/pages/_layout/hooks'
 import {
   installService,
   patchVergeConfig,
-  reinstallService,
   restartCore,
   type FailedOperation,
   type PendingFailure,
-  type ServiceInstallOutcome,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
@@ -23,34 +21,23 @@ import {
   type ServiceRequestReason,
 } from '@/services/service-request'
 import { useAppReads } from '@/store/app-store-context'
-import getSystem from '@/utils/get-system'
 
-type Remedy = 'installAndRestart' | 'reinstallAndRestart' | 'restartOnly'
+type Remedy = 'installAndRestart' | 'restartOnly'
 
 const remedyFor = (reason: ServiceRequestReason): Remedy =>
-  reason === 'serviceLocationRefused' || reason === 'serviceNotAutoStarted'
-    ? 'reinstallAndRestart'
-    : reason === 'sysproxySidecarReady'
-      ? 'restartOnly'
-      : 'installAndRestart'
+  reason === 'sysproxySidecarReady' ? 'restartOnly' : 'installAndRestart'
 
 const EXPLANATION = {
   sysproxyRefused: 'layout.components.sysproxyPrivilege.message',
   sysproxySidecarReady:
     'layout.components.sysproxyPrivilege.serviceReadyMessage',
   tunNeedsService: 'layout.components.sysproxyPrivilege.tunMessage',
-  serviceLocationRefused:
-    'layout.components.serviceMigration.locationRefusedMessage',
-  serviceNotAutoStarted:
-    'layout.components.serviceMigration.notAutoStartedMessage',
 } as const
 
 const TITLE = {
   sysproxyRefused: 'layout.components.sysproxyPrivilege.title',
   sysproxySidecarReady: 'layout.components.sysproxyPrivilege.title',
   tunNeedsService: 'layout.components.sysproxyPrivilege.tunTitle',
-  serviceLocationRefused: 'layout.components.serviceMigration.repair',
-  serviceNotAutoStarted: 'layout.components.serviceMigration.repair',
 } as const
 
 const stateToRestore = (
@@ -104,30 +91,12 @@ export const SysproxyPrivilegeDialog = () => {
 
   const handleFix = async () => {
     try {
-      let outcome: ServiceInstallOutcome | undefined
-      if (remedy === 'reinstallAndRestart') {
+      if (remedy === 'installAndRestart') {
         setStep('installing')
-        const result = await mutate(() => reinstallService(), {
-          id: 'reinstall-service',
-          errorNotice: false,
-        })
-        if (result.ok) outcome = result.value
-      } else if (remedy === 'installAndRestart') {
-        setStep('installing')
-        const result = await mutate(() => installService(), {
+        await mutate(() => installService(), {
           id: 'install-service',
           errorNotice: false,
         })
-        if (result.ok) outcome = result.value
-      }
-      if (outcome?.status === 'sidecar') {
-        showNotice.warning(
-          'settings.feedback.notifications.clashService.permissionFallback',
-          { reason: outcome.reason },
-          0,
-        )
-        close()
-        return
       }
       setStep('restarting')
       await mutate(() => restartCore(), {
@@ -136,14 +105,7 @@ export const SysproxyPrivilegeDialog = () => {
       })
 
       const runState = await readRunState()
-      const usingAdminFallback =
-        remedy !== 'reinstallAndRestart' &&
-        getSystem() === 'windows' &&
-        runState.mode === 'Sidecar' &&
-        runState.isAdmin &&
-        runState.sidecarAllowed &&
-        runState.service === 'unavailable'
-      if (runState.mode === 'Service' || usingAdminFallback) {
+      if (runState.mode === 'Service') {
         if (restoring !== undefined) {
           setStep('applying')
           await mutate(() => patchVergeConfig(restoring), {
@@ -151,15 +113,11 @@ export const SysproxyPrivilegeDialog = () => {
             errorNotice: false,
           })
         }
-        if (!usingAdminFallback) {
-          showNotice.success(
-            remedy === 'reinstallAndRestart'
-              ? 'layout.components.serviceMigration.success'
-              : restoring === undefined
-                ? 'settings.sections.proxyControl.messages.installedCheckProxy'
-                : 'settings.sections.proxyControl.messages.installedProxyRestored',
-          )
-        }
+        showNotice.success(
+          restoring === undefined
+            ? 'settings.sections.proxyControl.messages.installedCheckProxy'
+            : 'settings.sections.proxyControl.messages.installedProxyRestored',
+        )
         close()
       } else {
         showNotice.error(
@@ -178,11 +136,9 @@ export const SysproxyPrivilegeDialog = () => {
       open={Boolean(request)}
       title={t(TITLE[reason])}
       okBtn={t(
-        remedy === 'reinstallAndRestart'
-          ? 'layout.components.serviceMigration.reinstall'
-          : remedy === 'installAndRestart'
-            ? 'settings.sections.proxyControl.actions.installService'
-            : 'settings.sections.proxyControl.actions.switchToServiceMode',
+        remedy === 'installAndRestart'
+          ? 'settings.sections.proxyControl.actions.installService'
+          : 'settings.sections.proxyControl.actions.switchToServiceMode',
       )}
       cancelBtn={t('layout.components.sysproxyPrivilege.later')}
       disableCancel={loading}

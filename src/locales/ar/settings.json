@@ -109,7 +109,6 @@
           "external": "خارجي",
           "webUI": "واجهة الويب",
           "clashCore": "نواة Clash",
-          "openUwpTool": "فتح أداة UWP",
           "updateGeoData": "تحديث البيانات الجغرافية",
           "tunnels": {
             "title": "إدارة الأنفاق",
@@ -141,8 +140,7 @@
         "tooltips": {
           "networkInterface": "واجهة الشبكة",
           "unifiedDelay": "عند تفعيل التأخير الموحد، سيتم إجراء اختبارين للتأخير لتقليل الفروقات الناتجة عن مفاوضات الاتصال",
-          "logLevel": "This parameter is valid only for kernel log files in the log directory Service folder",
-          "openUwpTool": "منذ نظام ويندوز 8، يتم تقييد تطبيقات UWP من الوصول المباشر إلى المضيف المحلي. هذه الأداة تتيح تجاوز هذا التقييد"
+          "logLevel": "This parameter is valid only for kernel log files in the log directory Service folder"
         },
         "options": {
           "logLevel": {
@@ -284,8 +282,7 @@
         "mixed": "منفذ مختلط",
         "socks": "منفذ SOCKS",
         "http": "منفذ HTTP(S)",
-        "redir": "منفذ إعادة التوجيه",
-        "tproxy": "منفذ Tproxy"
+        "redir": "منفذ إعادة التوجيه"
       },
       "actions": {
         "random": "منفذ عشوائي"
@@ -554,13 +551,11 @@
         "autoDetectInterface": "الكشف التلقائي عن الواجهة",
         "dnsHijack": "اختطاف DNS",
         "dnsMode": "وضع DNS",
-        "mtu": "وحدة الإرسال القصوى",
-        "autoRedirect": "Auto Redirect"
+        "mtu": "وحدة الإرسال القصوى"
       },
       "tooltips": {
         "dnsHijack": "Please use , to separate multiple DNS servers",
-        "dnsMode": "على macOS، يستخدم Auto وضع native عند تفعيل Fake-IP DNS؛ يتطلب hijack تفعيل توجيه صارم على Windows أو Auto Redirect على Linux",
-        "autoRedirect": "Automatically configures nftables/iptables TCP redirects"
+        "dnsMode": "على macOS، يستخدم Auto وضع native عند تفعيل Fake-IP DNS؛ يتطلب hijack تفعيل توجيه صارم على Windows أو Auto Redirect على Linux"
       },
       "messages": {
         "applied": "تم تطبيق الإعدادات",
@@ -734,8 +729,7 @@
         "directFallback": "تعذّر ضبط وكيل النظام؛ تمت إعادة حركة البيانات إلى اتصال مباشر.",
         "guardStopped": "توقف حارس وكيل النظام بعد عدة إخفاقات متتالية. لم يعد وكيل النظام يُحفَظ تلقائيًا.",
         "sidecarWhileServiceReady": "تعذّر ضبط وكيل النظام: خدمة Clash Verge جاهزة لكن النواة ما زالت تعمل بوضع Sidecar. أعد تشغيل النواة للتبديل إلى وضع الخدمة.",
-        "coreNotReady": "تعذّر تفعيل وكيل النظام لأن النواة لا تعمل. شغّل النواة (أو ثبّت/أصلح خدمة Clash Verge) ثم أعد المحاولة.",
-        "systemCallFailed": "تعذّرت كتابة وكيل النظام لأن استدعاء نظام Windows أخفق. عادةً ما يكون هذا عارضًا، فأعد المحاولة."
+        "coreNotReady": "تعذّر تفعيل وكيل النظام لأن النواة لا تعمل. شغّل النواة (أو ثبّت/أصلح خدمة Clash Verge) ثم أعد المحاولة."
       }
     },
     "notifications": {
@@ -751,10 +745,8 @@
       "clashService": {
         "appDataNotOwned": "رفضت الخدمة تشغيل النواة لأن مالك مجلد بيانات التطبيق على القرص ليس حسابك (يحدث غالبًا عندما يكون مجلد المنزل على محرك أقراص خارجي). لن يؤدي إصلاح الخدمة إلى حل المشكلة. شغّل هذا الأمر في الطرفية، ثم أعد تشغيل التطبيق:",
         "installSuccess": "تم تثبيت الخدمة بنجاح",
-        "permissionFallback": "{{reason}} تم التبديل إلى وضع Sidecar؛ يتطلب TUN صلاحيات المسؤول. اتبع الدليل للإصلاح وإعادة تثبيت الخدمة، أو شغّل التطبيق كمسؤول دون تثبيت الخدمة.",
         "permissionWritableReason": "يمكن للحسابات العادية تعديل ملفات النواة أو أحد المجلدات الأصلية، لذا رفضت الخدمة تشغيل النواة بصلاحيات مرتفعة.",
         "permissionRejectedReason": "تعذّر على الخدمة التأكد من أن ملفات النواة ومجلداتها آمنة للتشغيل بصلاحيات مرتفعة.",
-        "permissionRepairGuide": "عرض خطوات الإصلاح",
         "sidecarFallback": "تعذّر على الخدمة تشغيل النواة. تم التبديل إلى وضع Sidecar؛ ولا تزال الخدمة غير متاحة.",
         "uninstallSuccess": "تم إلغاء تثبيت الخدمة بنجاح"
       },

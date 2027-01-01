@@ -109,7 +109,6 @@
           "external": "External",
           "webUI": "Web UI",
           "clashCore": "Clash Core",
-          "openUwpTool": "Open UWP tool",
           "updateGeoData": "Update GeoData",
           "tunnels": {
             "title": "Tunnel Management",
@@ -141,8 +140,7 @@
         "tooltips": {
           "networkInterface": "Network Interface",
           "unifiedDelay": "When unified delay is turned on, two delay tests will be performed to eliminate the delay differences between different types of nodes caused by connection handshakes, etc",
-          "logLevel": "This parameter is valid only for kernel log files in the log directory Service folder",
-          "openUwpTool": "Since Windows 8, UWP apps (such as Microsoft Store) are restricted from directly accessing local host network services, and this tool can be used to bypass this restriction"
+          "logLevel": "This parameter is valid only for kernel log files in the log directory Service folder"
         },
         "options": {
           "logLevel": {
@@ -284,8 +282,7 @@
         "mixed": "Mixed Port",
         "socks": "Socks Port",
         "http": "Http(s) Port",
-        "redir": "Redir Port",
-        "tproxy": "Tproxy Port"
+        "redir": "Redir Port"
       },
       "actions": {
         "random": "Random Port"
@@ -554,13 +551,11 @@
         "autoDetectInterface": "Auto Detect Interface",
         "dnsHijack": "DNS Hijack",
         "dnsMode": "DNS Mode",
-        "mtu": "Max Transmission Unit",
-        "autoRedirect": "Auto Redirect"
+        "mtu": "Max Transmission Unit"
       },
       "tooltips": {
         "dnsHijack": "Please use , to separate multiple DNS servers",
-        "dnsMode": "On macOS, Auto uses native when Fake-IP DNS is enabled. hijack requires Strict Route on Windows or Auto Redirect on Linux",
-        "autoRedirect": "Automatically configures nftables/iptables TCP redirects"
+        "dnsMode": "On macOS, Auto uses native when Fake-IP DNS is enabled. hijack requires Strict Route on Windows or Auto Redirect on Linux"
       },
       "messages": {
         "applied": "Settings Applied",
@@ -734,8 +729,7 @@
         "directFallback": "Failed to set the system proxy; traffic has been switched back to a direct connection.",
         "guardStopped": "The system proxy guard stopped after failing several times running. The system proxy is no longer being kept in place.",
         "sidecarWhileServiceReady": "The system proxy could not be set because the core is still running as a Sidecar, although the Clash Verge service is ready. Restart the core to switch to service mode.",
-        "coreNotReady": "The system proxy could not be enabled because the core is not running. Start the core (or install/repair the Clash Verge service) and try again.",
-        "systemCallFailed": "The system proxy could not be written because a Windows system call failed. This is usually transient, so try again."
+        "coreNotReady": "The system proxy could not be enabled because the core is not running. Start the core (or install/repair the Clash Verge service) and try again."
       }
     },
     "notifications": {
@@ -751,10 +745,8 @@
       "clashService": {
         "appDataNotOwned": "The service refused to start the core because, on disk, the app data folder is not owned by your account (common when the home folder is on an external drive). Repairing the service will not fix this. Run this command in a terminal, then restart the app:",
         "installSuccess": "Service Installed Successfully",
-        "permissionFallback": "{{reason}} Switched to normal mode (Sidecar); TUN requires administrator privileges. Follow the guide to fix and reinstall the service. If you prefer not to fix it or do not know how, run the app as administrator without installing the service.",
         "permissionWritableReason": "Ordinary accounts can modify the core files or a parent folder, so the service refused to run the core with elevated privileges.",
         "permissionRejectedReason": "The service could not confirm that the core files and folders are safe to run with elevated privileges.",
-        "permissionRepairGuide": "View repair instructions",
         "sidecarFallback": "The service could not start the core. Switched to Sidecar mode; the service remains unavailable.",
         "uninstallSuccess": "Service Uninstalled Successfully"
       },

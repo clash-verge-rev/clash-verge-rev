@@ -1,10 +1,9 @@
 use serde_yaml_ng::{Mapping, Value};
 use tristr::alias::String;
 
-const HANDLE_FIELDS: [&str; 12] = [
+const HANDLE_FIELDS: [&str; 11] = [
     "mode",
     "redir-port",
-    "tproxy-port",
     "mixed-port",
     "socks-port",
     "port",

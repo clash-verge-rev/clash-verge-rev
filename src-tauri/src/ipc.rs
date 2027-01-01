@@ -2,7 +2,7 @@ use crate::cmd;
 
 pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new()
-        .types(&platform_types())
+        .types(&specta::Types::default().register::<crate::config::IVerge>())
         .commands(tauri_specta::collect_commands![
             tauri_plugin_clash_verge_sysinfo::commands::get_system_info,
             tauri_plugin_clash_verge_sysinfo::commands::get_app_uptime,
@@ -46,7 +46,6 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::get_proxy_view,
             cmd::get_runtime_yaml,
             cmd::get_runtime_logs,
-            cmd::invoke_uwp_tool,
             cmd::copy_clash_env,
             cmd::set_proxy_chain,
             cmd::switch_proxy_node,
@@ -54,9 +53,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::apply_dns_config,
             cmd::set_dns_override,
             cmd::take_dns_override_notice,
-            cmd::take_service_fallback_notice,
             cmd::get_core_startup_error,
-            cmd::take_service_repair_notice,
             cmd::take_service_owner_notice,
             cmd::take_discarded_keys_notice,
             cmd::get_dns_config_content,
@@ -161,55 +158,6 @@ impl From<network_interface::NetworkInterface> for NetworkInterfaceView {
             mac_addr: interface.mac_addr,
         }
     }
-}
-
-fn platform_types() -> specta::Types {
-    use specta::datatype::{DataType, Fields};
-    let mut types = specta::Types::default().register::<crate::config::IVerge>();
-    <PlatformVergeFields as specta::Type>::definition(&mut types);
-    let platform = types
-        .into_unsorted_iter()
-        .find(|ty| ty.name == "PlatformVergeFields")
-        .and_then(|ty| ty.ty.clone());
-    let Some(DataType::Struct(platform)) = platform else {
-        unreachable!()
-    };
-    let Fields::Named(platform) = platform.fields else {
-        unreachable!()
-    };
-    types.iter_mut(|ty| {
-        if ty.name != "IVerge" {
-            return;
-        }
-        let Some(DataType::Struct(config)) = &mut ty.ty else {
-            return;
-        };
-        let Fields::Named(fields) = &mut config.fields else {
-            return;
-        };
-        fields
-            .fields
-            .retain(|(name, _)| !platform.fields.iter().any(|(platform_name, _)| name == platform_name));
-        fields.fields.extend(platform.fields.iter().cloned());
-    });
-    types
-}
-
-// These fields exist only on some hosts; IPC generation covers every desktop target.
-#[derive(serde::Serialize, serde::Deserialize, specta::Type)]
-struct PlatformVergeFields {
-    #[specta(optional)]
-    tray_icon: Option<String>,
-    #[specta(optional)]
-    verge_redir_port: Option<u16>,
-    #[specta(optional)]
-    verge_redir_enabled: Option<bool>,
-    #[specta(optional)]
-    verge_tproxy_port: Option<u16>,
-    #[specta(optional)]
-    verge_tproxy_enabled: Option<bool>,
-    #[specta(optional)]
-    enable_tray_speed: Option<bool>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, specta::Type)]
