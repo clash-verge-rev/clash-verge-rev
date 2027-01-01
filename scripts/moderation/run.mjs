@@ -1,35 +1,54 @@
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { limits, plan, protectedReason, unchanged } from './policy.mjs'
 import {
+  activityWindow,
+  automation,
   batch,
+  batchSize,
   decide,
   digest,
   external,
+  priorityThreshold,
   prompt,
+  reviewThreshold,
+  risk,
   verdicts,
   week,
 } from './screen.mjs'
 
 const env = process.env
+const replay = env.REPLAY === 'true'
+const model = 'gemini-helium'
 const repo = `repos/${env.GITHUB_REPOSITORY}`
 const file = (name) => `${env.RUNNER_TEMP}/${name}.json`
 const read = (name) => JSON.parse(readFileSync(file(name), 'utf8'))
 const save = (name, data) => writeFileSync(file(name), JSON.stringify(data))
 const gh = (...args) =>
-  execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })
+  execFileSync('gh', args, {
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+    stdio: 'pipe',
+  })
 const api = (path) => JSON.parse(gh('api', `${repo}/${path}`))
 const summary = (text) => appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`)
 
-function previousState(now) {
+function previousState(now, page = 1, retry = false) {
   const runs = api(
-    `actions/workflows/issue-moderation.yml/runs?branch=${encodeURIComponent(env.GITHUB_REF_NAME)}&status=success&per_page=20`,
+    `actions/workflows/issue-moderation.yml/runs?branch=${encodeURIComponent(env.GITHUB_REF_NAME)}&per_page=20&page=${page}`,
   )
-  const last = runs.workflow_runs.find(
+  const scans = runs.workflow_runs.filter(
     (run) =>
+      String(run.id) !== env.GITHUB_RUN_ID &&
       ['schedule', 'workflow_dispatch'].includes(run.event) &&
+      run.display_title !== 'Issue moderation (Replay)' &&
       run.head_repository?.full_name === env.GITHUB_REPOSITORY,
   )
-  if (!last) return { start: now, seen: {} }
+  const last = scans.find((run) => run.conclusion === 'success')
+  retry ||= scans.length > 0 && scans[0] !== last
+  if (!last && runs.workflow_runs.length === 20)
+    return previousState(now, page + 1, retry)
+  if (!last) return { start: now, seen: {}, baseline: true }
   gh(
     'run',
     'download',
@@ -44,21 +63,30 @@ function previousState(now) {
   const state = read('state')
   if (!Number.isSafeInteger(state.start) || !state.seen)
     throw new Error('Invalid moderation state')
-  return state
+  return { ...state, retry }
 }
 
-function load(ids) {
+const issueGuard = `locked isPinned viewerCanClose viewerCanLabel
+  assignees { totalCount } milestone { id } labels(first:50) { totalCount nodes { name } }
+  comments { totalCount }
+  timelineItems(last:1,itemTypes:[REOPENED_EVENT,UNLABELED_EVENT,ASSIGNED_EVENT,CONNECTED_EVENT,COMMENT_DELETED_EVENT,RENAMED_TITLE_EVENT]) { totalCount }`
+
+function load(ids, verify = false) {
   const result = []
+  const guard = verify ? issueGuard : ''
   for (let index = 0; index < ids.length; index += 40) {
     const query = `query { nodes(ids:${JSON.stringify(ids.slice(index, index + 40))}) {
       __typename id
-      ... on Issue { url number title body author {login __typename} authorAssociation createdAt lastEditedAt closed }
-      ... on IssueComment { url body author {login __typename} authorAssociation createdAt lastEditedAt isMinimized issue { number closed } }
+      ... on Issue { repository{nameWithOwner} url number title body author {login __typename} authorAssociation createdAt lastEditedAt closed ${guard} }
+      ... on IssueComment { repository{nameWithOwner} url body author {login __typename} authorAssociation createdAt updatedAt lastEditedAt isMinimized isPinned viewerCanMinimize issue { number closed ${guard} } }
     } }`
     const { data } = JSON.parse(gh('api', 'graphql', '-f', `query=${query}`))
     for (const node of data.nodes) {
       if (
-        !node?.author ||
+        !node?.author?.login ||
+        node.repository?.nameWithOwner !== env.GITHUB_REPOSITORY ||
+        node.author.__typename === 'Bot' ||
+        /\[bot\]$/i.test(node.author.login) ||
         !node.body ||
         !['Issue', 'IssueComment'].includes(node.__typename)
       )
@@ -70,12 +98,15 @@ function load(ids) {
         comment,
         issue: (node.issue ?? node).number,
         closed: (node.issue ?? node).closed,
-        login:
-          node.author.__typename === 'Bot'
-            ? `${node.author.login.replace(/\[bot\]$/, '')}[bot]`
-            : node.author.login,
+        login: node.author.login,
         association: node.authorAssociation,
         hidden: !!node.isMinimized,
+        ...(verify && {
+          guard: node.issue ?? node,
+          updated: Date.parse(node.updatedAt),
+          pinned: node.isPinned,
+          canMinimize: node.viewerCanMinimize,
+        }),
         body: comment ? node.body : `${node.title}\n${node.body}`,
         created: Date.parse(node.createdAt),
         edited: !!node.lastEditedAt,
@@ -90,9 +121,64 @@ function access(login) {
   return api(`collaborators/${encodeURIComponent(login)}/permission`).permission
 }
 
+function collectEvidence(queue) {
+  const authors = new Map()
+  for (const item of queue) {
+    if (!item.reasons.includes('automation')) continue
+    if (!authors.has(item.login)) authors.set(item.login, [])
+    authors.get(item.login).push(item)
+  }
+  let incomplete = 0
+  for (const [login, items] of authors) {
+    const times = items.map((item) => item.created)
+    const from = new Date(Math.min(...times) - activityWindow).toISOString()
+    const to = new Date(Math.max(...times)).toISOString()
+    const query = `is:issue is:public author:${login} created:${from}..${to}`
+    let history = []
+    try {
+      const result = JSON.parse(
+        gh(
+          'api',
+          `search/issues?q=${encodeURIComponent(query)}&per_page=100&sort=created&order=desc`,
+        ),
+      )
+      if (!Array.isArray(result.items))
+        throw new Error('Missing search results')
+      history = result.items
+      const complete =
+        result.incomplete_results === false &&
+        result.total_count === history.length &&
+        history.every(
+          (row) =>
+            row.user?.login === login &&
+            row.repository_url &&
+            !row.pull_request,
+        )
+      if (!complete) incomplete++
+      for (const item of items) item.historyComplete = complete
+    } catch {
+      incomplete++
+    }
+    for (const item of items)
+      Object.assign(
+        item,
+        automation(
+          item,
+          history,
+          `${env.GITHUB_API_URL || 'https://api.github.com'}/${repo}`,
+        ),
+      )
+  }
+  if (authors.size) {
+    const message = `Public activity searches: ${authors.size}; incomplete or unavailable: ${incomplete}.`
+    summary(message)
+    if (replay) console.log(message)
+  }
+}
+
 function prepare() {
   const now = Date.now()
-  const previous = previousState(now)
+  const previous = replay ? { start: now - week, seen: {} } : previousState(now)
   const since = new Date(previous.start - week).toISOString()
   const list = (path, fields) =>
     JSON.parse(
@@ -124,21 +210,42 @@ function prepare() {
     item.access = permissions.get(item.login)
     if (!item.access) throw new Error('Unknown collaborator access')
   }
-  const { queue, state, screened } = batch(items, previous)
+  const { queue, state, screened } = batch(
+    items,
+    previous,
+    replay ? Infinity : batchSize,
+  )
   const deferred = items.filter((x) => !state.seen[x.id])
+  for (const item of queue)
+    item.retry =
+      !replay &&
+      (env.GITHUB_RUN_ATTEMPT !== '1' ||
+        previous.retry ||
+        Object.hasOwn(previous.seen, item.id))
   state.start = Math.max(
     previous.start,
     Math.min(now, ...deferred.map((x) => x.time)) - 300000,
   )
-  save('state', state)
+  if (!replay) save('state', state)
+  collectEvidence(queue)
   save('queue', queue)
   const candidates = queue.length + deferred.length
   summary(
+    replay
+      ? '### Replay (last 7 days, checkpoint unchanged)'
+      : `### ${previous.baseline ? 'Initial baseline' : 'Incremental scan'}`,
+  )
+  summary(`Indexed: ${items.length}.`)
+  summary(
     screened
       ? `Candidates: ${candidates}/${screened} screened (${((100 * candidates) / screened).toFixed(1)}%); queued: ${queue.length}; deferred: ${deferred.length}.`
-      : 'No new or changed external posts to screen.',
+      : 'Screened: 0; queued: 0; deferred: 0.',
   )
+  if (!queue.length)
+    summary(`Copilot: ${model} skipped. AI credits: 0. No actions taken.`)
   appendFileSync(env.GITHUB_OUTPUT, `count=${queue.length}\n`)
+  if (replay)
+    console.log(`Replay: ${screened} screened, ${queue.length} queued.`)
 }
 
 function credits() {
@@ -151,12 +258,8 @@ function credits() {
   return 'unavailable'
 }
 
-function classify() {
-  const queue = read('queue')
-  const input = prompt(queue)
-  const model = 'gemini-helium'
-  const start = performance.now()
-  const raw = execFileSync(
+function classifyBatch(input) {
+  return execFileSync(
     'copilot',
     [
       '--model',
@@ -167,9 +270,10 @@ function classify() {
       '--no-custom-instructions',
       '--no-auto-update',
       '--available-tools',
+      'none',
       '--silent',
-      '-p',
-      'Classify the supplied batch. Return only the JSON array.',
+      '--stream',
+      'off',
     ],
     {
       input,
@@ -179,86 +283,308 @@ function classify() {
       stdio: ['pipe', 'pipe', 'pipe'],
     },
   )
-  save('answers', verdicts(raw, queue.length))
-  summary(
-    `Copilot: ${model}, ${queue.length} posts, ${((performance.now() - start) / 1000).toFixed(1)} s. AI credits: ${credits()}.`,
+}
+
+function classificationFailure(error) {
+  if (error instanceof SyntaxError) return 'invalid JSON'
+  if (error.message === 'Invalid review batch') return 'invalid verdicts'
+  if (error.syscall === 'open' || error.syscall === 'write')
+    return 'failed to save verdicts'
+  if (error.code === 'ETIMEDOUT') return 'timeout'
+  if (error.code === 'ENOBUFS') return 'response too large'
+  const message = `${error.stderr ?? ''}\n${error.stdout ?? ''}`
+  if (/quota|rate limit|insufficient credits|budget exceeded/i.test(message))
+    return 'quota or rate limit'
+  if (/model .*not available|unsupported model|model not found/i.test(message))
+    return 'model unavailable'
+  if (
+    /authentication|unauthorized|not logged in|invalid token|forbidden|bad credentials/i.test(
+      message,
+    )
   )
+    return 'authentication or access denied'
+  return 'CLI error'
+}
+
+function classify() {
+  const queue = read('queue')
+  const answers = []
+  try {
+    for (let i = 0; i < queue.length; i += batchSize) {
+      const posts = queue.slice(i, i + batchSize)
+      rmSync(file('usage'), { force: true })
+      const start = performance.now()
+      try {
+        const raw = classifyBatch(prompt(posts))
+        answers.push(...verdicts(raw, posts.length))
+      } finally {
+        const metrics = `Copilot: ${model}, ${posts.length} posts, ${((performance.now() - start) / 1000).toFixed(1)} s. AI credits: ${credits()}.`
+        summary(metrics)
+        if (replay) console.log(metrics)
+      }
+    }
+    save('answers', answers)
+  } catch (error) {
+    summary(
+      `Classification failed: ${classificationFailure(error)}. No actions taken; checkpoint not advanced.`,
+    )
+    throw error
+  }
 }
 
 function refresh(item) {
-  const [current] = load([item.id])
+  const [current] = load([item.id], true)
   if (current) current.access = access(current.login)
   return current
 }
 
-async function apply(item, verdict, fetchCurrent, minimize) {
-  const original = item.original && (await fetchCurrent(item.original))
-  const current = await fetchCurrent(item)
-  if (
-    !current ||
-    current.id !== item.id ||
-    current.hidden !== item.hidden ||
-    current.time !== item.time ||
-    current.login !== item.login ||
-    digest(current) !== digest(item)
+function mutate(query, id, args = []) {
+  const result = JSON.parse(
+    gh('api', 'graphql', '-f', `query=${query}`, '-f', `id=${id}`, ...args),
   )
-    return 'skip'
-  const action = decide(current, original, verdict)
-  if (action === 'minimize' && minimize) await minimize(current.id)
-  return action
+  if (result.errors?.length) throw new Error('Mutation failed')
+  return result.data
 }
 
-function minimize(id) {
-  gh(
-    'api',
-    'graphql',
-    '-f',
-    'query=mutation($id:ID!){minimizeComment(input:{subjectId:$id,classifier:DUPLICATE}){minimizedComment{isMinimized}}}',
-    '-f',
-    `id=${id}`,
-  )
+function apply(item, current, proposed, link, live) {
+  const { fold, labels, close } = proposed
+  const effects = []
+  function write(description, operation) {
+    if (!live) {
+      effects.push(`would ${description}`)
+      return
+    }
+    try {
+      if (!operation()) throw new Error('Unconfirmed mutation')
+    } catch (error) {
+      summary(
+        `- ${link} · unconfirmed: ${description}. Check GitHub before retrying.`,
+      )
+      throw error
+    }
+    effects.push(description)
+    summary(`- ${link} · applied: ${description}`)
+  }
+  if (fold) {
+    if (!current.canMinimize) return { human: 'Cannot minimize', effects }
+    write(
+      `minimize ${fold}`,
+      () =>
+        mutate(
+          `mutation($id:ID!){minimizeComment(input:{subjectId:$id,classifier:${fold}}){minimizedComment{isMinimized}}}`,
+          current.id,
+        ).minimizeComment.minimizedComment.isMinimized === true,
+    )
+  }
+  if (labels) {
+    if (
+      !current.guard.viewerCanLabel ||
+      (close && !current.guard.viewerCanClose)
+    )
+      return { human: 'Missing issue permissions', effects }
+    const ids = live
+      ? labels.map((name) => api(`labels/${encodeURIComponent(name)}`).node_id)
+      : []
+    if (live) {
+      if (!ids.every(Boolean)) throw new Error('Missing moderation label')
+      const latest = refresh(item)
+      if (
+        !unchanged(item, latest) ||
+        protectedReason(latest) ||
+        !latest.guard.viewerCanLabel ||
+        (close && !latest.guard.viewerCanClose)
+      )
+        return { human: 'Changed before labeling', effects }
+    }
+    write(`add ${labels.join(', ')}`, () => {
+      const added = mutate(
+        'mutation($id:ID!,$ids:[ID!]!){addLabelsToLabelable(input:{labelableId:$id,labelIds:$ids}){labelable{labels(first:50){nodes{name}}}}}',
+        current.id,
+        ids.flatMap((id) => ['-f', `ids[]=${id}`]),
+      ).addLabelsToLabelable.labelable.labels.nodes
+      return labels.every((name) => added.some((label) => label.name === name))
+    })
+    if (close) {
+      if (live) {
+        const latest = refresh(item)
+        if (
+          !unchanged(item, latest) ||
+          protectedReason(latest, labels) ||
+          !latest.guard.viewerCanClose
+        )
+          return {
+            human: 'Changed after labeling; verify before closing',
+            effects,
+          }
+      }
+      write('close as not planned', () => {
+        const issue = mutate(
+          'mutation($id:ID!){closeIssue(input:{issueId:$id,stateReason:NOT_PLANNED}){issue{closed stateReason}}}',
+          current.id,
+        ).closeIssue.issue
+        return issue.closed === true && issue.stateReason === 'NOT_PLANNED'
+      })
+    }
+  }
+  return { ...proposed, effects }
 }
 
-async function finish() {
+function finish() {
   const queue = read('queue')
   const answers = queue.length
     ? verdicts(readFileSync(file('answers'), 'utf8'), queue.length)
     : []
-  const mode = env.MODERATION_MODE || 'observe'
-  const live = mode === 'enforce'
-  const observe = mode === 'observe'
+  const mode = replay ? 'strict' : env.MODERATION_MODE || 'observe'
+  const live = !replay && ['enforce', 'balanced', 'strict'].includes(mode)
+  const observe = replay || mode === 'observe'
+  const remaining = { ...limits }
   summary(
     live
-      ? '### Enforcement'
+      ? `### Enforcement (${mode})`
       : observe
-        ? '### Observe (no changes)'
+        ? '### Observe (no changes) — Strict preview'
         : '### Dry run',
   )
   const counts = new Map()
-  for (const [i, item] of queue.entries()) {
-    const action = await apply(
-      item,
-      answers[i],
-      refresh,
-      live ? minimize : null,
-    )
-    const label =
-      action === 'minimize' ? (live ? 'minimized' : 'would minimize') : action
-    const key = `${label} (${item.reasons.join(', ')})`
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-    if (
-      (observe || live) &&
-      ['review', 'restore-manually', 'minimize'].includes(action)
-    ) {
+  const groups = observe || live ? { Priority: [], Review: [], Keep: [] } : null
+  const work = {
+    human: [],
+    automated: [],
+    protected: [],
+    risk: 0,
+    handled: 0,
+    recorded: 0,
+  }
+  try {
+    for (const [i, item] of queue.entries()) {
+      const answer = answers[i]
       const original =
+        item.original &&
+        answer.verdict === 'duplicate' &&
+        refresh(item.original)
+      const current = refresh(item)
+      const decision = unchanged(item, current)
+        ? decide(current, original, answer.verdict)
+        : 'skip'
+      const { score, evidence } = risk(answers[i], decision, item.scores)
+      const priority = score !== null && score >= priorityThreshold
+      let action = decision
+      if (score !== null && (decision === 'keep' || decision === 'review'))
+        action = score >= reviewThreshold ? 'review' : 'keep'
+      const link = `[#${item.issue}](${item.url})`
+      const proposal = plan(
+        item,
+        current,
+        answer,
+        action,
+        score,
+        mode === 'observe' ? 'strict' : mode,
+        remaining,
+      )
+      const outcome = apply(item, current, proposal, link, live)
+      const label =
+        outcome.effects.join('; ') ||
+        (action === 'minimize' ? 'review' : action)
+      const reasons = item.reasons.join(', ')
+      const key = `${label} (${reasons})`
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+      if (!groups) continue
+      if (outcome.human) work.human.push(`| ${link} | ${outcome.human} |`)
+      if (outcome.protected)
+        work.protected.push(`| ${link} | ${outcome.protected} |`)
+      else {
+        if (action !== 'keep') work.risk++
+        if (outcome.record) work.recorded++
+        if (!outcome.human && outcome.effects.length) work.handled++
+        if (outcome.effects.length)
+          work.automated.push(`| ${link} | ${label} |`)
+      }
+      if (action === 'skip') continue
+      const group = priority
+        ? groups.Priority
+        : action === 'keep'
+          ? groups.Keep
+          : groups.Review
+      const comparison =
         action === 'minimize'
           ? ` · [original #${item.original.issue}](${item.original.url})`
           : ''
-      summary(`- [#${item.issue}](${item.url}) · ${key}${original}`)
+      const rating = score === null ? 'Unscored' : `${score}/100`
+      group.push({
+        score,
+        line: `| ${link}${comparison} | ${rating} | ${outcome.protected ? 'protected' : outcome.record ? 'record only' : label} | ${reasons} | ${evidence}${item.templateMatch && !item.scores['repeated template'] ? ', matching template (not scored separately)' : ''}${answer.verdict === 'review' ? `, project evidence: ${answer.projectEvidence}` : ''} |`,
+      })
+    }
+  } finally {
+    reportResults(groups, counts, work, live)
+  }
+}
+
+function section(title, count, header, rows, open = false) {
+  summary(
+    `\n<details${open ? ' open' : ''}>\n<summary>${title} (${count})</summary>\n`,
+  )
+  summary(rows.length ? [header, ...rows].join('\n') : 'None.')
+  summary('\n</details>')
+}
+
+function reportResults(groups, counts, work, live) {
+  const total = [...counts.values()].reduce((sum, count) => sum + count, 0)
+  if (groups) {
+    const eligible = total - work.protected.length
+    const rate = (n, d) =>
+      d ? `${n}/${d} (${((100 * n) / d).toFixed(1)}%)` : 'N/A'
+    const automatic = eligible - work.risk + work.recorded + work.handled
+    const overview = `${live ? 'Actual' : 'Simulated'} automation: ${rate(automatic, eligible)} overall; ${rate(work.handled, work.risk)} at risk. Human review: ${work.human.length}. Record only: ${work.recorded}. Protected: ${work.protected.length}.`
+    summary(`\n${overview}`)
+    if (replay) console.log(overview)
+    const header = '| Issue / comment | Reason or action |\n| --- | --- |'
+    section(
+      '🟡 Human review required',
+      work.human.length,
+      header,
+      work.human,
+      true,
+    )
+    section(
+      live ? '🛡️ Automated actions' : '🛡️ Simulated actions',
+      work.automated.length,
+      header,
+      work.automated,
+      true,
+    )
+    section('🔒 Protected', work.protected.length, header, work.protected)
+    summary(
+      '\nRecovery: unminimize a comment, remove a label or reopen the issue. Use `moderation:approved` to protect a thread.',
+    )
+    summary('\n#### Review priority (not a probability)')
+    const icons = { Priority: '🔴', Review: '🟡', Keep: '🟢' }
+    for (const [name, rows] of Object.entries(groups)) {
+      rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
+      const lines = rows.map((row) => row.line)
+      section(
+        `${icons[name]} ${name}`,
+        rows.length,
+        '| Issue / comment | Score | Decision | Screened for | Evidence |\n| --- | ---: | --- | --- | --- |',
+        lines,
+        false,
+      )
+      if (replay && name !== 'Keep') for (const line of lines) console.log(line)
+    }
+    if (replay) {
+      const priority = groups.Priority.length
+      console.log(
+        `Replay: ${priority + groups.Review.length} flagged, ${priority} priority.`,
+      )
+      console.log(`Replay: ${groups.Keep.length} Keep rows in summary.`)
     }
   }
-  if (counts.size) summary('\n#### Totals')
-  for (const [key, count] of counts) summary(`- ${key}: ${count}`)
+  section(
+    '📊 Completed decisions',
+    total,
+    '| Decision (screening reasons) | Count |\n| --- | ---: |',
+    [...counts].map(([key, count]) => `| ${key} | ${count} |`),
+  )
 }
 
 if (import.meta.main) {
