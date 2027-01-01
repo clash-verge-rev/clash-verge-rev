@@ -11,6 +11,7 @@ import {
 } from './screen.mjs'
 
 const env = process.env
+const model = 'gemini-helium'
 const repo = `repos/${env.GITHUB_REPOSITORY}`
 const file = (name) => `${env.RUNNER_TEMP}/${name}.json`
 const read = (name) => JSON.parse(readFileSync(file(name), 'utf8'))
@@ -29,7 +30,7 @@ function previousState(now) {
       ['schedule', 'workflow_dispatch'].includes(run.event) &&
       run.head_repository?.full_name === env.GITHUB_REPOSITORY,
   )
-  if (!last) return { start: now, seen: {} }
+  if (!last) return { start: now, seen: {}, baseline: true }
   gh(
     'run',
     'download',
@@ -133,11 +134,15 @@ function prepare() {
   save('state', state)
   save('queue', queue)
   const candidates = queue.length + deferred.length
+  summary(`### ${previous.baseline ? 'Initial baseline' : 'Incremental scan'}`)
+  summary(`Indexed: ${items.length}.`)
   summary(
     screened
       ? `Candidates: ${candidates}/${screened} screened (${((100 * candidates) / screened).toFixed(1)}%); queued: ${queue.length}; deferred: ${deferred.length}.`
-      : 'No new or changed external posts to screen.',
+      : 'Screened: 0; queued: 0; deferred: 0.',
   )
+  if (!queue.length)
+    summary(`Copilot: ${model} skipped. AI credits: 0. No actions taken.`)
   appendFileSync(env.GITHUB_OUTPUT, `count=${queue.length}\n`)
 }
 
@@ -151,12 +156,8 @@ function credits() {
   return 'unavailable'
 }
 
-function classify() {
-  const queue = read('queue')
-  const input = prompt(queue)
-  const model = 'gemini-helium'
-  const start = performance.now()
-  const raw = execFileSync(
+function classifyBatch(input) {
+  return execFileSync(
     'copilot',
     [
       '--model',
@@ -167,9 +168,10 @@ function classify() {
       '--no-custom-instructions',
       '--no-auto-update',
       '--available-tools',
+      'none',
       '--silent',
-      '-p',
-      'Classify the supplied batch. Return only the JSON array.',
+      '--stream',
+      'off',
     ],
     {
       input,
@@ -179,10 +181,45 @@ function classify() {
       stdio: ['pipe', 'pipe', 'pipe'],
     },
   )
-  save('answers', verdicts(raw, queue.length))
-  summary(
-    `Copilot: ${model}, ${queue.length} posts, ${((performance.now() - start) / 1000).toFixed(1)} s. AI credits: ${credits()}.`,
+}
+
+function classificationFailure(error) {
+  if (error instanceof SyntaxError) return 'invalid JSON'
+  if (error.message === 'Invalid review batch') return 'invalid verdicts'
+  if (error.syscall === 'open' || error.syscall === 'write')
+    return 'failed to save verdicts'
+  if (error.code === 'ETIMEDOUT') return 'timeout'
+  if (error.code === 'ENOBUFS') return 'response too large'
+  const message = `${error.stderr ?? ''}\n${error.stdout ?? ''}`
+  if (/quota|rate limit|insufficient credits|budget exceeded/i.test(message))
+    return 'quota or rate limit'
+  if (/model .*not available|unsupported model|model not found/i.test(message))
+    return 'model unavailable'
+  if (
+    /authentication|unauthorized|not logged in|invalid token|forbidden|bad credentials/i.test(
+      message,
+    )
   )
+    return 'authentication or access denied'
+  return 'CLI error'
+}
+
+function classify() {
+  const queue = read('queue')
+  const start = performance.now()
+  try {
+    const raw = classifyBatch(prompt(queue))
+    save('answers', verdicts(raw, queue.length))
+  } catch (error) {
+    summary(
+      `Classification failed: ${classificationFailure(error)}. No actions taken; checkpoint not advanced.`,
+    )
+    throw error
+  } finally {
+    summary(
+      `Copilot: ${model}, ${queue.length} posts, ${((performance.now() - start) / 1000).toFixed(1)} s. AI credits: ${credits()}.`,
+    )
+  }
 }
 
 function refresh(item) {

@@ -35,7 +35,12 @@ agent transcripts and replies on closed threads are screening signals only.
 One invocation of the pinned Copilot CLI uses `COPILOT_GITHUB_TOKEN` for up to
 12 candidates, each with at most 2,000 characters and three 350-character
 excerpts from the preceding week.
-No inference runs for an empty batch. A failed scan, invalid response or quota
+The CLI reads the complete prompt from stdin with streaming disabled.
+Only a JSON array with one valid verdict per candidate is accepted.
+Empty batches report the scan type, indexed count and skipped inference.
+On classification failure the summary shows a sanitized failure category
+and available usage metrics. Raw CLI output stays out of the report.
+A failed scan, invalid response or quota
 failure leaves the last successful checkpoint in place. Check the failing
 step and rerun manually after resolving the cause.
 
