@@ -95,46 +95,37 @@ function getBaseVersion(version) {
   return base
 }
 
-async function updatePackageVersion(newVersion) {
-  const _dirname = process.cwd()
-  const packageJsonPath = path.join(_dirname, 'package.json')
+async function updateJsonVersion(relativePath, versionWithoutV) {
+  const filePath = path.join(process.cwd(), relativePath)
+  const fileName = path.basename(filePath)
   try {
-    const data = await fs.readFile(packageJsonPath, 'utf8')
-    const packageJson = JSON.parse(data)
+    const data = await fs.readFile(filePath, 'utf8')
+    const json = JSON.parse(data)
 
-    console.log(
-      '[INFO]: Current package.json version is: ',
-      packageJson.version,
-    )
-    const versionWithoutV = newVersion.startsWith('v')
-      ? newVersion.slice(1)
-      : newVersion
+    console.log(`[INFO]: Current ${fileName} version is: `, json.version)
     const updatedData = data.replace(
       /^(\s*"version"\s*:\s*)"[^"]+"/m,
       `$1"${versionWithoutV}"`,
     )
 
     if (updatedData === data) {
-      throw new Error('version field was not found in package.json')
+      throw new Error(`version field was not found in ${fileName}`)
     }
 
-    await fs.writeFile(packageJsonPath, updatedData, 'utf8')
-    console.log(`[INFO]: package.json version updated to: ${versionWithoutV}`)
+    await fs.writeFile(filePath, updatedData, 'utf8')
+    console.log(`[INFO]: ${fileName} version updated to: ${versionWithoutV}`)
   } catch (error) {
-    console.error('Error updating package.json version:', error)
+    console.error(`Error updating ${fileName} version:`, error)
     throw error
   }
 }
 
-async function updateCargoVersion(newVersion) {
+async function updateCargoVersion(versionWithoutV) {
   const _dirname = process.cwd()
   const cargoTomlPath = path.join(_dirname, 'src-tauri', 'Cargo.toml')
   try {
     const data = await fs.readFile(cargoTomlPath, 'utf8')
     const lines = data.split('\n')
-    const versionWithoutV = newVersion.startsWith('v')
-      ? newVersion.slice(1)
-      : newVersion
 
     const updatedLines = lines.map((line) => {
       if (line.trim().startsWith('version =')) {
@@ -154,12 +145,9 @@ async function updateCargoVersion(newVersion) {
   }
 }
 
-async function updateCargoLockVersion(newVersion) {
+async function updateCargoLockVersion(versionWithoutV) {
   const _dirname = process.cwd()
   const cargoLockPath = path.join(_dirname, 'Cargo.lock')
-  const versionWithoutV = newVersion.startsWith('v')
-    ? newVersion.slice(1)
-    : newVersion
   const packageVersionPattern =
     /(\[\[package\]\]\r?\nname = "clash-verge"\r?\nversion = )"[^"]+"/
 
@@ -178,40 +166,6 @@ async function updateCargoLockVersion(newVersion) {
     console.log(`[INFO]: Cargo.lock version updated to: ${versionWithoutV}`)
   } catch (error) {
     console.error('Error updating Cargo.lock version:', error)
-    throw error
-  }
-}
-
-async function updateTauriConfigVersion(newVersion) {
-  const _dirname = process.cwd()
-  const tauriConfigPath = path.join(_dirname, 'src-tauri', 'tauri.conf.json')
-  try {
-    const data = await fs.readFile(tauriConfigPath, 'utf8')
-    const tauriConfig = JSON.parse(data)
-    const versionWithoutV = newVersion.startsWith('v')
-      ? newVersion.slice(1)
-      : newVersion
-
-    console.log(
-      '[INFO]: Current tauri.conf.json version is: ',
-      tauriConfig.version,
-    )
-
-    const updatedData = data.replace(
-      /^(\s*"version"\s*:\s*)"[^"]+"/m,
-      `$1"${versionWithoutV}"`,
-    )
-
-    if (updatedData === data) {
-      throw new Error('version field was not found in tauri.conf.json')
-    }
-
-    await fs.writeFile(tauriConfigPath, updatedData, 'utf8')
-    console.log(
-      `[INFO]: tauri.conf.json version updated to: ${versionWithoutV}`,
-    )
-  } catch (error) {
-    console.error('Error updating tauri.conf.json version:', error)
     throw error
   }
 }
@@ -269,10 +223,13 @@ async function main(versionArg) {
     }
 
     console.log(`[INFO]: Updating versions to: ${newVersion}`)
-    await updatePackageVersion(newVersion)
-    await updateCargoVersion(newVersion)
-    await updateCargoLockVersion(newVersion)
-    await updateTauriConfigVersion(newVersion)
+    const versionWithoutV = newVersion.startsWith('v')
+      ? newVersion.slice(1)
+      : newVersion
+    await updateJsonVersion('package.json', versionWithoutV)
+    await updateCargoVersion(versionWithoutV)
+    await updateCargoLockVersion(versionWithoutV)
+    await updateJsonVersion('src-tauri/tauri.conf.json', versionWithoutV)
     console.log('[SUCCESS]: All version updates completed successfully!')
   } catch (error) {
     console.error('[ERROR]: Failed to update versions:', error)

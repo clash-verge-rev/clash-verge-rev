@@ -40,11 +40,7 @@ pub(super) async fn use_script<Fut: Future<Output = ScriptOutcome> + Send>(
             let changed_keys = result
                 .iter()
                 .filter(|(key, value)| config.get(key) != Some(value))
-                .filter_map(|(key, _)| {
-                    let mut key: String = key.as_str()?.into();
-                    key.make_ascii_lowercase();
-                    Some(key)
-                })
+                .filter_map(|(key, _)| key.as_str().map(String::from))
                 .collect();
             (result, changed_keys, logs)
         }

@@ -379,18 +379,7 @@ mod tests {
     use tokio_util::time::DelayQueue;
     use tristr::alias::String;
 
-    struct CancellationProbe {
-        cancelled: Arc<AtomicBool>,
-        completed: Arc<AtomicBool>,
-    }
-
-    impl Drop for CancellationProbe {
-        fn drop(&mut self) {
-            if !self.completed.load(Ordering::Acquire) {
-                self.cancelled.store(true, Ordering::Release);
-            }
-        }
-    }
+    use crate::test_support::CancellationProbe;
 
     fn remote_profile(uid: &str, allow_auto_update: Option<bool>, update_interval: Option<u64>) -> PrfItem {
         PrfItem {

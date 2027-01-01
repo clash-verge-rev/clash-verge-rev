@@ -1,4 +1,4 @@
-import { RefreshRounded, StorageOutlined } from '@mui/icons-material'
+import { StorageOutlined } from '@mui/icons-material'
 import {
   Box,
   Button,
@@ -6,35 +6,19 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  Divider,
-  IconButton,
   LinearProgress,
   List,
-  ListItem,
-  ListItemText,
   Typography,
-  alpha,
-  styled,
 } from '@mui/material'
 import dayjs from 'dayjs'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { ProviderRow } from '@/components/shared/provider-row'
+import { TypeBox } from '@/components/shared/provider-type-box'
 import { useProviderUpdates } from '@/hooks/use-provider-updates'
 import { useProxiesData } from '@/providers/app-data-context'
 import parseTraffic from '@/utils/parse-traffic'
-
-const TypeBox = styled(Box)<{ component?: React.ElementType }>(({ theme }) => ({
-  display: 'inline-block',
-  border: '1px solid #ccc',
-  borderColor: alpha(theme.palette.secondary.main, 0.5),
-  color: alpha(theme.palette.secondary.main, 0.8),
-  borderRadius: 4,
-  fontSize: 10,
-  marginRight: '4px',
-  padding: '0 2px',
-  lineHeight: 1.25,
-}))
 
 const parseExpire = (expire?: number) => {
   if (!expire) return '-'
@@ -131,135 +115,58 @@ export const ProviderButton = () => {
                   : 0
 
               return (
-                <ListItem
+                <ProviderRow
                   key={key}
-                  sx={[
-                    {
-                      p: 0,
-                      mb: '8px',
-                      borderRadius: 2,
-                      overflow: 'hidden',
-                      transition: 'all 0.2s',
-                    },
-                    ({ palette: { mode, primary } }) => {
-                      const bgcolor = mode === 'light' ? '#ffffff' : '#24252f'
-                      const hoverColor =
-                        mode === 'light'
-                          ? alpha(primary.main, 0.1)
-                          : alpha(primary.main, 0.2)
-
-                      return {
-                        backgroundColor: bgcolor,
-                        '&:hover': {
-                          backgroundColor: hoverColor,
-                        },
-                      }
-                    },
-                  ]}
+                  name={key}
+                  updatedAt={updatedAt?.fromNow() ?? '-'}
+                  updatedAtLabel={t('shared.labels.updateAt')}
+                  updating={isUpdating}
+                  updateLabel={t('proxies.page.provider.actions.update')}
+                  onUpdate={() => {
+                    void updateProvider(key)
+                  }}
+                  badges={
+                    <>
+                      <TypeBox component="span">
+                        {provider.proxyRecordIds.length}
+                      </TypeBox>
+                      <TypeBox component="span">{provider.vehicleType}</TypeBox>
+                    </>
+                  }
                 >
-                  <ListItemText
-                    sx={{ px: 2, py: 1 }}
-                    primary={
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                        }}
-                      >
-                        <Typography
-                          variant="subtitle1"
-                          component="div"
-                          noWrap
-                          title={key}
-                          sx={{ display: 'flex', alignItems: 'center' }}
-                        >
-                          <span style={{ marginRight: '8px' }}>{key}</span>
-                          <TypeBox component="span">
-                            {provider.proxyRecordIds.length}
-                          </TypeBox>
-                          <TypeBox component="span">
-                            {provider.vehicleType}
-                          </TypeBox>
-                        </Typography>
-
-                        <Typography
-                          variant="body2"
-                          color="text.secondary"
-                          noWrap
-                        >
-                          <small>{t('shared.labels.updateAt')}: </small>
-                          {updatedAt?.fromNow() ?? '-'}
-                        </Typography>
-                      </Box>
-                    }
-                    secondary={
+                  <>
+                    {hasSubInfo && (
                       <>
-                        {hasSubInfo && (
-                          <>
-                            <Box
-                              sx={{
-                                mb: 1,
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                              }}
-                            >
-                              <span title={t('shared.labels.usedTotal')}>
-                                {parseTraffic(upload + download)} /{' '}
-                                {parseTraffic(total)}
-                              </span>
-                              <span title={t('shared.labels.expireTime')}>
-                                {parseExpire(expire)}
-                              </span>
-                            </Box>
+                        <Box
+                          sx={{
+                            mb: 1,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                          }}
+                        >
+                          <span title={t('shared.labels.usedTotal')}>
+                            {parseTraffic(upload + download)} /{' '}
+                            {parseTraffic(total)}
+                          </span>
+                          <span title={t('shared.labels.expireTime')}>
+                            {parseExpire(expire)}
+                          </span>
+                        </Box>
 
-                            <LinearProgress
-                              variant="determinate"
-                              value={progress}
-                              sx={{
-                                height: 6,
-                                borderRadius: 3,
-                                opacity: total > 0 ? 1 : 0,
-                              }}
-                            />
-                          </>
-                        )}
+                        <LinearProgress
+                          variant="determinate"
+                          value={progress}
+                          sx={{
+                            height: 6,
+                            borderRadius: 3,
+                            opacity: total > 0 ? 1 : 0,
+                          }}
+                        />
                       </>
-                    }
-                  />
-                  <Divider orientation="vertical" flexItem />
-                  <Box
-                    sx={{
-                      width: 40,
-                      display: 'flex',
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                    }}
-                  >
-                    <IconButton
-                      size="small"
-                      color="primary"
-                      onClick={() => {
-                        void updateProvider(key)
-                      }}
-                      disabled={isUpdating}
-                      sx={{
-                        animation: isUpdating
-                          ? 'spin 1s linear infinite'
-                          : 'none',
-                        '@keyframes spin': {
-                          '0%': { transform: 'rotate(0deg)' },
-                          '100%': { transform: 'rotate(360deg)' },
-                        },
-                      }}
-                      title={t('proxies.page.provider.actions.update')}
-                      aria-label={t('proxies.page.provider.actions.update')}
-                    >
-                      <RefreshRounded />
-                    </IconButton>
-                  </Box>
-                </ListItem>
+                    )}
+                  </>
+                </ProviderRow>
               )
             })}
           </List>

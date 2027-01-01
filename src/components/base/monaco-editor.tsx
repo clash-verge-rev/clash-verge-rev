@@ -2,22 +2,17 @@ import { Suspense, lazy } from 'react'
 
 import { loadMonacoEditor } from '@/services/monaco'
 
-type MonacoEditorProps = import('@monaco-editor/react').EditorProps
+type MonacoEditorProps = Omit<
+  import('@monaco-editor/react').EditorProps,
+  'beforeMount'
+>
 
 let monacoEditorBundle: Awaited<ReturnType<typeof loadMonacoEditor>>
 
-const MonacoEditorView = ({ beforeMount, ...props }: MonacoEditorProps) => {
+const MonacoEditorView = (props: MonacoEditorProps) => {
   const { Editor, beforeEditorMount } = monacoEditorBundle
 
-  return (
-    <Editor
-      {...props}
-      beforeMount={(monaco) => {
-        beforeEditorMount()
-        beforeMount?.(monaco)
-      }}
-    />
-  )
+  return <Editor {...props} beforeMount={beforeEditorMount} />
 }
 
 const MonacoEditorContent = lazy(async () => {

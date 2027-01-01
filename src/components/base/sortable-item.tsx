@@ -11,7 +11,6 @@ export interface SortableItemRenderProps {
 interface SortableItemProps {
   id: string
   index: number
-  group?: string
   disabled?: boolean
   measureElement?: (element: HTMLDivElement | null) => void
   dataIndex?: number
@@ -20,20 +19,11 @@ interface SortableItemProps {
 }
 
 export const SortableItem = (props: SortableItemProps) => {
-  const {
-    id,
-    index,
-    group,
-    disabled,
-    measureElement,
-    dataIndex,
-    children,
-    style,
-  } = props
+  const { id, index, disabled, measureElement, dataIndex, children, style } =
+    props
   const { ref, handleRef, sortable, isDragging } = useSortable({
     id,
     index,
-    group,
     disabled,
   })
   const theme = useTheme()

@@ -37,7 +37,11 @@ const SettingPage = () => {
   )
 
   const mode = useThemeMode()
-  const isDark = mode === 'light' ? false : true
+  const sectionSx = {
+    borderRadius: 2,
+    backgroundColor: mode === 'light' ? '#ffffff' : '#282a36',
+  }
+  const topSectionSx = { ...sectionSx, marginBottom: 1.5 }
 
   return (
     <SettingsSearch>
@@ -95,40 +99,18 @@ const SettingPage = () => {
             sx={{ display: hidden ? 'none' : undefined }}
           >
             <Grid size={6}>
-              <Box
-                sx={{
-                  borderRadius: 2,
-                  marginBottom: 1.5,
-                  backgroundColor: isDark ? '#282a36' : '#ffffff',
-                }}
-              >
+              <Box sx={topSectionSx}>
                 <SettingSystem onError={onError} />
               </Box>
-              <Box
-                sx={{
-                  borderRadius: 2,
-                  backgroundColor: isDark ? '#282a36' : '#ffffff',
-                }}
-              >
+              <Box sx={sectionSx}>
                 <SettingClash onError={onError} />
               </Box>
             </Grid>
             <Grid size={6}>
-              <Box
-                sx={{
-                  borderRadius: 2,
-                  marginBottom: 1.5,
-                  backgroundColor: isDark ? '#282a36' : '#ffffff',
-                }}
-              >
+              <Box sx={topSectionSx}>
                 <SettingVergeBasic onError={onError} />
               </Box>
-              <Box
-                sx={{
-                  borderRadius: 2,
-                  backgroundColor: isDark ? '#282a36' : '#ffffff',
-                }}
-              >
+              <Box sx={sectionSx}>
                 <SettingVergeAdvanced />
               </Box>
             </Grid>

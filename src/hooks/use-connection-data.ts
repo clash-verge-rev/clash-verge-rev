@@ -11,15 +11,11 @@ type ConnectionListener = () => void
 const metadataValue = (value?: string) => value || ''
 
 const initConnData: ConnectionMonitorData = {
-  uploadTotal: 0,
-  downloadTotal: 0,
   activeConnections: [],
   closedConnections: [],
 }
 
 interface ConnectionMonitorData {
-  uploadTotal: number
-  downloadTotal: number
   activeConnections: IConnectionsItem[]
   closedConnections: IConnectionsItem[]
 }
@@ -181,19 +177,9 @@ const mergeConnectionSnapshot = (
     activeConnections[i] = normalized
   }
 
-  const uploadTotal = payload.uploadTotal ?? 0
-  const downloadTotal = payload.downloadTotal ?? 0
   if (!previousActiveById?.size) {
-    if (
-      activeConnections === previousActive &&
-      uploadTotal === previous.uploadTotal &&
-      downloadTotal === previous.downloadTotal
-    ) {
-      return previous
-    }
+    if (activeConnections === previousActive) return previous
     return {
-      uploadTotal,
-      downloadTotal,
       activeConnections,
       closedConnections: previousClosed,
     }
@@ -223,8 +209,6 @@ const mergeConnectionSnapshot = (
   }
 
   return {
-    uploadTotal,
-    downloadTotal,
     activeConnections,
     closedConnections,
   }

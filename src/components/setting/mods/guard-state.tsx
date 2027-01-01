@@ -5,7 +5,6 @@ import noop from '@/utils/noop'
 interface Props<Value, Args extends unknown[]> {
   value: Value
   valueProps?: string
-  onChangeProps?: string
   waitTime?: number
   onChange?: (value: Value) => void
   onFormat?: (...args: Args) => Value
@@ -19,7 +18,6 @@ export function GuardState<T, Args extends unknown[]>(props: Props<T, Args>) {
     value,
     children,
     valueProps = 'value',
-    onChangeProps = 'onChange',
     waitTime = 0,
     onGuard = noop,
     onCatch = noop,
@@ -85,7 +83,7 @@ export function GuardState<T, Args extends unknown[]>(props: Props<T, Args>) {
     {
       ...childProps,
       [valueProps]: value,
-      [onChangeProps]: onFormat
+      onChange: onFormat
         ? (...args: Args) => change(() => onFormat(...args))
         : (next: T) => change(() => next),
     },

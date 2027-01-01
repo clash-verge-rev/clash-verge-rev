@@ -82,7 +82,6 @@ const Layout = () => {
   const navCollapsed = verge?.collapse_navbar ?? false
   const { switchLanguage } = useI18n()
   const navigate = useNavigate()
-  const themeReady = useMemo(() => Boolean(theme), [theme])
   const { decorated } = useWindowDecorations()
 
   const customTitlebar = useMemo(
@@ -99,7 +98,7 @@ const Layout = () => {
     [decorated],
   )
 
-  useLoadingOverlay(themeReady)
+  useLoadingOverlay()
 
   const handleNotice = useCallback(
     (payload: [string, string]) => {
@@ -124,23 +123,6 @@ const Layout = () => {
       void switchLanguage(language)
     }
   }, [language, switchLanguage])
-
-  if (!themeReady) {
-    return (
-      <div
-        style={{
-          width: '100vw',
-          height: '100vh',
-          background: mode === 'light' ? '#fff' : '#181a1b',
-          transition: 'background 0.2s',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: mode === 'light' ? '#333' : '#fff',
-        }}
-      ></div>
-    )
-  }
 
   return (
     <ThemeProvider theme={theme}>

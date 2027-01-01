@@ -1,4 +1,4 @@
-import { RefreshRounded, StorageOutlined } from '@mui/icons-material'
+import { StorageOutlined } from '@mui/icons-material'
 import {
   Box,
   Button,
@@ -6,33 +6,18 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  Divider,
-  IconButton,
   List,
-  ListItem,
-  ListItemText,
   Typography,
   alpha,
-  styled,
 } from '@mui/material'
 import dayjs from 'dayjs'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { ProviderRow } from '@/components/shared/provider-row'
+import { TypeBox } from '@/components/shared/provider-type-box'
 import { useProviderUpdates } from '@/hooks/use-provider-updates'
 import { useRulesData } from '@/providers/app-data-context'
-
-const TypeBox = styled(Box)<{ component?: React.ElementType }>(({ theme }) => ({
-  display: 'inline-block',
-  border: '1px solid #ccc',
-  borderColor: alpha(theme.palette.secondary.main, 0.5),
-  color: alpha(theme.palette.secondary.main, 0.8),
-  borderRadius: 4,
-  fontSize: 10,
-  marginRight: '4px',
-  padding: '0 2px',
-  lineHeight: 1.25,
-}))
 
 export const ProviderButton = () => {
   const { t } = useTranslation()
@@ -98,117 +83,39 @@ export const ProviderButton = () => {
 
         <DialogContent>
           <List sx={{ py: 0, minHeight: 250 }}>
-            {sortedProviderEntries.map(([key, item]) => {
-              const provider = item
+            {sortedProviderEntries.map(([key, provider]) => {
               const time = dayjs(provider.updatedAt)
               const isUpdating = updating.has(key)
 
               return (
-                <ListItem
+                <ProviderRow
                   key={key}
-                  sx={[
-                    {
-                      p: 0,
-                      mb: '8px',
-                      borderRadius: 2,
-                      overflow: 'hidden',
-                      transition: 'all 0.2s',
-                    },
-                    ({ palette: { mode, primary } }) => {
-                      const bgcolor = mode === 'light' ? '#ffffff' : '#24252f'
-                      const hoverColor =
-                        mode === 'light'
-                          ? alpha(primary.main, 0.1)
-                          : alpha(primary.main, 0.2)
-
-                      return {
-                        backgroundColor: bgcolor,
-                        '&:hover': {
-                          backgroundColor: hoverColor,
-                          borderColor: alpha(primary.main, 0.3),
-                        },
-                      }
-                    },
-                  ]}
+                  name={key}
+                  updatedAt={time.fromNow()}
+                  updatedAtLabel={t('shared.labels.updateAt')}
+                  updating={isUpdating}
+                  updateLabel={t('rules.page.provider.actions.update')}
+                  onUpdate={() => updateProvider(key)}
+                  hoverBorder={({ palette }) =>
+                    alpha(palette.primary.main, 0.3)
+                  }
+                  badges={
+                    <TypeBox component="span">{provider.ruleCount}</TypeBox>
+                  }
                 >
-                  <ListItemText
-                    sx={{ px: 2, py: 1 }}
-                    primary={
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                        }}
-                      >
-                        <Typography
-                          variant="subtitle1"
-                          component="div"
-                          noWrap
-                          title={key}
-                          sx={{ display: 'flex', alignItems: 'center' }}
-                        >
-                          <span style={{ marginRight: '8px' }}>{key}</span>
-                          <TypeBox component="span">
-                            {provider.ruleCount}
-                          </TypeBox>
-                        </Typography>
-
-                        <Typography
-                          variant="body2"
-                          color="text.secondary"
-                          noWrap
-                        >
-                          <small>{t('shared.labels.updateAt')}: </small>
-                          {time.fromNow()}
-                        </Typography>
-                      </Box>
-                    }
-                    secondary={
-                      <Box sx={{ display: 'flex' }}>
-                        <TypeBox component="span">
-                          {typeof provider.vehicleType === 'string'
-                            ? provider.vehicleType
-                            : provider.vehicleType.Unknown}
-                        </TypeBox>
-                        <TypeBox component="span">
-                          {typeof provider.behavior === 'string'
-                            ? provider.behavior
-                            : provider.behavior.Unknown}
-                        </TypeBox>
-                      </Box>
-                    }
-                  />
-                  <Divider orientation="vertical" flexItem />
-                  <Box
-                    sx={{
-                      width: 40,
-                      display: 'flex',
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                    }}
-                  >
-                    <IconButton
-                      size="small"
-                      color="primary"
-                      onClick={() => updateProvider(key)}
-                      disabled={isUpdating}
-                      aria-label={t('rules.page.provider.actions.update')}
-                      sx={{
-                        animation: isUpdating
-                          ? 'spin 1s linear infinite'
-                          : 'none',
-                        '@keyframes spin': {
-                          '0%': { transform: 'rotate(0deg)' },
-                          '100%': { transform: 'rotate(360deg)' },
-                        },
-                      }}
-                      title={t('rules.page.provider.actions.update')}
-                    >
-                      <RefreshRounded />
-                    </IconButton>
+                  <Box sx={{ display: 'flex' }}>
+                    <TypeBox component="span">
+                      {typeof provider.vehicleType === 'string'
+                        ? provider.vehicleType
+                        : provider.vehicleType.Unknown}
+                    </TypeBox>
+                    <TypeBox component="span">
+                      {typeof provider.behavior === 'string'
+                        ? provider.behavior
+                        : provider.behavior.Unknown}
+                    </TypeBox>
                   </Box>
-                </ListItem>
+                </ProviderRow>
               )
             })}
           </List>

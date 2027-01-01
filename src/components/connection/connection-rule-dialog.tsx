@@ -56,6 +56,16 @@ function getInitialKind(target: ConnectionRuleTarget) {
       ) ?? 'domain')
 }
 
+function findInitialRule(
+  rules: string[] | null,
+  target: ReturnType<typeof getConnectionRuleTargets>[ConnectionRuleKind],
+) {
+  if (!rules || !target) return undefined
+  const exact = findConnectionRule(rules, target)
+  if (exact || target.type !== 'DOMAIN') return exact
+  return findConnectionRule(rules, { ...target, type: 'DOMAIN-SUFFIX' })
+}
+
 export function ConnectionRuleDialog({
   target,
   onClose,
@@ -144,17 +154,10 @@ export function ConnectionRuleDialog({
     ])
       .then(([content, root]) => {
         const loadedRules = getConnectionRules(content)
-        const initialKind = getInitialKind(target)
-        const selectedTarget = ruleTargets[initialKind]
-        const initial = selectedTarget
-          ? (findConnectionRule(loadedRules, selectedTarget) ??
-            (initialKind === 'domain'
-              ? findConnectionRule(loadedRules, {
-                  ...selectedTarget,
-                  type: 'DOMAIN-SUFFIX',
-                })
-              : undefined))
-          : undefined
+        const initial = findInitialRule(
+          loadedRules,
+          ruleTargets[getInitialKind(target)],
+        )
         if (cancelled) return
         setRootDomain(root)
         setRules(loadedRules)
@@ -252,16 +255,7 @@ export function ConnectionRuleDialog({
               )
                 return
               const nextTarget = targets[next]
-              const rule =
-                rules && nextTarget
-                  ? (findConnectionRule(rules, nextTarget) ??
-                    (next === 'domain'
-                      ? findConnectionRule(rules, {
-                          ...nextTarget,
-                          type: 'DOMAIN-SUFFIX',
-                        })
-                      : undefined))
-                  : undefined
+              const rule = findInitialRule(rules, nextTarget)
               setMatchingInput(nextTarget?.value ?? '')
               setKind(next)
               setPolicy(rule?.policy ?? null)

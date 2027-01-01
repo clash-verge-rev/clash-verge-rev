@@ -15,6 +15,18 @@
   handlers, wrappers and effects. Trigger success effects only on actual
   success; preserve custom error handling without losing or duplicating errors.
 
+## Shared UI and behavior
+
+- Check base and shared components and nearby domain views before adding a
+  variant. Use composition or focused props for differences in labels, fields
+  and actions. Keep independent interaction flows in their owning views.
+- Share parsing, filtering, validation and formatting as pure functions when
+  they need no React state, context or lifecycle. Keep hooks focused on the
+  parts that do.
+- Before subscribing or adding a cache or timer, check whether an existing
+  provider, hook or service already supplies the result for the same resource
+  and lifetime. Calling the same hook twice can still create two subscriptions.
+
 ## Reachability and cost
 
 - Every `useState` or `useRef` needs a reachable change and an observable read.

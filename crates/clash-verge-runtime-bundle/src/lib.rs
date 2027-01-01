@@ -640,12 +640,8 @@ mod tests {
     #[tokio::test]
     async fn two_names_for_one_remote_file_are_folded_rather_than_refused()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let root = std::env::temp_dir().join(format!("clash-verge-bundle-dup-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root)?;
-        let config = root.join("config.yaml");
-        std::fs::write(
-            &config,
+        let (root, config) = write_bundle_fixture(
+            "dup",
             "rule-providers:\n  a:\n    type: http\n    url: https://one.example/x.yaml\n    path: ./rules/x.yaml\n  b:\n    type: http\n    url: https://one.example/x.yaml\n    path: ./rules/x.yaml\n",
         )?;
 
@@ -657,14 +653,19 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn two_sources_for_one_remote_file_are_refused() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let root = std::env::temp_dir().join(format!("clash-verge-bundle-conflict-{}", std::process::id()));
+    fn write_bundle_fixture(case: &str, yaml: &str) -> std::io::Result<(std::path::PathBuf, std::path::PathBuf)> {
+        let root = std::env::temp_dir().join(format!("clash-verge-bundle-{case}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root)?;
         let config = root.join("config.yaml");
-        std::fs::write(
-            &config,
+        std::fs::write(&config, yaml)?;
+        Ok((root, config))
+    }
+
+    #[tokio::test]
+    async fn two_sources_for_one_remote_file_are_refused() -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let (root, config) = write_bundle_fixture(
+            "conflict",
             "rule-providers:\n  a:\n    type: http\n    url: https://one.example/x.yaml\n    path: ./rules/x.yaml\n  b:\n    type: http\n    url: https://two.example/x.yaml\n    path: ./rules/x.yaml\n",
         )?;
 
@@ -680,12 +681,8 @@ mod tests {
     #[tokio::test]
     async fn an_odd_provider_is_left_alone_instead_of_failing_the_whole_bundle()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let root = std::env::temp_dir().join(format!("clash-verge-bundle-odd-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root)?;
-        let config = root.join("config.yaml");
-        std::fs::write(
-            &config,
+        let (root, config) = write_bundle_fixture(
+            "odd",
             "rule-providers:\n  nourl:\n    type: http\n    path: ./rules/nourl.yaml\n  missing:\n    type: inline\n    url: https://one.example/i.yaml\n    path: ./rules/missing.yaml\n  good:\n    type: http\n    url: https://one.example/g.yaml\n    path: ./rules/g.yaml\n",
         )?;
 

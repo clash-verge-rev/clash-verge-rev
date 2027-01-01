@@ -173,24 +173,18 @@ export const AppDataProvider = ({
     const calculateSystemProxyAddress = () => {
       if (!verge) return '-'
 
-      const isPacMode = verge.proxy_auto_config ?? false
-
-      if (isPacMode) {
-        const proxyHost = verge.proxy_host || '127.0.0.1'
-        return `${proxyHost}:${displayedMixedPort}`
-      } else {
-        const systemServer = sysproxy?.server
-        if (
-          systemServer &&
-          systemServer !== '-' &&
-          !systemServer.startsWith(':')
-        ) {
-          return systemServer
-        } else {
-          const proxyHost = verge.proxy_host || '127.0.0.1'
-          return `${proxyHost}:${displayedMixedPort}`
-        }
+      const systemServer = sysproxy?.server
+      if (
+        !verge.proxy_auto_config &&
+        systemServer &&
+        systemServer !== '-' &&
+        !systemServer.startsWith(':')
+      ) {
+        return systemServer
       }
+
+      const proxyHost = verge.proxy_host || '127.0.0.1'
+      return `${proxyHost}:${displayedMixedPort}`
     }
 
     return {
@@ -213,7 +207,6 @@ export const AppDataProvider = ({
       refreshProxy,
       refreshClashConfig,
       refreshRules,
-      refreshSysproxy,
       refreshRuleProviders,
       refreshAll,
     }),
@@ -221,7 +214,6 @@ export const AppDataProvider = ({
       refreshProxy,
       refreshClashConfig,
       refreshRules,
-      refreshSysproxy,
       refreshRuleProviders,
       refreshAll,
     ],

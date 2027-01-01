@@ -1,6 +1,11 @@
 import { context, getOctokit } from '@actions/github'
 
 import { resolveUpdateLog } from './update-log.mjs'
+import {
+  getSignature,
+  prepareUpdaterData,
+  replaceUpdaterAssets,
+} from './updater-assets.mjs'
 
 const UPDATE_TAG_NAME = 'updater'
 const UPDATE_JSON_FILE = 'update-fixed-webview2.json'
@@ -66,65 +71,20 @@ async function resolveUpdater() {
   await Promise.allSettled(promises)
   console.log(updateData)
 
-  Object.entries(updateData.platforms).forEach(([key, value]) => {
-    if (!value.url) {
-      console.log(`[Error]: failed to parse release for "${key}"`)
-      delete updateData.platforms[key]
-    }
-  })
-
-  const updateDataNew = JSON.parse(JSON.stringify(updateData))
-
-  Object.entries(updateDataNew.platforms).forEach(([key, value]) => {
-    if (value.url) {
-      updateDataNew.platforms[key].url = 'https://update.hwdns.net/' + value.url
-    } else {
-      console.log(`[Error]: updateDataNew.platforms.${key} is null`)
-    }
-  })
+  const proxyData = prepareUpdaterData(updateData)
 
   const { data: updateRelease } = await github.rest.repos.getReleaseByTag({
     ...options,
     tag: UPDATE_TAG_NAME,
   })
 
-  for (const asset of updateRelease.assets) {
-    if (asset.name === UPDATE_JSON_FILE) {
-      await github.rest.repos.deleteReleaseAsset({
-        ...options,
-        asset_id: asset.id,
-      })
-    }
-
-    if (asset.name === UPDATE_JSON_PROXY) {
-      await github.rest.repos
-        .deleteReleaseAsset({ ...options, asset_id: asset.id })
-        .catch(console.error) // do not break the pipeline
-    }
-  }
-
-  await github.rest.repos.uploadReleaseAsset({
-    ...options,
-    release_id: updateRelease.id,
-    name: UPDATE_JSON_FILE,
-    data: JSON.stringify(updateData, null, 2),
-  })
-
-  await github.rest.repos.uploadReleaseAsset({
-    ...options,
-    release_id: updateRelease.id,
-    name: UPDATE_JSON_PROXY,
-    data: JSON.stringify(updateDataNew, null, 2),
-  })
-}
-
-async function getSignature(url) {
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: { 'Content-Type': 'application/octet-stream' },
-  })
-
-  return response.text()
+  await replaceUpdaterAssets(
+    github.rest.repos,
+    options,
+    updateRelease,
+    { name: UPDATE_JSON_FILE, data: updateData },
+    { name: UPDATE_JSON_PROXY, data: proxyData },
+  )
 }
 
 resolveUpdater().catch(console.error)

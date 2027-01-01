@@ -2,7 +2,7 @@ use super::CmdResult;
 use crate::{
     cmd::StringifyErr as _,
     cmd::validate::{ValidationNoticeTarget, handle_validation_notice},
-    config::{Config, read_profile_item_file},
+    config::{Config, read_optional_profile_file},
     core::auto_backup::{self, AutoBackupTrigger},
     core::{
         CoreManager, handle,
@@ -46,27 +46,13 @@ pub async fn save_profile_file(
 
     let profiles_dir = dirs::app_profiles_dir().stringify_err()?;
     let file_path = profiles_dir.join(rel_path.as_str());
-    let file_path_str = file_path.to_string_lossy().to_string();
-
-    let original_existed = fs::try_exists(&file_path).await.map_err(|err| {
-        String::from(format!(
-            "failed to check profile file \"{}\": {err}",
-            file_path.display()
-        ))
-    })?;
-    let original_content = if original_existed {
-        read_profile_item_file(Some(rel_path.as_str())).await.stringify_err()?
-    } else {
-        String::new()
-    };
+    let original_content = read_optional_profile_file(&file_path).await.stringify_err()?;
 
     fs::write(&file_path, &file_data).await.stringify_err()?;
 
     let changes_applied = handle_saved_profile_file(
-        &file_path_str,
         &file_path,
-        &original_content,
-        original_existed,
+        original_content.as_deref(),
         is_merge_file,
         is_script_file,
         affects_runtime,
@@ -82,23 +68,17 @@ pub async fn save_profile_file(
     Ok(changes_applied)
 }
 
-async fn restore_original(
-    file_path: &std::path::Path,
-    original_content: &str,
-    original_existed: bool,
-) -> CmdResult<()> {
-    if original_existed {
-        fs::write(file_path, original_content).await.stringify_err()
+async fn restore_original(file_path: &std::path::Path, original_content: Option<&str>) -> CmdResult<()> {
+    if let Some(content) = original_content {
+        fs::write(file_path, content).await.stringify_err()
     } else {
         fs::remove_file(file_path).await.stringify_err()
     }
 }
 
 async fn handle_saved_profile_file(
-    file_path_str: &str,
     file_path: &std::path::Path,
-    original_content: &str,
-    original_existed: bool,
+    original_content: Option<&str>,
     is_merge_file: bool,
     is_script_file: bool,
     affects_runtime: bool,
@@ -111,17 +91,17 @@ async fn handle_saved_profile_file(
         (ValidationNoticeTarget::Runtime, "YAML配置文件")
     };
 
-    match CoreConfigValidator::validate_config_file_outcome(file_path_str, Some(is_merge_file)).await {
+    match CoreConfigValidator::validate_config_file_outcome(&file_path.to_string_lossy(), Some(is_merge_file)).await {
         Ok(outcome) if outcome.is_valid() => {}
         Ok(outcome) => {
             logging!(warn, Type::Config, "[cmd配置save] 文件验证失败: {}", outcome);
-            restore_original(file_path, original_content, original_existed).await?;
+            restore_original(file_path, original_content).await?;
             handle_validation_notice(&outcome, target, file_type);
             return Ok(outcome);
         }
         Err(e) => {
             logging!(error, Type::Config, "[cmd配置save] 验证过程发生错误: {e:#}");
-            restore_original(file_path, original_content, original_existed).await?;
+            restore_original(file_path, original_content).await?;
             return Err(e.to_string().into());
         }
     }
@@ -142,13 +122,13 @@ async fn handle_saved_profile_file(
         }
         Ok(outcome) => {
             logging!(warn, Type::Config, "[cmd配置save] 运行时配置应用失败: {}", outcome);
-            restore_original(file_path, original_content, original_existed).await?;
+            restore_original(file_path, original_content).await?;
             handle_validation_notice(&outcome, ValidationNoticeTarget::Runtime, "运行时配置");
             Ok(outcome)
         }
         Err(err) => {
             logging!(error, Type::Config, "[cmd配置save] 运行时配置应用错误: {err:#}");
-            restore_original(file_path, original_content, original_existed).await?;
+            restore_original(file_path, original_content).await?;
             Err(err.to_string().into())
         }
     }

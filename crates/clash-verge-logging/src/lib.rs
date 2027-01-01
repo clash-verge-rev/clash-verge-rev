@@ -203,12 +203,7 @@ impl Logger {
 
         std::panic::set_hook(Box::new(move |info| {
             // This global hook covers panics after logger init; early setup panics are handled separately.
-            let payload = info
-                .payload()
-                .downcast_ref::<&str>()
-                .map(|s| (*s).to_string())
-                .or_else(|| info.payload().downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "Unknown panic payload".to_string());
+            let payload = info.payload_as_str().unwrap_or("Unknown panic payload");
             let location = info.location().map_or_else(
                 || "Unknown location".to_string(),
                 |loc| format!("{}:{}", loc.file(), loc.line()),
@@ -230,10 +225,14 @@ impl Logger {
 
     fn generate_file_log_writer(&self) -> FileLogWriterBuilder {
         let log_dir = self.log_dir.get().cloned().unwrap_or_default();
+        self.rotating_writer(FileSpec::default().directory(log_dir).basename(""))
+            .format(tracing_estuary::file_format_with_level)
+    }
+
+    fn rotating_writer(&self, spec: FileSpec) -> FileLogWriterBuilder {
         let log_max_size = self.log_max_size.load(Ordering::SeqCst);
         let log_max_count = self.log_max_count.load(Ordering::SeqCst);
-        FileLogWriter::builder(FileSpec::default().directory(log_dir).basename(""))
-            .format(tracing_estuary::file_format_with_level)
+        FileLogWriter::builder(spec)
             .write_mode(flexi_logger::WriteMode::BufferAndFlushWith(
                 WRITE_BUFFER_CAPACITY,
                 WRITE_FLUSH_INTERVAL,
@@ -268,24 +267,13 @@ impl Logger {
 
     fn generate_sidecar_builder(&self) -> FileLogWriterBuilder {
         let sidecar_log_dir = self.sidecar_log_dir.get().cloned().unwrap_or_default();
-        let log_max_size = self.log_max_size.load(Ordering::SeqCst);
-        let log_max_count = self.log_max_count.load(Ordering::SeqCst);
-        FileLogWriter::builder(
+        self.rotating_writer(
             FileSpec::default()
                 .directory(sidecar_log_dir)
                 .basename("sidecar")
                 .suppress_timestamp(),
         )
         .format(tracing_estuary::file_format_without_level)
-        .write_mode(flexi_logger::WriteMode::BufferAndFlushWith(
-            WRITE_BUFFER_CAPACITY,
-            WRITE_FLUSH_INTERVAL,
-        ))
-        .rotate(
-            Criterion::Size(log_max_size * 1024),
-            ROTATE_NAMING,
-            Cleanup::KeepLogFiles(log_max_count),
-        )
     }
 
     pub fn flush_logs(&self) {

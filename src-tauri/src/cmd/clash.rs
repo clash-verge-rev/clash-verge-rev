@@ -5,7 +5,6 @@ use crate::utils::dirs;
 use crate::{
     cmd::StringifyErr as _,
     config::{ClashInfo, Config, IVerge, mihomo_yaml, profiles::save_committed_profiles},
-    constants,
     core::{
         CoreManager, handle,
         updater::DownloadEvent,
@@ -160,10 +159,9 @@ pub async fn test_delay(url: std::string::String) -> CmdResult<u32> {
 #[tauri::command]
 #[specta::specta]
 pub async fn save_dns_config(dns_config: crate::ipc::YamlMapping) -> CmdResult {
-    use crate::utils::dirs;
     use tokio::fs;
 
-    let dns_path = dirs::app_home_dir().stringify_err()?.join(constants::files::DNS_CONFIG);
+    let dns_path = dirs::dns_config_path().stringify_err()?;
 
     let yaml_str = mihomo_yaml::serialize_for_export(&dns_config.0).stringify_err()?;
     fs::write(&dns_path, yaml_str).await.stringify_err()?;
@@ -196,7 +194,7 @@ pub async fn set_dns_override(
 #[specta::specta]
 pub async fn apply_dns_config(apply: bool) -> CmdResult {
     let (error_message, success_message) = if apply {
-        let dns_path = dirs::app_home_dir().stringify_err()?.join(constants::files::DNS_CONFIG);
+        let dns_path = dirs::dns_config_path().stringify_err()?;
 
         if !dns_path.exists() {
             logging!(warn, Type::Config, "DNS config file not found: {}", dns_path.display());
@@ -243,10 +241,9 @@ pub async fn apply_dns_config(apply: bool) -> CmdResult {
 #[tauri::command]
 #[specta::specta]
 pub async fn get_dns_config_content() -> CmdResult<Option<std::string::String>> {
-    use crate::utils::dirs;
     use tokio::fs;
 
-    let dns_path = dirs::app_home_dir().stringify_err()?.join(constants::files::DNS_CONFIG);
+    let dns_path = dirs::dns_config_path().stringify_err()?;
 
     match fs::read_to_string(&dns_path).await {
         Ok(content) => Ok(Some(content)),
@@ -258,8 +255,7 @@ pub async fn get_dns_config_content() -> CmdResult<Option<std::string::String>> 
 #[tauri::command]
 #[specta::specta]
 pub async fn validate_dns_config() -> CmdResult<ValidationOutcome> {
-    let app_dir = dirs::app_home_dir().stringify_err()?;
-    let dns_path = app_dir.join(constants::files::DNS_CONFIG);
+    let dns_path = dirs::dns_config_path().stringify_err()?;
     let dns_path_str = dns_path.to_str().unwrap_or_default();
 
     if !dns_path.exists() {

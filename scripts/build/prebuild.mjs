@@ -18,45 +18,27 @@ import { resolveServiceRelease } from './service-release.mjs'
 const cwd = process.cwd()
 const TEMP_DIR = path.join(cwd, 'node_modules/.verge')
 const FORCE = process.argv.includes('--force') || process.argv.includes('-f')
-const VERSION_CACHE_FILE = path.join(TEMP_DIR, '.version_cache.json')
-const HASH_CACHE_FILE = path.join(TEMP_DIR, '.hash_cache.json')
 
-const PLATFORM_MAP = {
-  'x86_64-pc-windows-msvc': 'win32',
-  'i686-pc-windows-msvc': 'win32',
-  'aarch64-pc-windows-msvc': 'win32',
-  'x86_64-apple-darwin': 'darwin',
-  'aarch64-apple-darwin': 'darwin',
-  'x86_64-unknown-linux-gnu': 'linux',
-  'i686-unknown-linux-gnu': 'linux',
-  'aarch64-unknown-linux-gnu': 'linux',
-  'armv7-unknown-linux-gnueabihf': 'linux',
-  'riscv64gc-unknown-linux-gnu': 'linux',
-  'loongarch64-unknown-linux-gnu': 'linux',
-}
-const ARCH_MAP = {
-  'x86_64-pc-windows-msvc': 'x64',
-  'i686-pc-windows-msvc': 'ia32',
-  'aarch64-pc-windows-msvc': 'arm64',
-  'x86_64-apple-darwin': 'x64',
-  'aarch64-apple-darwin': 'arm64',
-  'x86_64-unknown-linux-gnu': 'x64',
-  'i686-unknown-linux-gnu': 'ia32',
-  'aarch64-unknown-linux-gnu': 'arm64',
-  'armv7-unknown-linux-gnueabihf': 'arm',
-  'riscv64gc-unknown-linux-gnu': 'riscv64',
-  'loongarch64-unknown-linux-gnu': 'loong64',
+const TARGETS = {
+  'x86_64-pc-windows-msvc': { platform: 'win32', arch: 'x64' },
+  'i686-pc-windows-msvc': { platform: 'win32', arch: 'ia32' },
+  'aarch64-pc-windows-msvc': { platform: 'win32', arch: 'arm64' },
+  'x86_64-apple-darwin': { platform: 'darwin', arch: 'x64' },
+  'aarch64-apple-darwin': { platform: 'darwin', arch: 'arm64' },
+  'x86_64-unknown-linux-gnu': { platform: 'linux', arch: 'x64' },
+  'i686-unknown-linux-gnu': { platform: 'linux', arch: 'ia32' },
+  'aarch64-unknown-linux-gnu': { platform: 'linux', arch: 'arm64' },
+  'armv7-unknown-linux-gnueabihf': { platform: 'linux', arch: 'arm' },
+  'riscv64gc-unknown-linux-gnu': { platform: 'linux', arch: 'riscv64' },
+  'loongarch64-unknown-linux-gnu': { platform: 'linux', arch: 'loong64' },
 }
 
-const arg1 = process.argv.slice(2)[0]
-const arg2 = process.argv.slice(2)[1]
+const [arg1, arg2] = process.argv.slice(2)
 const target = arg1 === '--force' || arg1 === '-f' ? arg2 : arg1
 if (process.env.CI && !target) {
   throw new Error('prebuild requires an explicit target triple in CI')
 }
-const { platform, arch } = target
-  ? { platform: PLATFORM_MAP[target], arch: ARCH_MAP[target] }
-  : process
+const { platform, arch } = target ? (TARGETS[target] ?? {}) : process
 
 const SIDECAR_HOST = target
   ? target
@@ -69,29 +51,33 @@ const SIDECAR_DIR = path.join(cwd, 'src-tauri', 'sidecar')
 // Linux service binaries are bundled as externalBin sidecars (see tauri.linux.conf.json)
 const SERVICE_DIR = platform === 'linux' ? SIDECAR_DIR : RESOURCES_DIR
 
-// Version cache
-async function loadVersionCache() {
+function cacheFile(name) {
+  return path.join(TEMP_DIR, `.${name}_cache.json`)
+}
+
+async function loadCache(name) {
   try {
-    if (fs.existsSync(VERSION_CACHE_FILE)) {
-      const data = await fsp.readFile(VERSION_CACHE_FILE, 'utf-8')
+    const file = cacheFile(name)
+    if (fs.existsSync(file)) {
+      const data = await fsp.readFile(file, 'utf-8')
       return JSON.parse(data)
     }
   } catch (err) {
-    log_debug('Failed to load version cache:', err.message)
+    log_debug(`Failed to load ${name} cache:`, err.message)
   }
   return {}
 }
-async function saveVersionCache(cache) {
+async function saveCache(name, cache) {
   try {
     await fsp.mkdir(TEMP_DIR, { recursive: true })
-    await fsp.writeFile(VERSION_CACHE_FILE, JSON.stringify(cache, null, 2))
-    log_debug('Version cache saved')
+    await fsp.writeFile(cacheFile(name), JSON.stringify(cache, null, 2))
+    log_debug(`${name[0].toUpperCase()}${name.slice(1)} cache saved`)
   } catch (err) {
-    log_debug('Failed to save version cache:', err.message)
+    log_debug(`Failed to save ${name} cache:`, err.message)
   }
 }
 async function getCachedVersion(key) {
-  const cache = await loadVersionCache()
+  const cache = await loadCache('version')
   const cached = cache[key]
   if (cached && Date.now() - cached.timestamp < 3600000) {
     log_info(`Using cached version for ${key}: ${cached.version}`)
@@ -100,9 +86,9 @@ async function getCachedVersion(key) {
   return null
 }
 async function setCachedVersion(key, version) {
-  const cache = await loadVersionCache()
+  const cache = await loadCache('version')
   cache[key] = { version, timestamp: Date.now() }
-  await saveVersionCache(cache)
+  await saveCache('version', cache)
 }
 
 // File hash cache
@@ -116,30 +102,10 @@ async function calculateFileHash(filePath) {
     return null
   }
 }
-async function loadHashCache() {
-  try {
-    if (fs.existsSync(HASH_CACHE_FILE)) {
-      const data = await fsp.readFile(HASH_CACHE_FILE, 'utf-8')
-      return JSON.parse(data)
-    }
-  } catch (err) {
-    log_debug('Failed to load hash cache:', err.message)
-  }
-  return {}
-}
-async function saveHashCache(cache) {
-  try {
-    await fsp.mkdir(TEMP_DIR, { recursive: true })
-    await fsp.writeFile(HASH_CACHE_FILE, JSON.stringify(cache, null, 2))
-    log_debug('Hash cache saved')
-  } catch (err) {
-    log_debug('Failed to save hash cache:', err.message)
-  }
-}
 async function hasFileChanged(filePath, targetPath) {
   if (FORCE) return true
   if (!fs.existsSync(targetPath)) return true
-  const hashCache = await loadHashCache()
+  const hashCache = await loadCache('hash')
   const sourceHash = await calculateFileHash(filePath)
   const targetHash = await calculateFileHash(targetPath)
   if (!sourceHash || !targetHash) return true
@@ -151,11 +117,11 @@ async function hasFileChanged(filePath, targetPath) {
   return true
 }
 async function updateHashCache(targetPath) {
-  const hashCache = await loadHashCache()
+  const hashCache = await loadCache('hash')
   const hash = await calculateFileHash(targetPath)
   if (hash) {
     hashCache[targetPath] = hash
-    await saveHashCache(hashCache)
+    await saveCache('hash', hashCache)
   }
 }
 
@@ -446,7 +412,7 @@ const resolveServicePermission = async () => {
     'clash-verge-service-install*',
     'clash-verge-service-uninstall*',
   ]
-  const hashCache = await loadHashCache()
+  const hashCache = await loadCache('hash')
   let hasChanges = false
 
   for (const f of serviceExecutables) {
@@ -471,7 +437,7 @@ const resolveServicePermission = async () => {
   }
 
   if (hasChanges) {
-    await saveHashCache(hashCache)
+    await saveCache('hash', hashCache)
   }
 }
 

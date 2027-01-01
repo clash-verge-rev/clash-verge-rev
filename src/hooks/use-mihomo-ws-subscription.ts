@@ -145,6 +145,21 @@ interface UseMihomoWsSubscriptionOptions<T, Frame extends object> {
   setupHandlers: (ctx: HandlerContext<T, Frame>) => HandlerResult<Frame>
 }
 
+export function createDuplicateFrameCheck<T>(
+  signatureOf: (frame: T) => string,
+) {
+  let lastSignature = ''
+  let lastTimestamp = 0
+  return (frame: T) => {
+    const now = Date.now()
+    const signature = signatureOf(frame)
+    if (signature === lastSignature && now - lastTimestamp <= 50) return true
+    lastSignature = signature
+    lastTimestamp = now
+    return false
+  }
+}
+
 export function createSubscriptionRegistry<
   T extends object,
   Frame extends object,

@@ -856,14 +856,13 @@ fn build_tray_menu(
     Ok(menu)
 }
 
-fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
-    if matches!(
-        tray_event,
-        TrayIconEvent::Move { .. } | TrayIconEvent::Leave { .. } | TrayIconEvent::Enter { .. }
-    ) {
-        return;
+async fn open_dashboard() {
+    if !lightweight::exit_lightweight_mode().await {
+        WindowManager::show_main_window().await;
     }
+}
 
+fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
     const CLICK_STATE: MouseButtonState = if cfg!(target_os = "linux") {
         MouseButtonState::Up
     } else {
@@ -896,11 +895,7 @@ fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
                 TrayAction::TunMode => {
                     let _ = feat::toggle_tun_mode(None).await;
                 }
-                TrayAction::MainWindow => {
-                    if !lightweight::exit_lightweight_mode().await {
-                        WindowManager::show_main_window().await;
-                    };
-                }
+                TrayAction::MainWindow => open_dashboard().await,
                 // tray_menu 模式下菜单由系统原生展示（见 set_show_menu_on_left_click），
                 // 左键点击事件无需额外处理
                 TrayAction::TrayMenu => {}
@@ -929,9 +924,7 @@ fn on_menu_event(_: &AppHandle, event: MenuEvent) {
             }
             MenuIds::DASHBOARD => {
                 logging!(info, Type::Tray, "托盘菜单点击: 打开窗口");
-                if !lightweight::exit_lightweight_mode().await {
-                    WindowManager::show_main_window().await;
-                };
+                open_dashboard().await;
             }
             MenuIds::SYSTEM_PROXY => {
                 let _ = feat::toggle_system_proxy().await;

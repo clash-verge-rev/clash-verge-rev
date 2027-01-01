@@ -19,7 +19,6 @@ use clash_verge_logging::{Type, logging};
 use clash_verge_service_ipc::StageRuntimeOutcome;
 use std::{
     collections::HashSet,
-    mem::DropGuard,
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -159,9 +158,7 @@ impl CoreManager {
     }
 
     pub async fn use_default_config(&self, status: NoticeStatus, message: &str) -> Result<()> {
-        use crate::constants::files::RUNTIME_CONFIG;
-
-        let runtime_path = dirs::app_home_dir()?.join(RUNTIME_CONFIG);
+        let runtime_path = dirs::runtime_config_path()?;
         let clash_config = &Config::clash().await.latest_arc().0;
 
         Config::runtime().await.replace_draft(IRuntime {
@@ -193,9 +190,7 @@ impl CoreManager {
             logging!(debug, Type::Core, "Configuration update is already running");
             return Ok(ValidationOutcome::Busy);
         }
-        let _config_update = DropGuard::new((), |()| {
-            self.finish_config_update();
-        });
+        let _config_update = ConfigUpdateGuard(self);
 
         if !force && !self.should_update_config() {
             logging!(debug, Type::Core, "Skipping config update due to debounce");
@@ -319,8 +314,7 @@ impl CoreManager {
             None => Config::generate().await,
         };
         if let Err(err) = generate {
-            let message: String = err.to_string().into();
-            return Ok(ValidationOutcome::invalid_from_message(message));
+            return Ok(ValidationOutcome::invalid_from_message(err.to_string()));
         }
 
         self.validate_and_apply(transaction).await
@@ -370,13 +364,16 @@ impl CoreManager {
         previous: Option<u64>,
         result: &Result<()>,
     ) {
-        if result.is_ok()
+        if self.should_retain_runtime(previous, result) {
+            runtime.apply();
+        }
+    }
+
+    pub(crate) fn should_retain_runtime(&self, previous: Option<u64>, result: &Result<()>) -> bool {
+        result.is_ok()
             || self
                 .current_core_readiness_generation()
                 .is_some_and(|current| Some(current) != previous)
-        {
-            runtime.apply();
-        }
     }
 
     async fn apply_config(&self, path: PathBuf, network: Option<&TailscaleSettings>) -> Result<()> {

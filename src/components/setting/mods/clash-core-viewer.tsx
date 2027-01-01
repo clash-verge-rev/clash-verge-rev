@@ -21,13 +21,13 @@ import { closeAllConnections } from 'tauri-plugin-mihomo-api'
 
 import { BaseDialog, DialogRef } from '@/components/base'
 import { useClash, useClashInfo } from '@/hooks/use-clash'
+import { useRestartCore } from '@/hooks/use-restart-core'
 import { useVerge } from '@/hooks/use-verge'
 import {
   cancelClashCoreDownload,
   changeClashCore,
   downloadClashCore,
   isClashCoreInstalled,
-  restartCore,
   upgradeClashCore,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
@@ -58,7 +58,7 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
 
   const [open, setOpen] = useState(false)
   const [upgrading, setUpgrading] = useState(false)
-  const [restarting, setRestarting] = useState(false)
+  const { restarting, onRestart } = useRestartCore(t)
   const [changingCore, setChangingCore] = useState<string | null>(null)
   const [downloadCore, setDownloadCore] = useState('')
   const [downloadOpen, setDownloadOpen] = useState(false)
@@ -167,21 +167,6 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
     }
     setDownloadOpen(false)
   }
-
-  const onRestart = useLockFn(async () => {
-    try {
-      setRestarting(true)
-      await mutate(() => restartCore(), {
-        id: 'restart-core',
-        successNotice: t(
-          'settings.feedback.notifications.clash.restartSuccess',
-        ),
-      })
-      setRestarting(false)
-    } catch {
-      setRestarting(false)
-    }
-  })
 
   const onUpgrade = useLockFn(async () => {
     try {

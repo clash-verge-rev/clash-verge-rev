@@ -130,14 +130,12 @@ async fn notify_existing_instance(record: &InstanceRecord) -> bool {
         Err(_) => return false,
     };
     #[cfg(not(target_os = "macos"))]
-    let request = if let Some(arg) = std::env::args().nth(1).as_deref() {
-        if arg.starts_with("clash:") {
-            client
-                .get(format!("http://127.0.0.1:{}/commands/scheme", record.port))
-                .query(&[("param", arg)])
-        } else {
-            client.get(format!("http://127.0.0.1:{}/commands/visible", record.port))
-        }
+    let request = if let Some(arg) = std::env::args().nth(1).as_deref()
+        && arg.starts_with("clash:")
+    {
+        client
+            .get(format!("http://127.0.0.1:{}/commands/scheme", record.port))
+            .query(&[("param", arg)])
     } else {
         client.get(format!("http://127.0.0.1:{}/commands/visible", record.port))
     };

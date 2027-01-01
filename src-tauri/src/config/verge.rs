@@ -237,6 +237,9 @@ pub(crate) fn take_core_fallback_notice() -> bool {
 }
 
 impl IVerge {
+    const DEFAULT_LOG_SIZE_KB: u64 = 128;
+    const DEFAULT_LOG_COUNT: usize = 8;
+
     pub const VALID_CLASH_CORES: &'static [&'static str] = &["verge-mihomo", "verge-mihomo-alpha"];
     /// The only core shipped with the app; the others are downloaded on demand.
     pub const BUNDLED_CLASH_CORE: &'static str = "verge-mihomo";
@@ -342,8 +345,8 @@ impl IVerge {
 
     pub fn template() -> Self {
         Self {
-            app_log_max_size: Some(128),
-            app_log_max_count: Some(8),
+            app_log_max_size: Some(Self::DEFAULT_LOG_SIZE_KB),
+            app_log_max_count: Some(Self::DEFAULT_LOG_COUNT),
             clash_core: Some("verge-mihomo".into()),
             language: Some(clash_verge_i18n::system_language().into()),
             theme_mode: Some("system".into()),
@@ -510,6 +513,13 @@ impl IVerge {
         patch_opt_field!(self, patch, enable_dns_settings);
         patch_opt_field!(self, patch, home_cards);
         patch_opt_field!(self, patch, enable_external_controller);
+    }
+
+    pub(crate) fn log_file_limits(&self) -> (u64, usize) {
+        (
+            self.app_log_max_size.unwrap_or(Self::DEFAULT_LOG_SIZE_KB),
+            self.app_log_max_count.unwrap_or(Self::DEFAULT_LOG_COUNT),
+        )
     }
 
     pub fn get_log_level(&self) -> LevelFilter {

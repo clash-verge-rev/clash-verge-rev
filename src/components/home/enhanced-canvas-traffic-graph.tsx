@@ -159,7 +159,6 @@ const tooltipDownSx = { color: 'primary.main', fontWeight: 500 }
 interface TimeDisplayStrategy {
   maxLabels: number
   formatTime: (timestamp: number) => string
-  intervalSeconds: number
   minPixelDistance: number
 }
 
@@ -167,19 +166,16 @@ const TIME_DISPLAY_STRATEGIES: Record<TimeRange, TimeDisplayStrategy> = {
   1: {
     maxLabels: 6,
     formatTime: formatTrafficMinuteSecond,
-    intervalSeconds: 10,
     minPixelDistance: 35,
   },
   5: {
     maxLabels: 6,
     formatTime: formatTrafficHourMinute,
-    intervalSeconds: 30,
     minPixelDistance: 38,
   },
   10: {
     maxLabels: 8,
     formatTime: formatTrafficHourMinute,
-    intervalSeconds: 60,
     minPixelDistance: 40,
   },
 }
@@ -717,6 +713,17 @@ export const EnhancedCanvasTrafficGraph = memo(
         const getY = (index: number) =>
           calculateY(data[index][valueKey], height, topValue, bottomValue)
 
+        const traceBezier = () => {
+          for (let i = 1; i < data.length; i++) {
+            const currentX = getX(i)
+            const currentY = getY(i)
+            const nextIndex = Math.min(i + 1, lastIndex)
+            const controlX = (currentX + getX(nextIndex)) / 2
+            const controlY = (currentY + getY(nextIndex)) / 2
+            ctx.quadraticCurveTo(currentX, currentY, controlX, controlY)
+          }
+        }
+
         ctx.save()
 
         if (withGradient && chartStyle === 'bezier') {
@@ -731,15 +738,7 @@ export const EnhancedCanvasTrafficGraph = memo(
 
           ctx.beginPath()
           ctx.moveTo(getX(0), getY(0))
-
-          for (let i = 1; i < data.length; i++) {
-            const currentX = getX(i)
-            const currentY = getY(i)
-            const nextIndex = Math.min(i + 1, lastIndex)
-            const controlX = (currentX + getX(nextIndex)) / 2
-            const controlY = (currentY + getY(nextIndex)) / 2
-            ctx.quadraticCurveTo(currentX, currentY, controlX, controlY)
-          }
+          traceBezier()
 
           ctx.lineTo(getX(lastIndex), height - padding.bottom)
           ctx.lineTo(getX(0), height - padding.bottom)
@@ -758,14 +757,7 @@ export const EnhancedCanvasTrafficGraph = memo(
         ctx.moveTo(getX(0), getY(0))
 
         if (chartStyle === 'bezier') {
-          for (let i = 1; i < data.length; i++) {
-            const currentX = getX(i)
-            const currentY = getY(i)
-            const nextIndex = Math.min(i + 1, lastIndex)
-            const controlX = (currentX + getX(nextIndex)) / 2
-            const controlY = (currentY + getY(nextIndex)) / 2
-            ctx.quadraticCurveTo(currentX, currentY, controlX, controlY)
-          }
+          traceBezier()
         } else {
           for (let i = 1; i < data.length; i++) {
             ctx.lineTo(getX(i), getY(i))

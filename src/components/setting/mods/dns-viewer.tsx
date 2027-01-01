@@ -53,6 +53,14 @@ const Item = styled(ListItem)(() => ({
   },
 }))
 
+const MULTILINE_FIELD_PROPS = {
+  fullWidth: true,
+  multiline: true,
+  minRows: 2,
+  size: 'small',
+  spellCheck: 'false',
+} as const
+
 const MONACO_OPTIONS = {
   tabSize: 2,
   mouseWheelZoom: true,
@@ -816,12 +824,8 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               )}
             />
             <TextField
-              fullWidth
-              multiline
-              minRows={2}
+              {...MULTILINE_FIELD_PROPS}
               maxRows={3}
-              size="small"
-              spellCheck="false"
               value={values.defaultNameserver}
               onChange={handleChange('defaultNameserver')}
               placeholder="system,223.6.6.6, 8.8.8.8, 2400:3200::1, 2001:4860:4860::8888"
@@ -837,12 +841,8 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               secondary={t('settings.modals.dns.fields.nameserver.description')}
             />
             <TextField
-              fullWidth
-              multiline
-              minRows={2}
+              {...MULTILINE_FIELD_PROPS}
               maxRows={4}
-              size="small"
-              spellCheck="false"
               value={values.nameserver}
               onChange={handleChange('nameserver')}
               placeholder="8.8.8.8, https://doh.pub/dns-query, https://dns.alidns.com/dns-query"
@@ -858,12 +858,8 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               secondary={t('settings.modals.dns.fields.fallback.description')}
             />
             <TextField
-              fullWidth
-              multiline
-              minRows={2}
+              {...MULTILINE_FIELD_PROPS}
               maxRows={4}
-              size="small"
-              spellCheck="false"
               value={values.fallback}
               onChange={handleChange('fallback')}
               placeholder="https://dns.google/dns-query, https://cloudflare-dns.com/dns-query"
@@ -879,12 +875,8 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               secondary={t('settings.modals.dns.fields.proxy.description')}
             />
             <TextField
-              fullWidth
-              multiline
-              minRows={2}
+              {...MULTILINE_FIELD_PROPS}
               maxRows={3}
-              size="small"
-              spellCheck="false"
               value={values.proxyServerNameserver}
               onChange={handleChange('proxyServerNameserver')}
               placeholder="https://doh.pub/dns-query, https://dns.alidns.com/dns-query"
@@ -902,12 +894,8 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               )}
             />
             <TextField
-              fullWidth
-              multiline
-              minRows={2}
+              {...MULTILINE_FIELD_PROPS}
               maxRows={3}
-              size="small"
-              spellCheck="false"
               value={values.directNameserver}
               onChange={handleChange('directNameserver')}
               placeholder="system, 223.6.6.6"
@@ -925,12 +913,8 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               )}
             />
             <TextField
-              fullWidth
-              multiline
-              minRows={2}
+              {...MULTILINE_FIELD_PROPS}
               maxRows={4}
-              size="small"
-              spellCheck="false"
               value={values.fakeIpFilter}
               onChange={handleChange('fakeIpFilter')}
               placeholder="*.lan, *.local, localhost.ptlogin2.qq.com"
@@ -948,12 +932,8 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               )}
             />
             <TextField
-              fullWidth
-              multiline
-              minRows={2}
+              {...MULTILINE_FIELD_PROPS}
               maxRows={4}
-              size="small"
-              spellCheck="false"
               value={values.nameserverPolicy}
               onChange={handleChange('nameserverPolicy')}
               placeholder="+.arpa=10.0.0.1, rule-set:cn=https://doh.pub/dns-query;https://dns.alidns.com/dns-query"
@@ -1005,12 +985,8 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               )}
             />
             <TextField
-              fullWidth
-              multiline
-              minRows={2}
+              {...MULTILINE_FIELD_PROPS}
               maxRows={3}
-              size="small"
-              spellCheck="false"
               value={values.fallbackIpcidr}
               onChange={handleChange('fallbackIpcidr')}
               placeholder="240.0.0.0/4, 127.0.0.1/8"
@@ -1028,12 +1004,8 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               )}
             />
             <TextField
-              fullWidth
-              multiline
-              minRows={2}
+              {...MULTILINE_FIELD_PROPS}
               maxRows={3}
-              size="small"
-              spellCheck="false"
               value={values.fallbackDomain}
               onChange={handleChange('fallbackDomain')}
               placeholder="+.google.com, +.facebook.com, +.youtube.com"
@@ -1056,12 +1028,8 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               secondary={t('settings.modals.dns.fields.hosts.description')}
             />
             <TextField
-              fullWidth
-              multiline
-              minRows={2}
+              {...MULTILINE_FIELD_PROPS}
               maxRows={4}
-              size="small"
-              spellCheck="false"
               value={values.hosts}
               onChange={handleChange('hosts')}
               placeholder="*.clash.dev=127.0.0.1, alpha.clash.dev=::1, test.com=1.1.1.1;2.2.2.2, baidu.com=google.com"

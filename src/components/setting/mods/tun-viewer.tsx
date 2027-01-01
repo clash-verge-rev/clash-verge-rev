@@ -1,6 +1,7 @@
 import {
   Box,
   Button,
+  ButtonGroup,
   List,
   ListItem,
   ListItemText,
@@ -29,8 +30,6 @@ import { jsonValueText, stringValue } from '@/utils/values'
 
 import { useSettingDialog } from '../settings-search-context'
 
-import { DnsModeSwitch } from './dns-mode-switch'
-import { StackModeSwitch } from './stack-mode-switch'
 import {
   defaultTunValues,
   projectTunForm,
@@ -42,6 +41,44 @@ import {
 } from './tun-form'
 
 const OS = getSystem()
+
+const stackModes = {
+  system: 'System',
+  gvisor: 'gVisor',
+  mixed: 'Mixed',
+  mips: 'Mips',
+}
+const dnsModes = {
+  '': 'Auto',
+  disabled: 'Disabled',
+  native: 'Native',
+  hijack: 'Hijack',
+}
+
+function ModeSwitch({
+  options,
+  value,
+  onChange,
+}: {
+  options: Record<string, string>
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <ButtonGroup size="small" sx={{ my: '4px' }}>
+      {Object.entries(options).map(([mode, label]) => (
+        <Button
+          key={mode}
+          variant={value === mode ? 'contained' : 'outlined'}
+          onClick={() => onChange(mode)}
+          sx={{ textTransform: 'capitalize' }}
+        >
+          {label}
+        </Button>
+      ))}
+    </ButtonGroup>
+  )
+}
 
 export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const { t } = useTranslation()
@@ -74,6 +111,11 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
     close: () => setOpen(false),
   }))
 
+  const applyTun = async (tun: IConfigData['tun']) => {
+    await patchClash({ tun })
+    await mutateClash((old) => ({ ...old!, tun }), false)
+  }
+
   const onSave = useLockFn(async () => {
     try {
       if (routeExcludeAddressError) {
@@ -83,18 +125,10 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
         return
       }
 
-      const tun: IConfigData['tun'] = {
+      await applyTun({
         ...tunPatchFromValues(values, routeExcludeAddressItems),
         ...sourceListsRef.current,
-      }
-      await patchClash({ tun })
-      await mutateClash(
-        (old) => ({
-          ...old!,
-          tun,
-        }),
-        false,
-      )
+      })
       setOpen(false)
       showNotice.success('settings.modals.tun.messages.applied')
       void mutate(() => enhanceProfiles(), {
@@ -123,14 +157,7 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
               const tun = tunPatchFromValues(values)
               sourceListsRef.current = {}
               setValues(values)
-              await patchClash({ tun })
-              await mutateClash(
-                (old) => ({
-                  ...old!,
-                  tun,
-                }),
-                false,
-              )
+              await applyTun(tun)
             }}
           >
             {t('shared.actions.resetToDefault')}
@@ -151,14 +178,10 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
           sx={{ padding: '5px 2px' }}
         >
           <ListItemText primary={t('settings.modals.tun.fields.stack')} />
-          <StackModeSwitch
-            value={stringValue(values.stack) ?? 'mips'}
-            onChange={(value) => {
-              setValues((v) => ({
-                ...v,
-                stack: value,
-              }))
-            }}
+          <ModeSwitch
+            options={stackModes}
+            value={stringValue(values.stack)?.toLowerCase() ?? 'mips'}
+            onChange={(stack) => setValues((v) => ({ ...v, stack }))}
           />
         </ListItem>
 
@@ -175,11 +198,10 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
             sx={{ opacity: 0.7 }}
           />
           <Box sx={{ marginLeft: 'auto' }}>
-            <DnsModeSwitch
+            <ModeSwitch
+              options={dnsModes}
               value={stringValue(values.dnsMode) ?? ''}
-              onChange={(value) => {
-                setValues((v) => ({ ...v, dnsMode: value }))
-              }}
+              onChange={(dnsMode) => setValues((v) => ({ ...v, dnsMode }))}
             />
           </Box>
         </ListItem>

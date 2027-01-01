@@ -17,7 +17,6 @@ interface Props {
   disableEnforceFocus?: boolean
   disableOk?: boolean
   disableCancel?: boolean
-  disableFooter?: boolean
   contentSx?: SxProps<Theme>
   children?: ReactNode
   loading?: boolean
@@ -41,7 +40,6 @@ export const BaseDialog: React.FC<Props> = ({
   contentSx,
   disableCancel,
   disableOk,
-  disableFooter,
   loading,
   onOk,
   onCancel,
@@ -57,20 +55,18 @@ export const BaseDialog: React.FC<Props> = ({
 
       <DialogContent sx={contentSx}>{children}</DialogContent>
 
-      {!disableFooter && (
-        <DialogActions>
-          {!disableCancel && (
-            <Button variant="outlined" onClick={onCancel}>
-              {cancelBtn}
-            </Button>
-          )}
-          {!disableOk && (
-            <Button loading={loading} variant="contained" onClick={onOk}>
-              {okBtn}
-            </Button>
-          )}
-        </DialogActions>
-      )}
+      <DialogActions>
+        {!disableCancel && (
+          <Button variant="outlined" onClick={onCancel}>
+            {cancelBtn}
+          </Button>
+        )}
+        {!disableOk && (
+          <Button loading={loading} variant="contained" onClick={onOk}>
+            {okBtn}
+          </Button>
+        )}
+      </DialogActions>
     </Dialog>
   )
 }

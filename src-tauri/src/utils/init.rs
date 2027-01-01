@@ -115,29 +115,18 @@ pub async fn delete_log() -> Result<()> {
         Ok(())
     };
 
-    if log_dir.exists() {
-        let mut log_read_dir = fs::read_dir(&log_dir)
+    for (dir, label) in [(log_dir, "log"), (service_log_dir, "service log")] {
+        if !dir.exists() {
+            continue;
+        }
+        let mut entries = fs::read_dir(&dir)
             .await
-            .with_context(|| format!("failed to read log directory {}", log_dir.display()))?;
-        while let Some(entry) = log_read_dir
+            .with_context(|| format!("failed to read {label} directory {}", dir.display()))?;
+        while let Some(entry) = entries
             .next_entry()
             .await
-            .with_context(|| format!("failed to read next entry in log directory {}", log_dir.display()))?
+            .with_context(|| format!("failed to read next entry in {label} directory {}", dir.display()))?
         {
-            std::mem::drop(process_file(entry).await);
-        }
-    }
-
-    if service_log_dir.exists() {
-        let mut service_log_read_dir = fs::read_dir(&service_log_dir)
-            .await
-            .with_context(|| format!("failed to read service log directory {}", service_log_dir.display()))?;
-        while let Some(entry) = service_log_read_dir.next_entry().await.with_context(|| {
-            format!(
-                "failed to read next entry in service log directory {}",
-                service_log_dir.display()
-            )
-        })? {
             std::mem::drop(process_file(entry).await);
         }
     }
@@ -413,8 +402,7 @@ pub(super) async fn init_dns_config() -> Result<()> {
         ("hosts".into(), Value::Mapping(serde_yaml_ng::Mapping::new())),
     ]);
 
-    let app_dir = dirs::app_home_dir()?;
-    let dns_path = app_dir.join(constants::files::DNS_CONFIG);
+    let dns_path = dirs::dns_config_path()?;
 
     if !dns_path.exists() {
         logging!(info, Type::Setup, "Creating default DNS config file");
@@ -444,36 +432,26 @@ async fn ensure_directories() -> Result<()> {
     Ok(())
 }
 
+async fn create_missing_config<T: serde::Serialize + Sync>(
+    path: Result<PathBuf>,
+    name: &str,
+    template: impl FnOnce() -> T,
+) -> Result<()> {
+    if let Ok(path) = path
+        && !path.exists()
+    {
+        help::save_yaml(&path, &template(), Some("# Clash Verge"))
+            .await
+            .map_err(|e| anyhow::anyhow!("Failed to create {name} config: {e}"))?;
+        logging!(info, Type::Setup, "Created {name} config at {:?}", path);
+    }
+    Ok(())
+}
+
 async fn initialize_config_files() -> Result<()> {
-    if let Ok(path) = dirs::clash_path()
-        && !path.exists()
-    {
-        let template = IClashTemp::template().0;
-        help::save_yaml(&path, &template, Some("# Clash Verge"))
-            .await
-            .map_err(|e| anyhow::anyhow!("Failed to create clash config: {}", e))?;
-        logging!(info, Type::Setup, "Created clash config at {:?}", path);
-    }
-
-    if let Ok(path) = dirs::verge_path()
-        && !path.exists()
-    {
-        let template = IVerge::template();
-        help::save_yaml(&path, &template, Some("# Clash Verge"))
-            .await
-            .map_err(|e| anyhow::anyhow!("Failed to create verge config: {}", e))?;
-        logging!(info, Type::Setup, "Created verge config at {:?}", path);
-    }
-
-    if let Ok(path) = dirs::profiles_path()
-        && !path.exists()
-    {
-        let template = IProfiles::default();
-        help::save_yaml(&path, &template, Some("# Clash Verge"))
-            .await
-            .map_err(|e| anyhow::anyhow!("Failed to create profiles config: {}", e))?;
-        logging!(info, Type::Setup, "Created profiles config at {:?}", path);
-    }
+    create_missing_config(dirs::clash_path(), "clash", || IClashTemp::template().0).await?;
+    create_missing_config(dirs::verge_path(), "verge", IVerge::template).await?;
+    create_missing_config(dirs::profiles_path(), "profiles", IProfiles::default).await?;
 
     IVerge::validate_and_fix_config()
         .await

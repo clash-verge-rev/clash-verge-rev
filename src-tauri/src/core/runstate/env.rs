@@ -108,11 +108,11 @@ pub use fake::FakeEnv;
 #[cfg(test)]
 mod fake {
     use anyhow::{Result, anyhow};
-    use clash_verge_service_ipc::ProtocolInfo;
     use parking_lot::Mutex;
 
     use super::{PendingAction, RunState, RunStateEnv, ServiceVersionReply};
     use crate::core::manager::RunningMode;
+    use crate::core::runstate::probe::ready_reply;
 
     #[derive(Debug)]
     pub struct FakeEnv {
@@ -149,21 +149,14 @@ mod fake {
 
         #[must_use]
         pub fn service_ready(self) -> Self {
-            self.with_evidence(true).always_replying(Ok(ServiceVersionReply {
-                core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
-                code: 0,
-                message: "ok".to_owned(),
-                protocol: Some(ProtocolInfo::current()),
-            }))
+            self.with_evidence(true).always_replying(Ok(ready_reply()))
         }
 
         #[must_use]
         pub fn service_version_mismatch(self) -> Self {
             self.with_evidence(true).always_replying(Ok(ServiceVersionReply {
-                core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
-                code: 0,
-                message: "ok".to_owned(),
                 protocol: None,
+                ..ready_reply()
             }))
         }
 

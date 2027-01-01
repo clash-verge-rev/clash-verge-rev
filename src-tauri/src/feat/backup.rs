@@ -92,9 +92,8 @@ async fn finalize_restored_verge_config(
 
 #[tracing::instrument(skip_all, level = "info")]
 pub async fn create_backup_and_upload_webdav() -> Result<()> {
-    let (file_name, temp) = backup::create_backup().await.map_err(|err| {
+    let (file_name, temp) = backup::create_backup().await.inspect_err(|err| {
         logging!(error, Type::Backup, "Failed to create backup: {err:#}");
-        err
     })?;
 
     if let Err(err) = backup::WebDavClient::global().upload(temp.path(), file_name).await {
@@ -107,22 +106,22 @@ pub async fn create_backup_and_upload_webdav() -> Result<()> {
 }
 
 pub async fn list_wevdav_backup() -> Result<Vec<ListFile>> {
-    backup::WebDavClient::global().list().await.map_err(|err| {
+    backup::WebDavClient::global().list().await.inspect_err(|err| {
         logging!(error, Type::Backup, "Failed to list WebDAV backup files: {err:#}");
-        err
     })
 }
 
 pub async fn delete_webdav_backup(filename: String) -> Result<()> {
-    let name = filename.clone();
-    backup::WebDavClient::global().delete(filename).await.map_err(|err| {
-        logging!(
-            error,
-            Type::Backup,
-            "Failed to delete WebDAV backup file {name}: {err:#}"
-        );
-        err
-    })
+    backup::WebDavClient::global()
+        .delete(&filename)
+        .await
+        .inspect_err(|err| {
+            logging!(
+                error,
+                Type::Backup,
+                "Failed to delete WebDAV backup file {filename}: {err:#}"
+            );
+        })
 }
 
 /// Backup creation strips the WebDAV credentials, so the live ones are kept.
@@ -156,17 +155,15 @@ pub async fn restore_webdav_backup(filename: String) -> Result<()> {
     let backup_storage_path = app_home_dir()
         .map_err(|e| anyhow::anyhow!("Failed to get app home dir: {e}"))?
         .join(filename.as_str());
-    let name = filename.clone();
     backup::WebDavClient::global()
-        .download(filename, backup_storage_path.clone())
+        .download(&filename, &backup_storage_path)
         .await
-        .map_err(|err| {
+        .inspect_err(|err| {
             logging!(
                 error,
                 Type::Backup,
-                "Failed to download WebDAV backup file {name}: {err:#}"
+                "Failed to download WebDAV backup file {filename}: {err:#}"
             );
-            err
         })?;
 
     let res = restore_backup_archive(backup_storage_path.clone()).await;
@@ -184,9 +181,8 @@ pub async fn create_local_backup_with_namer<F>(namer: F) -> Result<String>
 where
     F: FnOnce(&str) -> String,
 {
-    let (file_name, temp) = backup::create_backup().await.map_err(|err| {
+    let (file_name, temp) = backup::create_backup().await.inspect_err(|err| {
         logging!(error, Type::Backup, "Failed to create local backup: {err:#}");
-        err
     })?;
 
     let backup_dir = local_backup_dir()?;
@@ -216,11 +212,11 @@ pub async fn import_local_backup(source: String) -> Result<String> {
         return Err(anyhow!("Backup path is not a file: {source}"));
     }
 
-    let ext = source_path
+    if !source_path
         .extension()
         .and_then(|ext| ext.to_str())
-        .map_or_default(|ext| ext.to_ascii_lowercase());
-    if ext != "zip" {
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+    {
         return Err(anyhow!("Only .zip backup files are supported"));
     }
 
@@ -236,9 +232,7 @@ pub async fn import_local_backup(source: String) -> Result<String> {
         return Ok(file_name.to_string().into());
     }
 
-    if let Some(parent) = target_path.parent() {
-        fs::create_dir_all(parent).await?;
-    }
+    ensure_parent(&target_path).await?;
 
     if target_path.exists() {
         return Err(anyhow!("Backup file already exists: {file_name}"));
@@ -251,11 +245,15 @@ pub async fn import_local_backup(source: String) -> Result<String> {
     Ok(file_name.to_string().into())
 }
 
-async fn move_file(from: &Path, to: &Path) -> Result<()> {
-    if let Some(parent) = to.parent() {
+async fn ensure_parent(path: &Path) -> Result<()> {
+    if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).await?;
     }
+    Ok(())
+}
 
+async fn move_file(from: &Path, to: &Path) -> Result<()> {
+    ensure_parent(to).await?;
     match fs::rename(from, to).await {
         Ok(_) => Ok(()),
         Err(rename_err) => {
@@ -320,33 +318,27 @@ pub async fn delete_local_backup(filename: String) -> Result<()> {
     Ok(())
 }
 
-#[tracing::instrument(skip_all, level = "info", fields(filename = %filename))]
-pub async fn restore_local_backup(filename: String) -> Result<()> {
-    let backup_dir = local_backup_dir()?;
-    let target_path = backup_dir.join(filename.as_str());
-    if !target_path.exists() {
+fn existing_local_backup(filename: &str) -> Result<PathBuf> {
+    let path = local_backup_dir()?.join(filename);
+    if !path.exists() {
         return Err(anyhow!("Backup file not found: {}", filename));
     }
+    Ok(path)
+}
 
-    restore_backup_archive(target_path).await
+#[tracing::instrument(skip_all, level = "info", fields(filename = %filename))]
+pub async fn restore_local_backup(filename: String) -> Result<()> {
+    restore_backup_archive(existing_local_backup(&filename)?).await
 }
 
 #[tracing::instrument(skip_all, level = "info", fields(filename = %filename, destination = %destination))]
 pub async fn export_local_backup(filename: String, destination: String) -> Result<()> {
-    let backup_dir = local_backup_dir()?;
-    let source_path = backup_dir.join(filename.as_str());
-    if !source_path.exists() {
-        return Err(anyhow!("Backup file not found: {}", filename));
-    }
-
+    let source_path = existing_local_backup(&filename)?;
     let dest_path = PathBuf::from(destination.as_str());
-    if let Some(parent) = dest_path.parent() {
-        fs::create_dir_all(parent).await?;
-    }
+    ensure_parent(&dest_path).await?;
 
     fs::copy(&source_path, &dest_path)
         .await
         .map(|_| ())
-        .map_err(|err| anyhow!("Failed to export backup file: {err:#}"))?;
-    Ok(())
+        .map_err(|err| anyhow!("Failed to export backup file: {err:#}"))
 }

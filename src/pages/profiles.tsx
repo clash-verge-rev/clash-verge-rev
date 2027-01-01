@@ -495,24 +495,12 @@ const ProfilePage = () => {
     setSelectedProfiles(new Set())
   }
 
-  const isAllSelected = () => {
-    return (
-      profileItems.length > 0 && profileItems.length === selectedProfiles.size
-    )
-  }
-
-  const getSelectionState = () => {
-    if (selectedProfiles.size === 0) {
-      return 'none'
-    } else if (selectedProfiles.size === profileItems.length) {
-      return 'all'
-    } else {
-      return 'partial'
-    }
-  }
+  const hasSelection = selectedProfiles.size > 0
+  const isAllSelected =
+    hasSelection && selectedProfiles.size === profileItems.length
 
   const deleteSelectedProfiles = useLockFn(async () => {
-    if (selectedProfiles.size === 0) return
+    if (!hasSelection) return
 
     const deleted: string[] = []
     try {
@@ -633,17 +621,15 @@ const ProfilePage = () => {
                 size="small"
                 color="inherit"
                 title={
-                  isAllSelected()
+                  isAllSelected
                     ? t('profiles.page.batch.actions.deselectAll')
                     : t('profiles.page.batch.actions.selectAll')
                 }
-                onClick={
-                  isAllSelected() ? clearAllSelections : selectAllProfiles
-                }
+                onClick={isAllSelected ? clearAllSelections : selectAllProfiles}
               >
-                {getSelectionState() === 'all' ? (
+                {isAllSelected ? (
                   <CheckBoxRounded />
-                ) : getSelectionState() === 'partial' ? (
+                ) : hasSelection ? (
                   <IndeterminateCheckBoxRounded />
                 ) : (
                   <CheckBoxOutlineBlankRounded />
@@ -654,7 +640,7 @@ const ProfilePage = () => {
                 color="error"
                 title={t('profiles.page.batch.actions.delete')}
                 onClick={deleteSelectedProfiles}
-                disabled={selectedProfiles.size === 0}
+                disabled={!hasSelection}
               >
                 <DeleteRounded />
               </IconButton>

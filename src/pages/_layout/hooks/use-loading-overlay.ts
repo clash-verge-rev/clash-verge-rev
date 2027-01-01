@@ -1,17 +1,12 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 
 import { hideInitialOverlay } from '../utils'
 
-export const useLoadingOverlay = (themeReady: boolean) => {
-  const doneRef = useRef(false)
-
+export const useLoadingOverlay = () => {
   useEffect(() => {
-    if (!themeReady || doneRef.current) return
-    doneRef.current = true
-
     const timer = hideInitialOverlay()
     return () => {
       if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [themeReady])
+  }, [])
 }

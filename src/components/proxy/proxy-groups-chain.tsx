@@ -10,7 +10,6 @@ import {
   Snackbar,
   Typography,
 } from '@mui/material'
-import { useTheme } from '@mui/material/styles'
 import {
   type Key,
   type MouseEvent,
@@ -93,7 +92,6 @@ interface ProxyGroupsChainProps {
   totalSize: number
   virtualItems: VirtualListItem[]
   renderList: IRenderItem[]
-  activeStickyIndex: number | null
   measureElement: (node: Element | null) => void
 
   onCheckAll: (groupName: string) => void
@@ -232,7 +230,6 @@ function ProxyVirtualList({
   totalSize,
   virtualItems,
   renderList,
-  activeStickyIndex,
   isChainMode,
   measureElement,
   onLocation,
@@ -245,7 +242,6 @@ function ProxyVirtualList({
   totalSize: number
   virtualItems: VirtualListItem[]
   renderList: IRenderItem[]
-  activeStickyIndex: number | null
   isChainMode?: boolean
   measureElement: (node: Element | null) => void
   onLocation: (groupName: string) => void
@@ -253,10 +249,6 @@ function ProxyVirtualList({
   onHeadState: (groupName: string, patch: Partial<HeadState>) => void
   onChangeProxy: (group: ProxyGroupView, member: ResolvedProxyMember) => void
 }) {
-  const theme = useTheme()
-  const stickyBackground =
-    theme.palette.mode === 'dark' ? '#1e1f27' : 'var(--background-color)'
-
   return (
     <div ref={parentRef} style={{ height, overflow: 'auto' }}>
       <div style={{ height: totalSize, position: 'relative' }}>
@@ -266,24 +258,11 @@ function ProxyVirtualList({
             data-index={virtualItem.index}
             ref={measureElement}
             style={{
-              position:
-                virtualItem.index === activeStickyIndex ? 'sticky' : 'absolute',
+              position: 'absolute',
               top: 0,
               left: 0,
-              zIndex: virtualItem.index === activeStickyIndex ? 5 : undefined,
-              display:
-                virtualItem.index === activeStickyIndex
-                  ? 'flow-root'
-                  : undefined,
-              backgroundColor:
-                virtualItem.index === activeStickyIndex
-                  ? stickyBackground
-                  : undefined,
               width: '100%',
-              transform:
-                virtualItem.index === activeStickyIndex
-                  ? undefined
-                  : `translateY(${virtualItem.start}px)`,
+              transform: `translateY(${virtualItem.start}px)`,
             }}
           >
             <ProxyRender
@@ -316,7 +295,6 @@ export function ProxyGroupsChain(props: ProxyGroupsChainProps) {
     totalSize,
     virtualItems,
     renderList,
-    activeStickyIndex,
     measureElement,
     onCheckAll,
     onHeadState,
@@ -426,7 +404,6 @@ export function ProxyGroupsChain(props: ProxyGroupsChainProps) {
         totalSize={totalSize}
         virtualItems={virtualItems}
         renderList={renderList}
-        activeStickyIndex={activeStickyIndex}
         isChainMode
         measureElement={measureElement}
         onLocation={onLocation}

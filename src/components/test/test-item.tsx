@@ -24,6 +24,7 @@ export const TestItem = ({ itemData, onEdit, onDelete: removeTest }: Props) => {
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
   const [position, setPosition] = useState({ left: 0, top: 0 })
   const [delay, setDelay] = useState(-1)
+  const hasDelay = delay >= 0
   const { uid, name, icon, url } = itemData
   const iconCachePath = useIconCache({ icon: icon!, cacheKey: uid! })
 
@@ -123,38 +124,24 @@ export const TestItem = ({ itemData, onEdit, onDelete: removeTest }: Props) => {
             </Widget>
           )}
 
-          {delay === -1 && (
+          {(delay === -1 || hasDelay) && (
             <Widget
-              className="the-check"
+              className={hasDelay ? 'the-delay' : 'the-check'}
               onClick={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
                 void onDelay()
               }}
               sx={({ palette }) => ({
+                color: hasDelay
+                  ? delayManager.formatDelayColor(delay)
+                  : undefined,
                 ':hover': { bgcolor: alpha(palette.primary.main, 0.15) },
               })}
             >
-              {t('tests.components.item.actions.test')}
-            </Widget>
-          )}
-
-          {delay >= 0 && (
-            <Widget
-              className="the-delay"
-              onClick={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                void onDelay()
-              }}
-              sx={({ palette }) => ({
-                color: delayManager.formatDelayColor(delay),
-                ':hover': {
-                  bgcolor: alpha(palette.primary.main, 0.15),
-                },
-              })}
-            >
-              {delayManager.formatDelay(delay)}
+              {hasDelay
+                ? delayManager.formatDelay(delay)
+                : t('tests.components.item.actions.test')}
             </Widget>
           )}
         </Box>

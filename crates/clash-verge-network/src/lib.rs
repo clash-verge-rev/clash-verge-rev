@@ -284,12 +284,9 @@ impl NetworkClient {
         let mut extra_headers = HeaderMap::new();
 
         if !parsed.username().is_empty() {
-            let username = percent_encoding::percent_decode_str(parsed.username())
-                .decode_utf8_lossy()
-                .into_owned();
-            let password = percent_encoding::percent_decode_str(parsed.password().unwrap_or_default())
-                .decode_utf8_lossy()
-                .into_owned();
+            let username = percent_encoding::percent_decode_str(parsed.username()).decode_utf8_lossy();
+            let password =
+                percent_encoding::percent_decode_str(parsed.password().unwrap_or_default()).decode_utf8_lossy();
             let encoded = general_purpose::STANDARD.encode(format!("{username}:{password}"));
             extra_headers.insert("Authorization", HeaderValue::from_str(&format!("Basic {encoded}"))?);
         }

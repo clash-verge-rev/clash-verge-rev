@@ -8,7 +8,6 @@ let currentRangeMinutes!: number
 let throttleTimer: ReturnType<typeof ctx.setTimeout> | null = null
 let lastTimestamp: number | undefined
 let lastBroadcast: ITrafficDataPoint[] = []
-let lastSamplerVersion = 0
 
 // The slice for `minutes` can only change without new samples when its oldest
 // point ages past the range cutoff.
@@ -29,7 +28,6 @@ const broadcastSnapshot = () => {
 
   ctx.postMessage(message)
   lastBroadcast = dataPoints
-  lastSamplerVersion = sampler.getVersion()
 }
 
 const scheduleSnapshot = () => {
@@ -50,18 +48,10 @@ ctx.onmessage = (event: MessageEvent<TrafficWorkerRequestMessage>) => {
       currentRangeMinutes = message.config.defaultRangeMinutes
       ctx.setInterval(() => {
         if (throttleTimer !== null) return
-        const version = sampler.getVersion()
-        if (
-          version === lastSamplerVersion &&
-          !agedPastRange(lastBroadcast, currentRangeMinutes)
-        ) {
-          return
-        }
+        if (!agedPastRange(lastBroadcast, currentRangeMinutes)) return
         const slice = sampler.getDataForTimeRange(currentRangeMinutes)
         if (!isSameTrafficData(lastBroadcast, slice)) {
           broadcastSnapshot()
-        } else {
-          lastSamplerVersion = version
         }
       }, 1000)
       broadcastSnapshot()

@@ -13,26 +13,21 @@ pub enum ValidationNoticeTarget {
 }
 
 const fn notice_key(kind: ValidationErrorKind, target: ValidationNoticeTarget) -> NoticeStatus {
-    match kind {
-        ValidationErrorKind::FileMissing => NoticeStatus::ConfigValidateFileNotFound,
-        ValidationErrorKind::FileRead => match target {
-            ValidationNoticeTarget::Script => NoticeStatus::ConfigValidateScriptError,
-            _ => NoticeStatus::ConfigValidateYamlReadError,
-        },
-        ValidationErrorKind::YamlSyntax => match target {
-            ValidationNoticeTarget::Merge => NoticeStatus::ConfigValidateMergeSyntaxError,
-            ValidationNoticeTarget::Script => NoticeStatus::ConfigValidateScriptError,
-            ValidationNoticeTarget::Runtime => NoticeStatus::ConfigValidateYamlSyntaxError,
-        },
-        ValidationErrorKind::YamlMapping => match target {
-            ValidationNoticeTarget::Merge => NoticeStatus::ConfigValidateMergeMappingError,
-            ValidationNoticeTarget::Script => NoticeStatus::ConfigValidateScriptError,
-            ValidationNoticeTarget::Runtime => NoticeStatus::ConfigValidateYamlMappingError,
-        },
-        ValidationErrorKind::ScriptSyntax => NoticeStatus::ConfigValidateScriptSyntaxError,
-        ValidationErrorKind::ScriptMissingMain => NoticeStatus::ConfigValidateScriptMissingMain,
-        ValidationErrorKind::ProcessTerminated => NoticeStatus::ConfigValidateProcessTerminated,
-        ValidationErrorKind::CoreRejected | ValidationErrorKind::Timeout => NoticeStatus::ConfigValidateError,
+    use ValidationErrorKind as Kind;
+    use ValidationNoticeTarget::{Merge, Runtime, Script};
+
+    match (kind, target) {
+        (Kind::FileMissing, _) => NoticeStatus::ConfigValidateFileNotFound,
+        (Kind::FileRead | Kind::YamlSyntax | Kind::YamlMapping, Script) => NoticeStatus::ConfigValidateScriptError,
+        (Kind::FileRead, _) => NoticeStatus::ConfigValidateYamlReadError,
+        (Kind::YamlSyntax, Merge) => NoticeStatus::ConfigValidateMergeSyntaxError,
+        (Kind::YamlSyntax, Runtime) => NoticeStatus::ConfigValidateYamlSyntaxError,
+        (Kind::YamlMapping, Merge) => NoticeStatus::ConfigValidateMergeMappingError,
+        (Kind::YamlMapping, Runtime) => NoticeStatus::ConfigValidateYamlMappingError,
+        (Kind::ScriptSyntax, _) => NoticeStatus::ConfigValidateScriptSyntaxError,
+        (Kind::ScriptMissingMain, _) => NoticeStatus::ConfigValidateScriptMissingMain,
+        (Kind::ProcessTerminated, _) => NoticeStatus::ConfigValidateProcessTerminated,
+        (Kind::CoreRejected | Kind::Timeout, _) => NoticeStatus::ConfigValidateError,
     }
 }
 

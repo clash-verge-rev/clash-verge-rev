@@ -21,6 +21,12 @@
 
 ## Dependencies and API
 
+- Check the owning crate's public operations and private helpers before
+  adding another parser, normalizer, default or validation path. Share the
+  rule inside that crate and expose only what callers need.
+- If similar code spans crates, check whether the application can pass an
+  existing typed result between them. Respect the dependency boundary below.
+  Similar syntax alone does not justify a new crate, trait, macro or public API.
 - Under `crates/`, the only permitted dependency on another workspace member
   is `clash-verge-logging`;
   logging itself depends on no member. This covers normal, build, dev,

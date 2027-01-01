@@ -379,8 +379,17 @@ fn shell_single_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', r"'\''"))
 }
 
-fn uninstaller_tool_path(packaged_path: impl FnOnce() -> Result<PathBuf>) -> Result<PathBuf> {
-    let uninstall_path = packaged_path()?;
+fn service_tool_path(action: &str) -> Result<PathBuf> {
+    let name = format!("clash-verge-service-{action}{}", std::env::consts::EXE_SUFFIX);
+    #[cfg(target_os = "linux")]
+    let path = tauri::utils::platform::current_exe()?.with_file_name(name);
+    #[cfg(not(target_os = "linux"))]
+    let path = dirs::app_resources_dir()?.join(name);
+    Ok(path)
+}
+
+fn uninstaller_tool_path() -> Result<PathBuf> {
+    let uninstall_path = service_tool_path("uninstall")?;
     if !uninstall_path.exists() {
         bail!(format!("uninstaller not found: {uninstall_path:?}"));
     }
@@ -429,8 +438,7 @@ fn ensure_uninstall_success(status: &std::process::ExitStatus) -> Result<()> {
 fn uninstall_service() -> Result<()> {
     logging!(info, Type::Service, "uninstall service");
 
-    let uninstall_path =
-        uninstaller_tool_path(|| Ok(dirs::service_path()?.with_file_name("clash-verge-service-uninstall.exe")))?;
+    let uninstall_path = uninstaller_tool_path()?;
 
     let status = run_maybe_elevated(&uninstall_path, true)?;
     ensure_uninstall_success(&status)
@@ -440,9 +448,7 @@ fn uninstall_service() -> Result<()> {
 fn uninstall_service() -> Result<()> {
     logging!(info, Type::Service, "uninstall service");
 
-    let uninstall_path = uninstaller_tool_path(|| {
-        Ok(tauri::utils::platform::current_exe()?.with_file_name("clash-verge-service-uninstall"))
-    })?;
+    let uninstall_path = uninstaller_tool_path()?;
 
     let elevator = crate::utils::help::linux_elevator();
     let status = if linux_running_as_root() {
@@ -487,8 +493,7 @@ fn linux_running_as_root() -> bool {
 fn uninstall_service() -> Result<()> {
     logging!(info, Type::Service, "uninstall service");
 
-    let uninstall_path =
-        uninstaller_tool_path(|| Ok(dirs::service_path()?.with_file_name("clash-verge-service-uninstall")))?;
+    let uninstall_path = uninstaller_tool_path()?;
 
     let uninstall_shell: String = uninstall_path.to_string_lossy().into_owned();
 
@@ -520,11 +525,7 @@ fn install_service() -> Result<()> {
 }
 
 fn invoke_service_install(cores: &[clash_verge_service_ipc::management::CoreSource], core_only: bool) -> Result<()> {
-    let name = format!("clash-verge-service-install{}", std::env::consts::EXE_SUFFIX);
-    #[cfg(target_os = "linux")]
-    let installer = tauri::utils::platform::current_exe()?.with_file_name(&name);
-    #[cfg(not(target_os = "linux"))]
-    let installer = dirs::service_path()?.with_file_name(&name);
+    let installer = service_tool_path("install")?;
     #[cfg(unix)]
     let gid = Some(tauri_plugin_clash_verge_sysinfo::current_gid());
     #[cfg(windows)]

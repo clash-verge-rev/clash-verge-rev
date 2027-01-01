@@ -18,18 +18,7 @@ const ItemWrapper = styled('div')`
   margin-bottom: 8px;
 `
 
-const HOTKEY_FUNC = [
-  'open_or_close_dashboard',
-  'clash_mode_rule',
-  'clash_mode_global',
-  'clash_mode_direct',
-  'toggle_system_proxy',
-  'toggle_tun_mode',
-  'entry_lightweight_mode',
-  'reactivate_profiles',
-] as const
-
-const HOTKEY_FUNC_LABELS: Record<(typeof HOTKEY_FUNC)[number], string> = {
+const HOTKEY_FUNC_LABELS = {
   open_or_close_dashboard:
     'settings.modals.hotkey.functions.openOrCloseDashboard',
   clash_mode_rule: 'settings.modals.hotkey.functions.rule',
@@ -40,8 +29,9 @@ const HOTKEY_FUNC_LABELS: Record<(typeof HOTKEY_FUNC)[number], string> = {
   entry_lightweight_mode:
     'settings.modals.hotkey.functions.entryLightweightMode',
   reactivate_profiles: 'settings.modals.hotkey.functions.reactivateProfiles',
-}
+} as const
 
+const HOTKEY_ENTRIES = Object.entries(HOTKEY_FUNC_LABELS)
 const EMPTY_KEYS: string[] = []
 
 export const HotkeyViewer = forwardRef<DialogRef>((props, ref) => {
@@ -129,9 +119,9 @@ export const HotkeyViewer = forwardRef<DialogRef>((props, ref) => {
         />
       </ItemWrapper>
 
-      {HOTKEY_FUNC.map((func) => (
-        <ItemWrapper key={func} data-setting-target={HOTKEY_FUNC_LABELS[func]}>
-          <Typography>{t(HOTKEY_FUNC_LABELS[func])}</Typography>
+      {HOTKEY_ENTRIES.map(([func, label]) => (
+        <ItemWrapper key={func} data-setting-target={label}>
+          <Typography>{t(label)}</Typography>
           <HotkeyInput
             value={hotkeyMap[func] ?? EMPTY_KEYS}
             onChange={(v) => setHotkeyMap((m) => ({ ...m, [func]: v }))}

@@ -377,26 +377,14 @@ impl Sysopt {
             sys.bypass = bypass.into();
             auto.url = format!("http://{proxy_host}:{pac_port}/commands/pac");
 
-            let guard_type = if !sys_enable {
-                sys.enable = false;
-                auto.enable = false;
-                GuardType::None
-            } else if pac_enable {
-                sys.enable = false;
-                auto.enable = true;
-                if proxy_guard {
-                    GuardType::Autoproxy(auto.clone())
-                } else {
-                    GuardType::None
-                }
+            sys.enable = sys_enable && !pac_enable;
+            auto.enable = sys_enable && pac_enable;
+            let guard_type = if proxy_guard && sys.enable {
+                GuardType::Sysproxy(sys.clone())
+            } else if proxy_guard && auto.enable {
+                GuardType::Autoproxy(auto.clone())
             } else {
-                sys.enable = true;
-                auto.enable = false;
-                if proxy_guard {
-                    GuardType::Sysproxy(sys.clone())
-                } else {
-                    GuardType::None
-                }
+                GuardType::None
             };
 
             (sys.clone(), auto.clone(), guard_type)

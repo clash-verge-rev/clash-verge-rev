@@ -151,16 +151,13 @@ export const useTrafficMonitorEnhanced = (options?: {
   const hasOnSnapshot = Boolean(onSnapshot)
   const isVisible = useVisibility()
 
-  const clientRef = useRef<TrafficWorkerClient | null>(getWorkerClient())
+  const client = getWorkerClient()
   const currentRangeRef = useRef<number>(WORKER_CONFIG.defaultRangeMinutes)
   const onSnapshotRef = useRef(onSnapshot)
   onSnapshotRef.current = onSnapshot
 
   useEffect(() => {
     if (!enabled) return
-
-    const client = getWorkerClient()
-    clientRef.current = client
 
     const cleanup = refCounter.increment()
     client.start(currentRangeRef.current)
@@ -179,29 +176,29 @@ export const useTrafficMonitorEnhanced = (options?: {
         client.stop()
       }
     }
-  }, [enabled, hasOnSnapshot])
+  }, [client, enabled, hasOnSnapshot])
 
   useEffect(() => {
     if (enabled && isVisible && hasOnSnapshot) {
-      clientRef.current?.requestSnapshot()
+      client.requestSnapshot()
     }
-  }, [enabled, hasOnSnapshot, isVisible])
+  }, [client, enabled, hasOnSnapshot, isVisible])
 
   const appendData = useCallback(
     (traffic: Traffic) => {
       if (!enabled) return
-      clientRef.current?.appendData(traffic)
+      client.appendData(traffic)
     },
-    [enabled],
+    [client, enabled],
   )
 
   const requestRange = useCallback(
     (minutes: number) => {
       if (!enabled) return
       currentRangeRef.current = minutes
-      clientRef.current?.setRange(minutes)
+      client.setRange(minutes)
     },
-    [enabled],
+    [client, enabled],
   )
 
   return { requestRange, appendData }

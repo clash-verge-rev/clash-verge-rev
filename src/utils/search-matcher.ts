@@ -13,12 +13,25 @@ const escapeRegex = (value: string) => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-export const buildRegex = (pattern: string, flags = '') => {
+const buildRegex = (pattern: string, flags: string) => {
   try {
     return new RegExp(pattern, flags)
   } catch {
     return null
   }
+}
+
+export const buildSearchRegex = (
+  query: string,
+  { matchCase, matchWholeWord, useRegularExpression }: SearchMatcherOptions,
+  global = false,
+) => {
+  let pattern = query
+  if (!useRegularExpression) {
+    pattern = escapeRegex(query)
+    if (matchWholeWord) pattern = `\\b${pattern}\\b`
+  }
+  return buildRegex(pattern, `${global ? 'g' : ''}${matchCase ? '' : 'i'}`)
 }
 
 export const compileStringMatcher = (
@@ -27,24 +40,13 @@ export const compileStringMatcher = (
 ): CompileStringMatcherResult => {
   if (!query) return { matcher: () => true, isValid: true }
 
-  const matchCase = options.matchCase ?? false
-  const matchWholeWord = options.matchWholeWord ?? false
-  const useRegularExpression = options.useRegularExpression ?? false
-  const flags = matchCase ? '' : 'i'
-
-  if (useRegularExpression) {
-    const regex = buildRegex(query, flags)
+  if (options.useRegularExpression || options.matchWholeWord) {
+    const regex = buildSearchRegex(query, options)
     if (!regex) return { matcher: () => false, isValid: false }
     return { matcher: (content: string) => regex.test(content), isValid: true }
   }
 
-  if (matchWholeWord) {
-    const regex = buildRegex(`\\b${escapeRegex(query)}\\b`, flags)
-    if (!regex) return { matcher: () => false, isValid: false }
-    return { matcher: (content: string) => regex.test(content), isValid: true }
-  }
-
-  if (matchCase) {
+  if (options.matchCase) {
     return {
       matcher: (content: string) => content.includes(query),
       isValid: true,

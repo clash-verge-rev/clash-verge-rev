@@ -284,30 +284,23 @@ fn mapping_port(mapping: &serde_yaml_ng::Mapping, key: &str) -> Option<u16> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::panic, reason = "tests assert by panicking")]
-mod listener_key_tests {
-    use super::{MIXED_PORT_KEY, proxy_listener_keys};
+mod tests {
+    use super::{MIXED_PORT_KEY, configured_listener_ports, proxy_listener_keys};
+    use crate::config::{IClashTemp, IVerge};
 
     #[test]
     fn the_reserved_set_covers_every_listener_but_the_one_being_moved() {
-        let reserved: Vec<_> = proxy_listener_keys().filter(|key| *key != MIXED_PORT_KEY).collect();
-
-        assert!(
-            !reserved.contains(&MIXED_PORT_KEY),
-            "the port being reassigned must not reserve itself"
-        );
-        assert_eq!(
-            reserved.len(),
-            proxy_listener_keys().count() - 1,
-            "every other listener must be reserved, so a new one cannot be forgotten here"
-        );
+        let mut clash = IClashTemp::template();
+        let listeners = || proxy_listener_keys().zip(31000_u16..);
+        assert_eq!(proxy_listener_keys().filter(|key| *key == MIXED_PORT_KEY).count(), 1);
+        for (key, port) in listeners() {
+            clash.0.insert(key.into(), port.into());
+        }
+        let reserved = configured_listener_ports(&clash, &IVerge::template());
+        for (key, port) in listeners() {
+            assert_eq!(reserved.contains(&port), key != MIXED_PORT_KEY, "{key}");
+        }
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::configured_listener_ports;
-    use crate::config::{IClashTemp, IVerge};
 
     #[test]
     fn configured_ports_include_disabled_listener_assignments() {

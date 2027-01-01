@@ -158,15 +158,15 @@ pub(super) async fn apply_proxy_chain(
                         if saved.is_none() {
                             continue;
                         }
-                        let selected = item.selected_chains().any(|(name, _)| name == group.as_str());
                         if matches!(action, ChainAction::ClearUnused) && active {
                             continue;
                         }
+                        let selected = active || item.selected_chains().any(|(name, _)| name == group.as_str());
                         if !matches!(action, ChainAction::Disconnect) {
                             item.proxy_chains.remove(group);
                             change.deleted.push(group.clone());
                         }
-                        if !active && !selected {
+                        if !selected {
                             continue;
                         }
                         // A subscription refresh may have removed the old selection. Let the group use its default.

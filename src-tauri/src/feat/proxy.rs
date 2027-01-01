@@ -34,7 +34,7 @@ pub async fn toggle_system_proxy() -> Option<bool> {
 
     let requested = !current;
     let patch_result = notification::asking_for(
-        toggle_operation(requested),
+        system_proxy_operation(requested),
         Box::pin(super::patch_verge(
             &IVerge {
                 enable_system_proxy: Some(requested),
@@ -63,7 +63,7 @@ async fn report_toggle_failure(error: &anyhow::Error) {
     }
 }
 
-const fn toggle_operation(requested: bool) -> FailedOperation {
+pub(crate) const fn system_proxy_operation(requested: bool) -> FailedOperation {
     if requested {
         FailedOperation::SystemProxyEnable
     } else {

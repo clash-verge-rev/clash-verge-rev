@@ -39,11 +39,10 @@ interface StatCardProps {
   value: string | number
   unit: string
   color: 'primary' | 'secondary' | 'error' | 'warning' | 'info' | 'success'
-  onClick?: () => void
 }
 
 const CompactStatCard = memo(
-  ({ icon, title, value, unit, color, onClick }: StatCardProps) => {
+  ({ icon, title, value, unit, color }: StatCardProps) => {
     const theme = useTheme()
 
     const colorValue = theme.palette[color].main
@@ -59,16 +58,8 @@ const CompactStatCard = memo(
           border: `1px solid ${alpha(colorValue, 0.15)}`,
           padding: '8px',
           transition: 'all 0.2s ease-in-out',
-          cursor: onClick ? 'pointer' : 'default',
-          '&:hover': onClick
-            ? {
-                bgcolor: alpha(colorValue, 0.1),
-                border: `1px solid ${alpha(colorValue, 0.3)}`,
-                boxShadow: `0 4px 8px rgba(0,0,0,0.05)`,
-              }
-            : {},
+          cursor: 'default',
         }}
-        onClick={onClick}
       >
         <Grid
           component="div"

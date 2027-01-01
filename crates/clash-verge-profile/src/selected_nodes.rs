@@ -28,13 +28,9 @@ pub fn selected_nodes_need_confirmation<'a, Snapshot>(
         let (Some(group_name), Some(node)) = (&selected_item.name, &selected_item.now) else {
             return false;
         };
-        let Some(group) = lookup(snapshot, group_name) else {
-            return true;
-        };
-        let Some(available_nodes) = group.members.filter(|nodes| !nodes.is_empty()) else {
-            return true;
-        };
-        !node_is_available(available_nodes, node)
+        lookup(snapshot, group_name)
+            .and_then(|group| group.members)
+            .is_none_or(|members| !node_is_available(members, node))
     })
 }
 

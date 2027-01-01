@@ -5,11 +5,7 @@ fn deep_merge(a: &mut Value, b: Value) {
     match (a, b) {
         (Value::Mapping(a_map), Value::Mapping(b_map)) => {
             for (key, value) in b_map {
-                if let Some(existing) = a_map.get_mut(&key) {
-                    deep_merge(existing, value);
-                } else {
-                    a_map.insert(key, value);
-                }
+                deep_merge(a_map.entry(key).or_insert(Value::Null), value);
             }
         }
         (a, b) => *a = b,

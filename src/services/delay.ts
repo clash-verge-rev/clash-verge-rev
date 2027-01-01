@@ -22,7 +22,7 @@ export type DelaySnapshot = {
 const hashKey = (name: string, group: string) =>
   `${name.length}:${name}${group}`
 
-export interface DelayUpdate {
+interface DelayUpdate {
   delay: number
   elapsed?: number
   updatedAt: number
@@ -235,11 +235,6 @@ class DelayManager {
     }
 
     return entry
-  }
-
-  getDelay(name: string, group: string) {
-    const update = this.getDelayUpdate(name, group)
-    return update ? update.delay : -1
   }
 
   getDelayFix(member: ResolvedProxyMember, group: string) {

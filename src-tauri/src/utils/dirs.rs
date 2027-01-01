@@ -133,6 +133,14 @@ pub fn clash_path() -> Result<PathBuf> {
     Ok(app_home_dir()?.join(CLASH_CONFIG))
 }
 
+pub(crate) fn dns_config_path() -> Result<PathBuf> {
+    Ok(app_home_dir()?.join(crate::constants::files::DNS_CONFIG))
+}
+
+pub(crate) fn runtime_config_path() -> Result<PathBuf> {
+    Ok(app_home_dir()?.join(crate::constants::files::RUNTIME_CONFIG))
+}
+
 pub fn verge_path() -> Result<PathBuf> {
     Ok(app_home_dir()?.join(VERGE_CONFIG))
 }
@@ -145,16 +153,9 @@ pub fn update_interval_migrated_path() -> Result<PathBuf> {
     Ok(app_home_dir()?.join(UPDATE_INTERVAL_MIGRATED))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 pub fn service_path() -> Result<PathBuf> {
-    let res_dir = app_resources_dir()?;
-    Ok(res_dir.join("clash-verge-service"))
-}
-
-#[cfg(windows)]
-pub fn service_path() -> Result<PathBuf> {
-    let res_dir = app_resources_dir()?;
-    Ok(res_dir.join("clash-verge-service.exe"))
+    Ok(app_resources_dir()?.join(format!("clash-verge-service{}", std::env::consts::EXE_SUFFIX)))
 }
 
 pub fn sidecar_log_dir() -> Result<PathBuf> {

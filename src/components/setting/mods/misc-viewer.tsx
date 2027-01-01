@@ -8,7 +8,7 @@ import {
   TextField,
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import { forwardRef, useMemo, useState } from 'react'
+import { forwardRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BaseDialog, DialogRef, Switch, TooltipIcon } from '@/components/base'
@@ -31,6 +31,13 @@ const APP_LOG_LEVEL_OPTIONS = [
 
 const PROXY_LAYOUT_COLUMN_VALUES = [1, 2, 3, 4, 5]
 
+const LOG_RETENTION_OPTIONS = [
+  { value: 1, days: 1 },
+  { value: 2, days: 7 },
+  { value: 3, days: 30 },
+  { value: 4, days: 90 },
+]
+
 const buildInitialValues = (verge?: IVergeConfig | null) => ({
   appLogLevel: verge?.app_log_level ?? 'warn',
   appLogMaxSize: verge?.app_log_max_size ?? 128,
@@ -51,40 +58,6 @@ const buildInitialValues = (verge?: IVergeConfig | null) => ({
 export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
   const { t } = useTranslation()
   const { verge, patchVerge } = useVerge()
-
-  const autoLogCleanOptions = useMemo(
-    () => [
-      {
-        key: t('settings.modals.misc.options.autoLogClean.never'),
-        value: 0,
-      },
-      {
-        key: t('settings.modals.misc.options.autoLogClean.retainDays', {
-          n: 1,
-        }),
-        value: 1,
-      },
-      {
-        key: t('settings.modals.misc.options.autoLogClean.retainDays', {
-          n: 7,
-        }),
-        value: 2,
-      },
-      {
-        key: t('settings.modals.misc.options.autoLogClean.retainDays', {
-          n: 30,
-        }),
-        value: 3,
-      },
-      {
-        key: t('settings.modals.misc.options.autoLogClean.retainDays', {
-          n: 90,
-        }),
-        value: 4,
-      },
-    ],
-    [t],
-  )
 
   const [open, setOpen] = useState(false)
   const [values, setValues] = useState(() => buildInitialValues(null))
@@ -359,9 +332,14 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
               }))
             }
           >
-            {autoLogCleanOptions.map((i) => (
-              <MenuItem key={i.value} value={i.value}>
-                {i.key}
+            <MenuItem value={0}>
+              {t('settings.modals.misc.options.autoLogClean.never')}
+            </MenuItem>
+            {LOG_RETENTION_OPTIONS.map(({ value, days }) => (
+              <MenuItem key={value} value={value}>
+                {t('settings.modals.misc.options.autoLogClean.retainDays', {
+                  n: days,
+                })}
               </MenuItem>
             ))}
           </Select>

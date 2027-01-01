@@ -147,24 +147,22 @@ export const useCustomTheme = () => {
   const theme = useMemo(() => {
     const setting = theme_setting || {}
     const dt = mode === 'light' ? defaultTheme : defaultDarkTheme
-    let muiTheme: MuiTheme
-
-    try {
-      muiTheme = createTheme({
+    const buildTheme = (overrides: typeof setting = {}) =>
+      createTheme({
         breakpoints: {
           values: { xs: 0, sm: 650, md: 900, lg: 1200, xl: 1536 },
         },
         palette: {
           mode,
-          primary: { main: setting.primary_color || dt.primary_color },
-          secondary: { main: setting.secondary_color || dt.secondary_color },
-          info: { main: setting.info_color || dt.info_color },
-          error: { main: setting.error_color || dt.error_color },
-          warning: { main: setting.warning_color || dt.warning_color },
-          success: { main: setting.success_color || dt.success_color },
+          primary: { main: overrides.primary_color || dt.primary_color },
+          secondary: { main: overrides.secondary_color || dt.secondary_color },
+          info: { main: overrides.info_color || dt.info_color },
+          error: { main: overrides.error_color || dt.error_color },
+          warning: { main: overrides.warning_color || dt.warning_color },
+          success: { main: overrides.success_color || dt.success_color },
           text: {
-            primary: setting.primary_text || dt.primary_text,
-            secondary: setting.secondary_text || dt.secondary_text,
+            primary: overrides.primary_text || dt.primary_text,
+            secondary: overrides.secondary_text || dt.secondary_text,
           },
           background: {
             paper: dt.background_color,
@@ -172,34 +170,19 @@ export const useCustomTheme = () => {
           },
         },
         typography: {
-          fontFamily: setting.font_family
-            ? `${setting.font_family}, ${dt.font_family}`
+          fontFamily: overrides.font_family
+            ? `${overrides.font_family}, ${dt.font_family}`
             : dt.font_family,
         },
       })
+
+    let muiTheme: MuiTheme
+    try {
+      muiTheme = buildTheme(setting)
       muiTheme.shadows.fill('none')
     } catch (e) {
       console.error('Error creating MUI theme, falling back to defaults:', e)
-      muiTheme = createTheme({
-        breakpoints: {
-          values: { xs: 0, sm: 650, md: 900, lg: 1200, xl: 1536 },
-        },
-        palette: {
-          mode,
-          primary: { main: dt.primary_color },
-          secondary: { main: dt.secondary_color },
-          info: { main: dt.info_color },
-          error: { main: dt.error_color },
-          warning: { main: dt.warning_color },
-          success: { main: dt.success_color },
-          text: { primary: dt.primary_text, secondary: dt.secondary_text },
-          background: {
-            paper: dt.background_color,
-            default: dt.background_color,
-          },
-        },
-        typography: { fontFamily: dt.font_family },
-      })
+      muiTheme = buildTheme()
     }
 
     const rootEle = document.documentElement

@@ -33,13 +33,7 @@ import { EditorViewer } from '@/components/profile/editor-viewer'
 import { GroupsEditorViewer } from '@/components/profile/groups-editor-viewer'
 import { RulesEditorViewer } from '@/components/profile/rules-editor-viewer'
 import { useEditorDocument } from '@/hooks/use-editor-document'
-import {
-  getNextUpdateTime,
-  readProfileFile,
-  saveProfileFile,
-  updateProfile,
-  viewProfile,
-} from '@/services/cmds'
+import { getNextUpdateTime, updateProfile, viewProfile } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import {
@@ -316,30 +310,25 @@ const ProfileItemBase = (props: ProfileItemProps) => {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [qrOpen, setQrOpen] = useState(false)
 
-  const loadProfileDocument = useCallback(() => readProfileFile(uid!), [uid])
-  const loadMergeDocument = useCallback(
-    () => readProfileFile(option?.merge ?? ''),
-    [option?.merge],
-  )
-  const loadScriptDocument = useCallback(
-    () => readProfileFile(option?.script ?? ''),
-    [option?.script],
-  )
+  const notifySaved = (prev?: string, curr?: string) => onSave?.(id, prev, curr)
 
   const profileDocument = useEditorDocument({
     open: fileOpen,
     setOpen: setFileOpen,
-    load: loadProfileDocument,
+    fileUid: uid!,
+    onSave: notifySaved,
   })
   const mergeDocument = useEditorDocument({
     open: mergeOpen,
     setOpen: setMergeOpen,
-    load: loadMergeDocument,
+    fileUid: option?.merge ?? '',
+    onSave: notifySaved,
   })
   const scriptDocument = useEditorDocument({
     open: scriptOpen,
     setOpen: setScriptOpen,
-    load: loadScriptDocument,
+    fileUid: option?.script ?? '',
+    onSave: notifySaved,
   })
 
   const onOpenHome = () => {
@@ -436,204 +425,107 @@ const ProfileItemBase = (props: ProfileItemProps) => {
   const menuItems: ContextMenuItem[] =
     anchorEl === null
       ? EMPTY_CONTEXT_MENU
-      : hasUrl
-        ? [
-            ...(hasHome
-              ? [
-                  {
-                    label: menuLabels.home,
-                    handler: onOpenHome,
-                    disabled: false,
-                  } satisfies ContextMenuItem,
-                ]
-              : []),
-            {
-              label: menuLabels.select,
-              handler: onForceSelect,
-              disabled: false,
+      : [
+          ...(hasUrl && hasHome
+            ? [
+                {
+                  label: menuLabels.home,
+                  handler: onOpenHome,
+                  disabled: false,
+                } satisfies ContextMenuItem,
+              ]
+            : []),
+          {
+            label: menuLabels.select,
+            handler: onForceSelect,
+            disabled: false,
+          },
+          ...(hasUrl
+            ? [
+                {
+                  label: menuLabels.shareQrCode,
+                  handler: onShareQrCode,
+                  disabled: false,
+                },
+              ]
+            : []),
+          {
+            label: menuLabels.editInfo,
+            handler: onEditInfo,
+            disabled: false,
+          },
+          {
+            label: menuLabels.editFile,
+            handler: onEditFile,
+            disabled: false,
+          },
+          {
+            label: menuLabels.editRules,
+            handler: onEditRules,
+            disabled: !option?.rules,
+          },
+          {
+            label: menuLabels.editProxies,
+            handler: onEditProxies,
+            disabled: !option?.proxies,
+          },
+          {
+            label: menuLabels.editGroups,
+            handler: onEditGroups,
+            disabled: !option?.groups,
+          },
+          {
+            label: menuLabels.extendConfig,
+            handler: onEditMerge,
+            disabled: !option?.merge,
+          },
+          {
+            label: menuLabels.extendScript,
+            handler: onEditScript,
+            disabled: !option?.script,
+          },
+          {
+            label: menuLabels.openFile,
+            handler: onOpenFile,
+            disabled: false,
+          },
+          ...(hasUrl
+            ? [
+                {
+                  label: menuLabels.update,
+                  handler: () => {
+                    void onUpdate(0)
+                  },
+                  disabled: false,
+                },
+                {
+                  label: menuLabels.updateViaProxy,
+                  handler: () => {
+                    void onUpdate(2)
+                  },
+                  disabled: false,
+                },
+              ]
+            : []),
+          {
+            label: menuLabels.delete,
+            handler: () => {
+              setAnchorEl(null)
+              if (batchMode) {
+                onSelectionChange?.(id)
+              } else {
+                setConfirmOpen(true)
+              }
             },
-            {
-              label: menuLabels.shareQrCode,
-              handler: onShareQrCode,
-              disabled: false,
-            },
-            {
-              label: menuLabels.editInfo,
-              handler: onEditInfo,
-              disabled: false,
-            },
-            {
-              label: menuLabels.editFile,
-              handler: onEditFile,
-              disabled: false,
-            },
-            {
-              label: menuLabels.editRules,
-              handler: onEditRules,
-              disabled: !option?.rules,
-            },
-            {
-              label: menuLabels.editProxies,
-              handler: onEditProxies,
-              disabled: !option?.proxies,
-            },
-            {
-              label: menuLabels.editGroups,
-              handler: onEditGroups,
-              disabled: !option?.groups,
-            },
-            {
-              label: menuLabels.extendConfig,
-              handler: onEditMerge,
-              disabled: !option?.merge,
-            },
-            {
-              label: menuLabels.extendScript,
-              handler: onEditScript,
-              disabled: !option?.script,
-            },
-            {
-              label: menuLabels.openFile,
-              handler: onOpenFile,
-              disabled: false,
-            },
-            {
-              label: menuLabels.update,
-              handler: () => {
-                void onUpdate(0)
-              },
-              disabled: false,
-            },
-            {
-              label: menuLabels.updateViaProxy,
-              handler: () => {
-                void onUpdate(2)
-              },
-              disabled: false,
-            },
-            {
-              label: menuLabels.delete,
-              handler: () => {
-                setAnchorEl(null)
-                if (batchMode) {
-                  if (onSelectionChange) {
-                    onSelectionChange(id)
-                  }
-                } else {
-                  setConfirmOpen(true)
-                }
-              },
-              disabled: false,
-            },
-          ]
-        : [
-            {
-              label: menuLabels.select,
-              handler: onForceSelect,
-              disabled: false,
-            },
-            {
-              label: menuLabels.editInfo,
-              handler: onEditInfo,
-              disabled: false,
-            },
-            {
-              label: menuLabels.editFile,
-              handler: onEditFile,
-              disabled: false,
-            },
-            {
-              label: menuLabels.editRules,
-              handler: onEditRules,
-              disabled: !option?.rules,
-            },
-            {
-              label: menuLabels.editProxies,
-              handler: onEditProxies,
-              disabled: !option?.proxies,
-            },
-            {
-              label: menuLabels.editGroups,
-              handler: onEditGroups,
-              disabled: !option?.groups,
-            },
-            {
-              label: menuLabels.extendConfig,
-              handler: onEditMerge,
-              disabled: !option?.merge,
-            },
-            {
-              label: menuLabels.extendScript,
-              handler: onEditScript,
-              disabled: !option?.script,
-            },
-            {
-              label: menuLabels.openFile,
-              handler: onOpenFile,
-              disabled: false,
-            },
-            {
-              label: menuLabels.delete,
-              handler: () => {
-                setAnchorEl(null)
-                if (batchMode) {
-                  if (onSelectionChange) {
-                    onSelectionChange(id)
-                  }
-                } else {
-                  setConfirmOpen(true)
-                }
-              },
-              disabled: false,
-            },
-          ]
+            disabled: false,
+          },
+        ]
 
   const boxStyle = {
     height: 26,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
-  }
-
-  const handleSaveProfileDocument = async () => {
-    const currentValue = profileDocument.value
-    const result = await mutate(() => saveProfileFile(uid!, currentValue), {
-      id: `save-profile-file:${uid}`,
-      errorNotice: false,
-    })
-    if (!result.ok || !result.value) return false
-    onSave?.(id, profileDocument.savedValue, currentValue)
-    profileDocument.markSaved(currentValue)
-    return true
-  }
-
-  const handleSaveMergeDocument = async () => {
-    const mergeUid = option?.merge ?? ''
-    const currentValue = mergeDocument.value
-    const result = await mutate(() => saveProfileFile(mergeUid, currentValue), {
-      id: `save-profile-file:${mergeUid}`,
-      errorNotice: false,
-    })
-    if (!result.ok || !result.value) return false
-    onSave?.(id, mergeDocument.savedValue, currentValue)
-    mergeDocument.markSaved(currentValue)
-    return true
-  }
-
-  const handleSaveScriptDocument = async () => {
-    const scriptUid = option?.script ?? ''
-    const currentValue = scriptDocument.value
-    const result = await mutate(
-      () => saveProfileFile(scriptUid, currentValue),
-      {
-        id: `save-profile-file:${scriptUid}`,
-        errorNotice: false,
-      },
-    )
-    if (!result.ok || !result.value) return false
-    onSave?.(id, scriptDocument.savedValue, currentValue)
-    scriptDocument.markSaved(currentValue)
-    return true
   }
 
   return (
@@ -888,7 +780,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
           loading={profileDocument.loading}
           dirty={profileDocument.dirty}
           onChange={profileDocument.setValue}
-          onSave={handleSaveProfileDocument}
+          onSave={profileDocument.save}
           onClose={() => setFileOpen(false)}
         />
       )}
@@ -899,7 +791,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
           profileUid={uid!}
           property={option?.rules ?? ''}
           open={true}
-          onSave={(prev, curr) => onSave?.(id, prev, curr)}
+          onSave={notifySaved}
           onClose={() => setRulesOpen(false)}
         />
       )}
@@ -908,7 +800,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
           profileUid={uid!}
           property={option?.proxies ?? ''}
           open={true}
-          onSave={(prev, curr) => onSave?.(id, prev, curr)}
+          onSave={notifySaved}
           onClose={() => setProxiesOpen(false)}
         />
       )}
@@ -919,7 +811,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
           profileUid={uid!}
           property={option?.groups ?? ''}
           open={true}
-          onSave={(prev, curr) => onSave?.(id, prev, curr)}
+          onSave={notifySaved}
           onClose={() => {
             setGroupsOpen(false)
           }}
@@ -936,7 +828,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
           loading={mergeDocument.loading}
           dirty={mergeDocument.dirty}
           onChange={mergeDocument.setValue}
-          onSave={handleSaveMergeDocument}
+          onSave={mergeDocument.save}
           onClose={() => setMergeOpen(false)}
         />
       )}
@@ -951,7 +843,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
           loading={scriptDocument.loading}
           dirty={scriptDocument.dirty}
           onChange={scriptDocument.setValue}
-          onSave={handleSaveScriptDocument}
+          onSave={scriptDocument.save}
           onClose={() => setScriptOpen(false)}
         />
       )}
@@ -975,7 +867,6 @@ const ProfileItemBase = (props: ProfileItemProps) => {
       </BaseDialog>
       {qrOpen && itemData.url && (
         <QrViewer
-          open={true}
           value={`${itemData.url}${itemData.url.includes('?') ? '&' : '?'}name=${encodeURIComponent(name!)}`}
           onClose={() => setQrOpen(false)}
         />

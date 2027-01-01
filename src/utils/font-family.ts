@@ -1,8 +1,11 @@
 import getSystem from './get-system'
 
-const OS = getSystem()
+export const EMOJI_FONT_FAMILY =
+  getSystem() === 'windows'
+    ? '"Apple Color Emoji", twemoji mozilla'
+    : '"Apple Color Emoji"'
 
-const MONACO_FONT_FAMILY_BASE = [
+export const MONACO_FONT_FAMILY = [
   'Fira Code',
   'JetBrains Mono',
   'Roboto Mono',
@@ -12,11 +15,5 @@ const MONACO_FONT_FAMILY_BASE = [
   'Monaco',
   'monospace',
   '"Courier New"',
-  '"Apple Color Emoji"',
-]
-
-if (OS === 'windows') {
-  MONACO_FONT_FAMILY_BASE.push('twemoji mozilla')
-}
-
-export const MONACO_FONT_FAMILY = MONACO_FONT_FAMILY_BASE.join(', ')
+  EMOJI_FONT_FAMILY,
+].join(', ')

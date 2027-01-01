@@ -104,6 +104,10 @@ export function ThemeViewer(props: { ref?: React.Ref<DialogRef> }) {
         labelKey: 'settings.components.verge.theme.fields.successColor',
         key: 'success_color',
       },
+      {
+        labelKey: 'settings.components.verge.theme.fields.fontFamily',
+        key: 'font_family',
+      },
     ],
     [],
   )
@@ -122,15 +126,17 @@ export function ThemeViewer(props: { ref?: React.Ref<DialogRef> }) {
   })
 
   const renderItem = (labelKey: string, key: ThemeKey) => {
-    const label = t(labelKey)
+    const defaultColor = key === 'font_family' ? undefined : dt[key]
     return (
       <Item key={key} data-setting-target={labelKey}>
-        <ListItemText primary={label} />
-        <Round sx={{ background: theme[key] || dt[key] }} />
+        <ListItemText primary={t(labelKey)} />
+        {defaultColor !== undefined && (
+          <Round sx={{ background: theme[key] || defaultColor }} />
+        )}
         <TextField
           {...textProps}
           value={theme[key] ?? ''}
-          placeholder={dt[key]}
+          placeholder={defaultColor}
           onChange={handleChange(key)}
           onKeyDown={(e) => e.key === 'Enter' && onSave()}
         />
@@ -152,18 +158,6 @@ export function ThemeViewer(props: { ref?: React.Ref<DialogRef> }) {
       <span data-settings-dialog="theme-viewer" />
       <List sx={{ pt: 0 }}>
         {fieldDefinitions.map((field) => renderItem(field.labelKey, field.key))}
-
-        <Item data-setting-target="settings.components.verge.theme.fields.fontFamily">
-          <ListItemText
-            primary={t('settings.components.verge.theme.fields.fontFamily')}
-          />
-          <TextField
-            {...textProps}
-            value={theme.font_family ?? ''}
-            onChange={handleChange('font_family')}
-            onKeyDown={(e) => e.key === 'Enter' && onSave()}
-          />
-        </Item>
         <Item data-setting-target="settings.components.verge.theme.fields.cssInjection">
           <ListItemText
             primary={t('settings.components.verge.theme.fields.cssInjection')}

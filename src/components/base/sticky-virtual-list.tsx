@@ -36,13 +36,11 @@ export interface StickyVirtualListHandle {
   getScrollElement: () => HTMLDivElement | null
   isItemScrolledPastStart: (index: number, tolerance?: number) => boolean
   scrollToIndex: (index: number, options?: ScrollToIndexOptions) => void
-  isScrolling: () => boolean
   waitForScrollEnd: () => Promise<void>
 }
 
 export interface StickyVirtualListProps<TItem> {
   ref?: Ref<StickyVirtualListHandle>
-  initialOffset?: number
   items: TItem[]
   isGroupItem: (item: TItem, index: number) => boolean
   getItemKey: (item: TItem, index: number) => React.Key
@@ -50,15 +48,11 @@ export interface StickyVirtualListProps<TItem> {
   estimateItemHeight: number
   renderGroupItem: (item: TItem, index: number, stickyed: boolean) => ReactNode
   renderItem: (item: TItem, index: number) => ReactNode
-  className?: string
-  style?: React.CSSProperties
-  overscan?: number
 }
 
 export function StickyVirtualList<TItem>(props: StickyVirtualListProps<TItem>) {
   const {
     ref,
-    initialOffset = 0,
     items,
     isGroupItem,
     getItemKey,
@@ -66,9 +60,6 @@ export function StickyVirtualList<TItem>(props: StickyVirtualListProps<TItem>) {
     estimateItemHeight,
     renderGroupItem,
     renderItem,
-    className,
-    style,
-    overscan = 8,
   } = props
   const scrollParentRef = useRef<HTMLDivElement>(null)
   const getEstimatedItemHeight = useCallback(
@@ -109,12 +100,12 @@ export function StickyVirtualList<TItem>(props: StickyVirtualListProps<TItem>) {
   }, [getEstimatedItemHeight, items.length])
 
   const rowVirtualizer = useVirtualizer({
-    initialOffset,
+    initialOffset: 0,
     count: items.length,
     estimateSize: getEstimatedItemHeight,
     getItemKey: (index) => getItemKey(items[index], index),
     getScrollElement: () => scrollParentRef.current,
-    overscan,
+    overscan: 8,
   })
 
   const virtualItems = rowVirtualizer.getVirtualItems()
@@ -174,7 +165,6 @@ export function StickyVirtualList<TItem>(props: StickyVirtualListProps<TItem>) {
       scrollToIndex: (index, options) => {
         rowVirtualizer.scrollToIndex(index, options)
       },
-      isScrolling: () => rowVirtualizer.isScrolling,
       waitForScrollEnd: () => {
         return new Promise((resolve) => {
           let maxCheckCount = 5
@@ -196,14 +186,12 @@ export function StickyVirtualList<TItem>(props: StickyVirtualListProps<TItem>) {
   return (
     <div
       ref={scrollParentRef}
-      className={className}
       style={{
         overflowY: 'auto',
         contain: 'strict',
         width: '100%',
         height: '100%',
         overflowAnchor: 'none',
-        ...style,
       }}
     >
       <div

@@ -23,13 +23,9 @@ pub enum StreamConsumeState<T> {
     ExitRequested,
 }
 
-enum InternalWsEvent<T> {
-    Data(T),
-}
-
 pub struct MihomoWsEventStream<T> {
     pub connection_id: WsConnectionId,
-    receiver: mpsc::Receiver<InternalWsEvent<T>>,
+    receiver: mpsc::Receiver<T>,
     last_valid_event_at: Instant,
 }
 
@@ -39,32 +35,22 @@ struct TrafficPayload {
     down: u64,
 }
 
-fn parse_traffic_event(data: &[u8]) -> Option<InternalWsEvent<TrafficSpeedEvent>> {
+fn parse_traffic_event(data: &[u8]) -> Option<TrafficSpeedEvent> {
     let payload = serde_json::from_slice::<TrafficPayload>(data).ok()?;
-    Some(InternalWsEvent::Data(TrafficSpeedEvent {
+    Some(TrafficSpeedEvent {
         up: payload.up,
         down: payload.down,
-    }))
-}
-
-fn try_send_internal_event<T>(message_tx: &mpsc::Sender<InternalWsEvent<T>>, event: InternalWsEvent<T>) {
-    if let Err(err) = message_tx.try_send(event) {
-        match err {
-            // A later real-time sample supersedes one dropped from a full queue.
-            tokio::sync::mpsc::error::TrySendError::Full(_) => {}
-            tokio::sync::mpsc::error::TrySendError::Closed(_) => {}
-        }
-    }
+    })
 }
 
 pub async fn connect_traffic_stream() -> Result<MihomoWsEventStream<TrafficSpeedEvent>> {
-    let (message_tx, message_rx) = mpsc::channel::<InternalWsEvent<TrafficSpeedEvent>>(MIHOMO_WS_STREAM_BUFFER_SIZE);
+    let (message_tx, message_rx) = mpsc::channel(MIHOMO_WS_STREAM_BUFFER_SIZE);
     let connection_id = handle::Handle::mihomo()
         .ws_traffic({
             let message_tx = message_tx.clone();
             move |message| {
                 if let Some(event) = parse_traffic_event(message.as_bytes()) {
-                    try_send_internal_event(&message_tx, event);
+                    let _ = message_tx.try_send(event);
                 }
             }
         })
@@ -93,7 +79,7 @@ impl<T> MihomoWsEventStream<T> {
             tokio::select! {
                 maybe_event = self.receiver.recv() => {
                     match maybe_event {
-                        Some(InternalWsEvent::Data(event)) => {
+                        Some(event) => {
                             self.last_valid_event_at = Instant::now();
                             sleep.as_mut().reset(self.last_valid_event_at + stale_timeout);
                             return StreamConsumeState::Event(event);

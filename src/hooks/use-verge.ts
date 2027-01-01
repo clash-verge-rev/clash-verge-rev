@@ -1,5 +1,3 @@
-import { useCallback } from 'react'
-
 import { getVergeConfig, patchVergeConfig } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { getPreloadConfig, setPreloadConfig } from '@/services/preload'
@@ -8,6 +6,26 @@ import {
   setCacheData,
   useQuery,
 } from '@/services/query-client'
+
+const mutateVerge = (
+  updater?: (prev: IVergeConfig | undefined) => IVergeConfig | undefined,
+) => {
+  if (updater === undefined) {
+    void revalidateQuery(['getVergeConfig'])
+    return
+  }
+  void setCacheData<IVergeConfig>(['getVergeConfig'], (current) =>
+    updater(current ?? getPreloadConfig() ?? undefined),
+  )
+}
+
+const patchVerge = async (value: Partial<IVergeConfig>) => {
+  await mutate(() => patchVergeConfig(value), {
+    id: 'patch-verge-config',
+    revalidate: [['getVergeConfig']],
+    errorNotice: false,
+  })
+}
 
 export const useVerge = () => {
   const initialVergeConfig = getPreloadConfig()
@@ -23,29 +41,6 @@ export const useVerge = () => {
     revalidateOnMount: initialVergeConfig ? false : undefined,
     staleTime: 5000,
   })
-
-  const mutateVerge = useCallback(
-    (
-      updater?: (prev: IVergeConfig | undefined) => IVergeConfig | undefined,
-    ) => {
-      if (updater === undefined) {
-        void revalidateQuery(['getVergeConfig'])
-        return
-      }
-      void setCacheData<IVergeConfig>(['getVergeConfig'], (current) =>
-        updater(current ?? getPreloadConfig() ?? undefined),
-      )
-    },
-    [],
-  )
-
-  const patchVerge = useCallback(async (value: Partial<IVergeConfig>) => {
-    await mutate(() => patchVergeConfig(value), {
-      id: 'patch-verge-config',
-      revalidate: [['getVergeConfig']],
-      errorNotice: false,
-    })
-  }, [])
 
   return {
     verge,

@@ -3,8 +3,6 @@
 
 use std::sync::atomic::{AtomicU16, Ordering};
 
-use anyhow::Result;
-
 use super::Config;
 use crate::core::handle::Handle;
 
@@ -38,11 +36,12 @@ impl MixedPort {
 
     pub async fn effective() -> u16 {
         let desired = Self::desired().await;
-        resolve_effective(
-            || async { Ok(Handle::mihomo().get_base_config().await?.mixed_port) },
-            desired,
-        )
-        .await
+        let live = Handle::mihomo()
+            .get_base_config()
+            .await
+            .ok()
+            .map(|config| config.mixed_port);
+        resolve_effective(live, desired)
     }
 }
 
@@ -54,15 +53,8 @@ const fn resolve_desired(session_fallback: Option<u16>, selected: Option<u16>, m
 }
 
 /// Prefer what the Core reports; fall back to what we configured.
-async fn resolve_effective<Live, LiveFuture>(live: Live, desired: u16) -> u16
-where
-    Live: FnOnce() -> LiveFuture,
-    LiveFuture: Future<Output = Result<u16>>,
-{
-    match live().await {
-        Ok(port) if port != 0 => port,
-        _ => desired,
-    }
+fn resolve_effective(live: Option<u16>, desired: u16) -> u16 {
+    live.filter(|&port| port != 0).unwrap_or(desired)
 }
 
 #[cfg(test)]
@@ -76,13 +68,10 @@ mod tests {
         assert_eq!(resolve_desired(None, None, 8080), 8080);
     }
 
-    #[tokio::test]
-    async fn effective_port_prefers_a_bound_core_port() {
-        assert_eq!(resolve_effective(|| async { Ok(7898) }, 7897).await, 7898);
-        assert_eq!(resolve_effective(|| async { Ok(0) }, 7897).await, 7897);
-        assert_eq!(
-            resolve_effective(|| async { anyhow::bail!("core is not running") }, 7897).await,
-            7897
-        );
+    #[test]
+    fn effective_port_prefers_a_bound_core_port() {
+        assert_eq!(resolve_effective(Some(7898), 7897), 7898);
+        assert_eq!(resolve_effective(Some(0), 7897), 7897);
+        assert_eq!(resolve_effective(None, 7897), 7897);
     }
 }

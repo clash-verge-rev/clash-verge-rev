@@ -1265,11 +1265,6 @@ function processLocaleGroup(group, options) {
   })
   const locales = group.locales
 
-  if (locales.length === 0) {
-    console.log(`[${group.label}] No locale files found.`)
-    return null
-  }
-
   const baselineLocale = locales.find(
     (item) => item.name.toLowerCase() === options.baseline.toLowerCase(),
   )
@@ -1368,16 +1363,10 @@ function main() {
     return
   }
 
-  const groupReports = []
-  const allResults = []
-
-  for (const group of localeGroups) {
-    const report = processLocaleGroup(group, options)
-    if (!report) continue
-    groupReports.push(report)
-    allResults.push(...report.results)
-  }
-
+  const groupReports = localeGroups.map((group) =>
+    processLocaleGroup(group, options),
+  )
+  const allResults = groupReports.flatMap((report) => report.results)
   if (groupReports.length > 1) {
     const overallTotals = summarizeResults(allResults)
     console.log(
@@ -1385,9 +1374,6 @@ function main() {
     )
   }
 
-  if (allResults.length === 0) {
-    return
-  }
   if (options.apply) {
     console.log(
       'Files were updated in-place; review diffs before committing changes.',

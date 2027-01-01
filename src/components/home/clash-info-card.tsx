@@ -1,19 +1,17 @@
 import { DeveloperBoardOutlined, RestartAltRounded } from '@mui/icons-material'
 import { Divider, IconButton, Stack, Tooltip, Typography } from '@mui/material'
-import { useLockFn } from 'ahooks'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useClash } from '@/hooks/use-clash'
 import { useDisplayedMixedPort } from '@/hooks/use-displayed-mixed-port'
+import { useRestartCore } from '@/hooks/use-restart-core'
 import { useAppUptime } from '@/hooks/use-system-state'
 import {
   useClashConfigData,
   useRulesData,
   useSystemData,
 } from '@/providers/app-data-context'
-import { restartCore } from '@/services/cmds'
-import { mutate } from '@/services/mutate'
 
 import { EnhancedCard } from './enhanced-card'
 
@@ -33,22 +31,7 @@ export const ClashInfoCard = () => {
   const displayedMixedPort = useDisplayedMixedPort()
   const { rules } = useRulesData()
   const { systemProxyAddress } = useSystemData()
-  const [restarting, setRestarting] = useState(false)
-
-  const onRestart = useLockFn(async () => {
-    setRestarting(true)
-    try {
-      await mutate(() => restartCore(), {
-        id: 'restart-core',
-        successNotice: t(
-          'settings.feedback.notifications.clash.restartSuccess',
-        ),
-      })
-    } catch {
-    } finally {
-      setRestarting(false)
-    }
-  })
+  const { restarting, onRestart } = useRestartCore(t)
 
   const cardContent = useMemo(() => {
     if (!clashConfig) return null

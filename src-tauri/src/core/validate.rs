@@ -357,7 +357,7 @@ impl CoreConfigValidator {
         let stderr = &output.stderr;
         let stdout = &output.stdout;
 
-        let error_keywords = ["FATA", "fatal", "Parse config error", "level=fatal"];
+        let error_keywords = ["FATA", "fatal", "Parse config error"];
         let has_error = !status.success() || contains_any_keyword(stderr, &error_keywords);
 
         logging!(info, Type::Validate, "-------- 验证结果 --------");

@@ -728,9 +728,8 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn probe_reports_tcp_conflicts_on_the_requested_address() -> anyhow::Result<()> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    fn assert_tcp_conflict(bind_address: Ipv4Addr) -> anyhow::Result<()> {
+        let listener = TcpListener::bind((bind_address, 0))?;
         let port = listener.local_addr()?.port();
         let outcome = probe_listener(&ListenerProbe {
             address: format!("127.0.0.1:{port}"),
@@ -747,21 +746,13 @@ mod tests {
     }
 
     #[test]
+    fn probe_reports_tcp_conflicts_on_the_requested_address() -> anyhow::Result<()> {
+        assert_tcp_conflict(Ipv4Addr::LOCALHOST)
+    }
+
+    #[test]
     fn probe_reports_wildcard_tcp_listener_conflicts_for_specific_address() -> anyhow::Result<()> {
-        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0))?;
-        let port = listener.local_addr()?.port();
-        let outcome = probe_listener(&ListenerProbe {
-            address: format!("127.0.0.1:{port}"),
-            transports: vec![ListenerTransport::Tcp],
-        });
-        assert_eq!(
-            outcome,
-            ListenerProbeOutcome::Conflict {
-                port,
-                transport: ListenerTransport::Tcp
-            }
-        );
-        Ok(())
+        assert_tcp_conflict(Ipv4Addr::UNSPECIFIED)
     }
 
     #[cfg(unix)]

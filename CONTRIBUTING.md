@@ -180,7 +180,10 @@ evidence for the affected behavior.
    configuration, and actual versus expected behavior. For a bug fix, separate
    the reported symptom from the suspected cause. State what remains unknown.
 2. **Trace the affected path.** Read the relevant callers, state owners, and
-   failure paths before editing. Follow the module rules in
+   failure paths before editing. Look for an existing implementation and
+   [reuse its owner](AGENTS.md#reuse-and-duplication) when the contracts match.
+   Explain any non-obvious reason for keeping similar behavior separate in the
+   PR approach. Follow the module rules in
    [src/AGENTS.md](src/AGENTS.md) or [src-tauri/AGENTS.md](src-tauri/AGENTS.md)
    where applicable. Choose a reproduction or observable check that can
    distinguish the old behavior from the intended result.

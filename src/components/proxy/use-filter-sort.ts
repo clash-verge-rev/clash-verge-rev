@@ -70,16 +70,7 @@ function filterProxies(
     )
   }
 
-  const {
-    matchCase = false,
-    matchWholeWord = false,
-    useRegularExpression = false,
-  } = searchState ?? {}
-  const compiled = compileStringMatcher(query, {
-    matchCase,
-    matchWholeWord,
-    useRegularExpression,
-  })
+  const compiled = compileStringMatcher(query, searchState)
 
   if (!compiled.isValid) return []
   return proxies.filter(({ member }) => compiled.matcher(member.ref.name))
