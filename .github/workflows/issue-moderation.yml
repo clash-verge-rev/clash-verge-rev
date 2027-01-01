@@ -1,9 +1,18 @@
 name: Issue moderation
+run-name: ${{ inputs.scan == 'Replay' && 'Issue moderation (Replay)' || 'Issue moderation' }}
 
 on:
   schedule:
     - cron: '43 8,16 * * *'
   workflow_dispatch:
+    inputs:
+      scan:
+        description: Replay reviews the last seven days in Observe mode without updating the checkpoint
+        type: choice
+        default: Incremental
+        options:
+          - Incremental
+          - Replay
 
 concurrency:
   group: issue-moderation
@@ -15,7 +24,9 @@ jobs:
   moderation:
     if: github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ inputs.scan == 'Replay' && 30 || 10 }}
+    env:
+      REPLAY: ${{ inputs.scan == 'Replay' && 'true' || 'false' }}
     permissions:
       actions: read
       contents: read
@@ -44,7 +55,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MODERATION_MODE: ${{ vars.ISSUE_MODERATION_MODE }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - if: env.REPLAY != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: moderation-state
           path: ${{ runner.temp }}/state.json
