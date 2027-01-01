@@ -145,3 +145,13 @@ jobs:
         run: |
           echo "Plan: $PLAN; crates: $CRATES (expected $EXPECT_CRATES); desktop: $DESKTOP (expected $EXPECT_DESKTOP)" >> "$GITHUB_STEP_SUMMARY"
           [[ "$PLAN" == success && "$CRATES" == "$EXPECT_CRATES" && "$DESKTOP" == "$EXPECT_DESKTOP" ]]
+
+  duplication:
+    needs: [plan, result]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      needs.result.result == 'success' && needs.plan.result == 'success' &&
+      (needs.plan.outputs.matrix != '[]' || needs.plan.outputs.desktop != 'none')
+    uses: ./.github/workflows/duplication-check.yml
+    with:
+      scope: backend

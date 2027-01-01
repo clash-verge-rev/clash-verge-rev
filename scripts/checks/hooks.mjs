@@ -26,6 +26,47 @@ export function stagedPaths() {
   return gitPaths(...diff, '--cached')
 }
 
+export function sourceDiff(base, context, paths) {
+  const tree = git(
+    'rev-parse',
+    '--verify',
+    '--end-of-options',
+    `${base}^{tree}`,
+  )
+  const diff = execFileSync(
+    'git',
+    [
+      'diff',
+      '--no-color',
+      '--no-ext-diff',
+      '--find-renames=1%',
+      '--raw',
+      '-z',
+      '--patch',
+      `-U${context}`,
+      tree,
+      '--',
+      ...paths,
+    ],
+    { encoding: 'utf8', maxBuffer: 64 << 20 },
+  )
+  if (!diff) return []
+  const [raw, patch] = diff.split('\0\0')
+  const fields = raw.split('\0')
+  const files = []
+  for (let i = 0; i < fields.length; ) {
+    const header = fields[i++]
+    if (/ R\d+$/.test(header)) i++
+    const file = fields[i++]
+    if (header.endsWith(' T')) files.push(file)
+    files.push(file)
+  }
+  const bodies = patch.split(/^diff --git /m).slice(1)
+  if (files.length !== bodies.length)
+    throw new Error('Git patch count mismatch')
+  return bodies.map((body, i) => ({ file: files[i], body }))
+}
+
 export function pendingPaths() {
   return [
     ...new Set([
