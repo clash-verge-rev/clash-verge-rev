@@ -40,7 +40,7 @@ use tokio::{
 use tristr::alias::String;
 
 pub(crate) static PROFILE_WRITE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-static REFRESH_PUBLICATION: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+pub(super) static REFRESH_PUBLICATION: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
 
 static SELECTED_ACTIVATION: OnceLock<watch::Sender<SelectedActivation>> = OnceLock::new();
 

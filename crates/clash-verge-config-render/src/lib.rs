@@ -160,7 +160,7 @@ async fn apply_merge_and_script<Fut: Future<Output = ScriptOutcome> + Send>(
         config = res_config;
         let discarded = authoritative.overridden(&before, &config);
         logs.extend(discarded.into_iter().map(discarded_note));
-        chain_logs.insert(script_item.uid.clone(), logs);
+        chain_logs.entry(script_item.uid.clone()).or_default().extend(logs);
     }
 
     config
@@ -1331,6 +1331,26 @@ mod tests {
         let mut config: Mapping = serde_json::from_value(input).expect("script input should be a mapping");
         config.extend(mapping(script.as_str()));
         ready((Ok(config), vec![]))
+    }
+
+    #[tokio::test]
+    async fn successful_script_reuse_preserves_previous_exception() {
+        let mut logs = HashMap::from([("Script".into(), vec![("exception".into(), "failed".into())])]);
+        let script = Arc::new(ChainItem {
+            uid: "Script".into(),
+            data: ChainType::Script("{}".into()),
+        });
+        apply_merge_and_script(
+            Mapping::new(),
+            &mut HashSet::new(),
+            &mut logs,
+            (super::RenderProfile::default().merge_item, script),
+            "profile",
+            &AuthoritativeFields::capture(&Mapping::new(), &[], Mapping::new()),
+            &apply_script_fixture,
+        )
+        .await;
+        assert!(logs["Script"].iter().any(|(level, _)| level == "exception"));
     }
 
     #[tokio::test]

@@ -157,6 +157,7 @@ pub(crate) fn prepare_remote_refresh(
 }
 
 pub(crate) async fn read_optional_profile_file(path: &Path) -> Result<Option<std::string::String>> {
+    let _read = super::profiles::REFRESH_PUBLICATION.read().await;
     if !fs::try_exists(path)
         .await
         .map_err(|err| anyhow::anyhow!("failed to check profile file \"{}\": {err}", path.display()))?
