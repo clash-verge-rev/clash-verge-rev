@@ -83,7 +83,7 @@ tracing = "0.1.45"
 tauri = { version = "2.13.1" }
 tauri-plugin-clipboard-manager = "2.5.0"
 parking_lot = "0.13.0"
-anyhow = "1.0.106"
+anyhow = "1.0.107"
 ipnet = "2.12.3"
 thiserror = "2.0.32"
 zip = "9.10.1"
