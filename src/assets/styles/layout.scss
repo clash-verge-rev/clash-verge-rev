@@ -1,4 +1,7 @@
 .layout {
+  --layout-content-padding: 10px;
+  --layout-header-height: 58px;
+
   width: 100%;
   height: 100vh;
   display: flex;
@@ -28,30 +31,49 @@
 
       .the-logo {
         position: relative;
-        flex: 1 0 58px;
+        flex: 0 0 var(--layout-header-height);
         display: flex;
-        height: 100%;
-        padding: 0 20px;
-        flex-direction: column;
-        justify-content: center;
-        align-items: flex-start;
+        height: var(--layout-header-height);
+        padding: 0 20px 0 18px;
+        align-items: center;
+        justify-content: flex-start;
         align-self: stretch;
         box-sizing: border-box;
 
-        img,
-        svg {
+        .the-logo__brand {
+          display: flex;
+          width: 100%;
+          height: 27px;
+          align-items: center;
+          justify-content: space-between;
+        }
+
+        .the-logo__icon {
+          flex: 0 0 36px;
+          width: 36px;
+          height: 36px;
+          margin-right: 5px;
+          pointer-events: none;
+        }
+
+        .the-logo__wordmark {
           width: 100%;
           height: 100%;
           pointer-events: none;
+          /* Align logo.svg text baseline with the page header title. */
+          transform: translateY(-2px);
         }
 
         .the-newbtn {
           position: absolute;
+          top: 10px;
           right: 10px;
-          top: 15px;
-          border-radius: 8px;
-          padding: 2px 4px;
-          transform: scale(0.8);
+          min-width: 0;
+          height: 18px;
+          padding: 0 6px;
+          border-radius: 4px;
+          font-size: 11px;
+          line-height: 1;
         }
       }
 
@@ -59,8 +81,12 @@
         flex: 1 1 80%;
         overflow-y: auto;
         margin-bottom: 0px;
-        padding-top: 4px;
+        padding-top: var(--layout-content-padding);
         scrollbar-width: none;
+
+        > li:first-child {
+          padding-top: 0;
+        }
 
         &::-webkit-scrollbar {
           width: 0;
@@ -211,20 +237,6 @@
         flex: 1 1 auto;
       }
     }
-
-    .layout-content__left .the-logo {
-      flex: 1 0 58px;
-      margin-top: 10px;
-      margin-left: 10px;
-      padding-top: 5px;
-      padding-left: 10px;
-      padding-right: 20px;
-      padding-bottom: 16px;
-    }
-
-    .layout-content__right .the-content {
-      top: 5px;
-    }
   }
 }
 
@@ -245,19 +257,6 @@
         order: 1;
       }
     }
-
-    .layout-content__left {
-      padding-top: 5px;
-    }
-
-    .layout-content__right .the-content {
-      top: 5px;
-    }
-
-    .layout-content__left .the-newbtn {
-      right: 9px;
-      top: 2px;
-    }
   }
 }
 
@@ -265,7 +264,6 @@
   --layout-nav-collapsed-width: 72px;
   --layout-nav-item-size: 52px;
   --layout-nav-item-radius: 12px;
-  --layout-nav-logo-size: 56px;
 
   .layout-content {
     &__left {
@@ -284,31 +282,23 @@
       }
 
       .the-logo {
-        flex: 0 0 var(--layout-nav-logo-size) !important;
-        height: var(--layout-nav-logo-size) !important;
-        margin: 8px 0 4px !important;
-        padding: 0 !important;
-        align-items: center !important;
-        justify-content: center !important;
-      }
+        margin-left: 0;
+        margin-right: 0;
+        padding: 0;
+        justify-content: center;
 
-      .the-logo > div {
-        width: 100% !important;
-        height: 100% !important;
-        align-items: center !important;
-        justify-content: center !important;
-      }
+        .the-logo__brand {
+          justify-content: center;
+        }
 
-      .the-logo > div > svg:last-child {
-        display: none !important;
-      }
+        .the-logo__icon {
+          margin: 0;
+        }
 
-      .the-logo .MuiSvgIcon-root {
-        margin: 0 !important;
-      }
-
-      .the-logo .the-newbtn {
-        display: none !important;
+        .the-logo__wordmark,
+        .the-newbtn {
+          display: none;
+        }
       }
 
       .the-menu {
@@ -328,6 +318,10 @@
         .MuiListItem-root {
           max-width: 100% !important;
           padding: 0 !important;
+        }
+
+        > li:first-child .MuiListItemButton-root {
+          margin-top: 0 !important;
         }
 
         .MuiListItemButton-root {

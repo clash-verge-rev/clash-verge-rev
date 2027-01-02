@@ -120,26 +120,16 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
   return (
     <div className="layout-content__left">
       <div className="the-logo" data-tauri-drag-region="false">
-        <div
-          data-tauri-drag-region="true"
-          style={{
-            height: '27px',
-            display: 'flex',
-            justifyContent: 'space-between',
-          }}
-        >
+        <div className="the-logo__brand" data-tauri-drag-region="true">
           <SvgIcon
             component={isDark ? iconDark : iconLight}
-            style={{
-              height: '36px',
-              width: '36px',
-              marginTop: '-3px',
-              marginRight: '5px',
-              marginLeft: '-3px',
-            }}
+            className="the-logo__icon"
             inheritViewBox
           />
-          <LogoSvg fill={isDark ? 'white' : 'black'} />
+          <LogoSvg
+            className="the-logo__wordmark"
+            fill={isDark ? 'white' : 'black'}
+          />
         </div>
         <UpdateButton className="the-newbtn" />
       </div>
