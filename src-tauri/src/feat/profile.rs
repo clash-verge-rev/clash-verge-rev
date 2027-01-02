@@ -12,6 +12,7 @@ use crate::{
 use anyhow::Result;
 use clash_verge_logging::{Type, logging};
 use clash_verge_proxy_view::parent_selector;
+use futures::StreamExt as _;
 use std::collections::{HashMap, HashSet};
 use tauri_plugin_mihomo::models::{Proxy, ProxyType, Rule};
 use tristr::alias::String;
@@ -189,28 +190,30 @@ async fn finish_proxy_switch(stale_proxies: Vec<(std::string::String, std::strin
                     return;
                 }
             };
-            futures::future::join_all(
-                connections
-                    .connections
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|connection| {
-                        stale_proxies
-                            .iter()
-                            .any(|(group, node)| connection.chains.contains(group) && connection.chains.contains(node))
-                    })
-                    .map(|connection| async move {
-                        if let Err(err) = mihomo.close_connection(&connection.id).await {
-                            logging!(
-                                warn,
-                                Type::Core,
-                                "Failed to close connection {} after switching proxy: {err}",
-                                connection.id
-                            );
-                        }
-                    }),
-            )
-            .await;
+            let stale_connections = connections
+                .connections
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|connection| {
+                    stale_proxies
+                        .iter()
+                        .any(|(group, node)| connection.chains.contains(group) && connection.chains.contains(node))
+                });
+
+            // Concurrent deletes can exhaust Mihomo's available Windows pipe instances (#9141).
+            let limit = cfg!(windows).then_some(1);
+            futures::stream::iter(stale_connections)
+                .for_each_concurrent(limit, |connection| async move {
+                    if let Err(err) = mihomo.close_connection(&connection.id).await {
+                        logging!(
+                            warn,
+                            Type::Core,
+                            "Failed to close connection {} after switching proxy: {err}",
+                            connection.id
+                        );
+                    }
+                })
+                .await;
         });
     }
     if !reloaded && let Err(err) = tray::Tray::global().update_menu().await {
