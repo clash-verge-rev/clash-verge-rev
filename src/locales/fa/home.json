@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "Current Node",
       "actions": {
+        "monitor": "نمایش یا پنهان کردن پنجرهٔ شناور پایش",
         "refreshDelay": "بررسی تأخیر"
       },
       "labels": {

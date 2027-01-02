@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "현재 노드",
       "actions": {
+        "monitor": "플로팅 모니터 표시 전환",
         "refreshDelay": "지연 확인"
       },
       "labels": {

@@ -91,6 +91,7 @@
     "currentProxy": {
       "title": "Current Node",
       "actions": {
+        "monitor": "Toggle floating monitor",
         "refreshDelay": "Delay check"
       },
       "labels": {

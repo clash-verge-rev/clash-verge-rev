@@ -27,6 +27,7 @@
       "capabilities": [
         "desktop-capability",
         "desktop-windows-capability",
+        "traffic-monitor",
         "migrated"
       ]
     }
