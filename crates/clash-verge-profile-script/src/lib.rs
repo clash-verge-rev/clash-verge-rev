@@ -52,14 +52,18 @@ pub async fn execute(script: String, config: serde_json::Value, name: String) ->
             vec![],
         );
     }
-    let evaluated = tokio::task::spawn_blocking(move || eval_script(&script, &config, &name));
-    match tokio::time::timeout(SCRIPT_TIMEOUT, evaluated).await {
+    let mut evaluated = tokio::task::spawn_blocking(move || eval_script(&script, &config, &name));
+    match tokio::time::timeout(SCRIPT_TIMEOUT, &mut evaluated).await {
         Ok(Ok(evaluated)) => evaluated,
         Ok(Err(join_err)) => (Err(format!("script task panicked: {join_err}")), vec![]),
-        Err(_) => (
-            Err(format!("script execution timed out after {SCRIPT_TIMEOUT:?}")),
-            vec![],
-        ),
+        Err(_) => {
+            // Abort queued blocking work; tasks already running cannot be interrupted.
+            evaluated.abort();
+            (
+                Err(format!("script execution timed out after {SCRIPT_TIMEOUT:?}")),
+                vec![],
+            )
+        }
     }
 }
 
