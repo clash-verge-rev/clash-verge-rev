@@ -406,7 +406,7 @@ pub fn run() -> std::process::ExitCode {
                 }
                 event_handlers::handle_window_focus(focused);
             }
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             tauri::WindowEvent::Destroyed => {
                 event_handlers::handle_window_focus(false);
             }
