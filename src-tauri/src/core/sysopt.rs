@@ -425,6 +425,8 @@ impl Sysopt {
         .await??;
         state.0.enable = false;
         state.1.enable = false;
+        drop(guard);
+        drop(state);
         Ok(())
     }
 
