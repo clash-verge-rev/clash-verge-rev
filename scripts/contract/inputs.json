@@ -1,7 +1,10 @@
 {
   "contract": [
-    "src-tauri/**/*.rs",
-    "crates/**/*.rs",
+    "src-tauri/src/**/*.rs",
+    "src-tauri/build.rs",
+    "src-tauri/examples/frontend-contract.rs",
+    "crates/*/src/**/*.rs",
+    "crates/*/build.rs",
     "Cargo.toml",
     "Cargo.lock",
     "src-tauri/Cargo.toml",

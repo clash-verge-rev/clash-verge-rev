@@ -27,11 +27,10 @@ export function workspace() {
 
 export function isRustInput(path) {
   return (
-    /^(crates|src-tauri)\/AGENTS\.md$/.test(path) ||
     (/^(crates|src-tauri)\//.test(path) && !path.endsWith('.md')) ||
     /(^|\/)(Cargo\.(toml|lock)|.*\.rs)$/.test(path) ||
     path.startsWith('.cargo/') ||
-    /^scripts\/checks\/(hooks|run|rust)\.mjs$/.test(path) ||
+    /^scripts\/checks\/(hooks|run|rust|receipt)\.mjs$/.test(path) ||
     (path.startsWith('makefiles/') && path !== 'makefiles/frontend.toml') ||
     path === '.github/workflows/contract-parity.yml' ||
     /^(Makefile\.toml|rust-toolchain(\.toml)?|\.?(rustfmt|clippy)\.toml|deny\.toml|\.tool-versions)$/.test(
@@ -73,7 +72,7 @@ export function checkPlatforms(members) {
 export function plan(members, paths, options = {}) {
   const packages = cratePackages(members)
   const selected = new Set()
-  let full = options.all ?? false
+  let fullReason = options.all ? '--all' : null
   let desktop = false
   let consumer = false
   let apiRisk = false
@@ -91,7 +90,7 @@ export function plan(members, paths, options = {}) {
     }
     const pkg = packages.find((pkg) => path.startsWith(`${pkg.dir}/`))
     if (!pkg) {
-      full = true
+      fullReason = path
       break
     }
     selected.add(pkg.name)
@@ -106,6 +105,7 @@ export function plan(members, paths, options = {}) {
           selected.add(other.name)
     }
   }
+  const full = fullReason !== null
   if (full || selected.size > 0) checkPlatforms(members)
   const selectedPackages = packages
     .filter((pkg) => full || selected.has(pkg.name))
@@ -138,6 +138,7 @@ export function plan(members, paths, options = {}) {
   return {
     paths,
     full,
+    fullReason,
     crates,
     matrix,
     host,
