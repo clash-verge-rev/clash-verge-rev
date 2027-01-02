@@ -10,18 +10,22 @@ use crate::{
 };
 use anyhow::{Context as _, Result};
 use clash_verge_logging::Type;
+#[cfg(windows)]
 use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
 use futures::{
     FutureExt as _,
-    future::{Map, Shared},
+    future::{BoxFuture, Shared},
 };
 use log::Level;
+#[cfg(windows)]
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
 use tauri_plugin_mihomo::MihomoExt as _;
-use tauri_plugin_shell::process::CommandChild;
-use tokio::task::{JoinError, JoinHandle};
+use tokio::io::{AsyncBufReadExt as _, AsyncRead, BufReader};
+use tokio::sync::{oneshot, watch};
+use tokio::task::JoinError;
+use tokio::time::{Duration, Instant};
 
 pub(super) fn explain_core_occupancy(error: anyhow::Error) -> anyhow::Error {
     let detail = error.to_string();
@@ -50,7 +54,8 @@ fn sidecar_config_without_tun(yaml: &str) -> Result<std::string::String> {
     Ok(mihomo_yaml::serialize(&config)?)
 }
 
-const SIDECAR_READINESS_ATTEMPTS: usize = 30;
+const CORE_API_READY_TIMEOUT: Duration = Duration::from_secs(15);
+const SIDECAR_SIGTERM_GRACE: Duration = Duration::from_secs(5);
 
 #[cfg(target_os = "windows")]
 async fn retry_service_start<Start, StartFuture>(
@@ -74,9 +79,10 @@ where
                     attempt + 1,
                     attempts
                 );
-                if error
-                    .downcast_ref::<service::ServiceStartRefusal>()
-                    .is_some_and(|refusal| service::StageRequest::is_about_the_bundle(refusal.code))
+                if handle::Handle::global().is_exiting()
+                    || error
+                        .downcast_ref::<service::ServiceStartRefusal>()
+                        .is_some_and(|refusal| service::StageRequest::is_about_the_bundle(refusal.code))
                 {
                     RetryError::Stop(error)
                 } else {
@@ -100,38 +106,36 @@ impl CoreManager {
     }
 }
 
-const SIDECAR_READINESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
-const SIDECAR_READINESS_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(400);
-
-async fn poll_sidecar_readiness<F, Fut>(
-    max_attempts: usize,
-    retry_delay: std::time::Duration,
-    mut probe: F,
-) -> Result<()>
+async fn poll_core_readiness<F, Fut>(deadline: Instant, mut check_api: F) -> Result<()>
 where
     F: FnMut() -> Fut + Send,
     Fut: std::future::Future<Output = Result<()>> + Send,
 {
-    let attempts = NonZeroUsize::new(max_attempts)
-        .context("sidecar readiness was configured with no attempts")
-        .context("Mihomo API did not become ready")?;
-    retry(RetryPolicy::fixed(attempts, retry_delay), |attempt| {
-        let future = probe();
-        async move {
-            future.await.map_err(|error| {
-                logging!(
-                    debug,
-                    Type::Core,
-                    "sidecar readiness probe {}/{} failed: {error:#}",
-                    attempt + 1,
-                    max_attempts
-                );
-                RetryError::Retry(error)
-            })
+    loop {
+        let Err(error) = tokio::time::timeout_at(deadline, check_api())
+            .await
+            .context("Mihomo API readiness timed out")?
+        else {
+            return Ok(());
+        };
+        tokio::time::sleep_until(deadline.min(Instant::now() + Duration::from_millis(100))).await;
+        if Instant::now() >= deadline {
+            return Err(error).context("Mihomo API did not become ready");
         }
-    })
-    .await
-    .context("Mihomo API did not become ready")
+    }
+}
+
+impl CoreManager {
+    pub(in crate::core) async fn wait_for_core_api() -> Result<()> {
+        tokio::select! {
+            biased;
+            () = handle::Handle::global().wait_for_exit_request() => anyhow::bail!("Application exiting during core startup"),
+            result = poll_core_readiness(Instant::now() + CORE_API_READY_TIMEOUT, || async {
+                handle::Handle::mihomo().get_version().await?;
+                Ok(())
+            }) => result,
+        }
+    }
 }
 
 fn should_clear_terminated_sidecar(
@@ -142,26 +146,82 @@ fn should_clear_terminated_sidecar(
     matches!(running_mode, RunningMode::Sidecar) && current_generation == Some(terminated_generation)
 }
 
-type ShareExitResult = fn(Result<(), JoinError>) -> Result<(), Arc<JoinError>>;
-type SidecarExit = Shared<Map<JoinHandle<()>, ShareExitResult>>;
+type SidecarExit = Shared<BoxFuture<'static, Result<(), Arc<JoinError>>>>;
 
-fn share_exit(exit: JoinHandle<()>) -> SidecarExit {
-    let share_error: ShareExitResult = |result| result.map_err(Arc::new);
-    exit.map(share_error).shared()
+fn share_exit(exit: impl Future<Output = Result<(), JoinError>> + Send + 'static) -> SidecarExit {
+    exit.map(|result| result.map_err(Arc::new)).boxed().shared()
 }
 
 #[derive(Debug, Default)]
 pub(super) struct SidecarSession {
     process: Option<SidecarProcess>,
     exit: Option<SidecarExit>,
+    pub(super) pending_proxy_handoff: Option<crate::core::sysopt::ProxyTarget>,
 }
 
 #[derive(Debug)]
 struct SidecarProcess {
     generation: u64,
-    child: CommandChild,
+    stop: watch::Sender<Option<Instant>>,
+    session_deadline: Option<Instant>,
     #[cfg(target_os = "windows")]
-    job: OwnedHandle,
+    _job: OwnedHandle,
+}
+
+async fn drain_sidecar_output(stream: impl AsyncRead + Unpin) {
+    let mut lines = BufReader::new(stream).split(b'\n');
+    while let Ok(Some(line)) = lines.next_segment().await {
+        let message = String::from_utf8_lossy_owned(line);
+        Logger::global().writer_sidecar_log(Level::Error, &message);
+        CLASH_LOGGER.append_log(message);
+    }
+}
+
+async fn wait_for_exit_and_drain_output<T>(wait: impl Future<Output = T>, output: impl Future) -> T {
+    tokio::pin!(wait, output);
+    tokio::select! {
+        status = &mut wait => {
+            if tokio::time::timeout(Duration::from_millis(500), output).await.is_err() {
+                logging!(warn, Type::Core, "Timed out draining sidecar output");
+            }
+            status
+        }
+        _ = &mut output => wait.await,
+    }
+}
+
+async fn wait_for_child(
+    child: &mut tokio::process::Child,
+    mut stop: watch::Receiver<Option<Instant>>,
+) -> std::io::Result<std::process::ExitStatus> {
+    let deadline = tokio::select! {
+        status = child.wait() => return status,
+        _ = stop.changed() => *stop.borrow_and_update(),
+    };
+    #[cfg(not(unix))]
+    let _ = deadline;
+    #[cfg(unix)]
+    if let Some(mut deadline) = deadline
+        && Instant::now() < deadline
+        && let Some(pid) = child.id().and_then(|id| i32::try_from(id).ok())
+        // SAFETY: this task exclusively owns the unreaped child, so its PID cannot be reused.
+        && unsafe { libc::kill(pid, libc::SIGTERM) } == 0
+    {
+        loop {
+            tokio::select! {
+                status = child.wait() => return status,
+                () = tokio::time::sleep_until(deadline) => break,
+                update = stop.changed() => {
+                    if update.is_err() { break; }
+                    if let Some(earlier) = *stop.borrow_and_update() {
+                        deadline = deadline.min(earlier);
+                    }
+                }
+            }
+        }
+    }
+    child.start_kill()?;
+    child.wait().await
 }
 
 #[cfg(target_os = "windows")]
@@ -202,6 +262,7 @@ impl CoreManager {
     #[tracing::instrument(skip_all, level = "info", fields(pid = tracing::field::Empty))]
     pub(super) async fn start_core_by_sidecar(&self) -> Result<()> {
         self.wait_for_sidecar_exit().await?;
+        CLASH_LOGGER.clear_logs();
         let execution = clash_verge_service_ipc::execution::reserve_sidecar()
             .await
             .inspect_err(service::record_residual_service)
@@ -246,105 +307,80 @@ impl CoreManager {
             "LISTEN_NAMEDPIPE_SDDL",
             crate::core::owner_identity::current_user_pipe_sddl()?,
         );
+        let mut command = tokio::process::Command::from(std::process::Command::from(command));
+        command.kill_on_drop(true);
         let spawned = {
             #[cfg(unix)]
             // SAFETY: 0o077 is a valid file creation mask; umask takes no pointers.
             let _previous_mask = PreviousUmask(unsafe { libc::umask(0o077) });
             command.spawn()
         };
-        let (mut rx, child) = spawned.map_err(|error| {
+        let mut child = spawned.map_err(|error| {
             anyhow::anyhow!(
                 "failed to start sidecar core {clash_core:?} with config {} and data directory {}: {error:#}",
                 config_file.display(),
                 config_dir.display()
             )
         })?;
-        let (terminated, termination) = tokio::sync::oneshot::channel();
-        let exit = execution.release_after_exit(child.pid(), termination);
-        self.sidecar.lock().exit = Some(share_exit(exit));
-        #[cfg(target_os = "windows")]
-        let job = {
-            match create_and_assign_sidecar_job(child.pid()) {
-                Ok(job) => job,
-                Err(job_error) => {
-                    let pid = child.pid();
-
-                    let error = match child.kill() {
-                        Ok(()) => job_error,
-                        Err(kill_error) => anyhow::anyhow!(
-                            "failed to configure Job Object for sidecar PID {pid}: \
-                            {job_error:#}; failed to terminate child: {kill_error:#}"
-                        ),
-                    };
-
-                    logging!(error, Type::Core, "Failed to start sidecar: {error:#}");
-                    return Err(error);
-                }
-            }
-        };
-
-        let pid = child.pid();
+        let pid = child.id().context("missing sidecar PID")?;
         tracing::Span::current().record("pid", pid);
-
-        // The sidecar has to be drained from the moment it starts. tauri-plugin-shell buffers a
-        // single event, so an unread channel stalls its reader threads and the core blocks on a
-        // full stdout pipe before it ever creates the API socket.
-        let core_readiness_generation = self.mark_core_ready();
-        AsyncHandler::spawn(move || async move {
-            while let Some(event) = rx.recv().await {
-                match event {
-                    tauri_plugin_shell::process::CommandEvent::Stdout(line)
-                    | tauri_plugin_shell::process::CommandEvent::Stderr(line) => {
-                        let message = String::from_utf8_lossy_owned(line);
-                        Logger::global().writer_sidecar_log(Level::Error, &message);
-                        CLASH_LOGGER.append_log(message);
-                    }
-                    tauri_plugin_shell::process::CommandEvent::Terminated(term) => {
-                        let _ = terminated.send(());
-                        let manager = Self::global();
-                        let _ = manager.invalidate_core_readiness_if(core_readiness_generation);
-                        let message = if let Some(code) = term.code {
-                            format!("Process terminated with code: {}", code)
-                        } else if let Some(signal) = term.signal {
-                            format!("Process terminated by signal: {}", signal)
-                        } else {
-                            String::from("Process terminated")
-                        };
-                        Logger::global().writer_sidecar_log(Level::Info, &message);
-                        CLASH_LOGGER.clear_logs();
-                        manager.clear_terminated_sidecar(core_readiness_generation).await;
-                        break;
-                    }
-                    _ => {}
+        let (terminated, termination) = oneshot::channel();
+        let released = execution.release_after_exit(pid, termination);
+        let (finished, drained) = oneshot::channel();
+        let exit = share_exit(async move {
+            let _ = drained.await;
+            released.await
+        });
+        self.sidecar.lock().exit = Some(exit.clone());
+        #[cfg(target_os = "windows")]
+        let job = create_and_assign_sidecar_job(pid)?;
+        let stdout = child.stdout.take().context("missing sidecar stdout")?;
+        let stderr = child.stderr.take().context("missing sidecar stderr")?;
+        let (stop, request) = watch::channel(None);
+        tokio::spawn(async move {
+            let status = wait_for_exit_and_drain_output(
+                wait_for_child(&mut child, request),
+                futures::future::join(drain_sidecar_output(stdout), drain_sidecar_output(stderr)),
+            )
+            .await;
+            match status {
+                Ok(status) => {
+                    Logger::global().writer_sidecar_log(Level::Info, &format!("Process terminated: {status}"));
+                    let _ = terminated.send(());
                 }
+                Err(error) => logging!(warn, Type::Core, "Failed to stop sidecar PID {pid}: {error:#}"),
             }
+            let _ = finished.send(());
         });
 
-        let readiness = poll_sidecar_readiness(SIDECAR_READINESS_ATTEMPTS, SIDECAR_READINESS_INTERVAL, || async {
-            tokio::time::timeout(SIDECAR_READINESS_PROBE_TIMEOUT, async {
-                handle::Handle::mihomo().get_version().await
-            })
-            .await
-            .context("Mihomo readiness probe timed out")??;
-            Ok(())
-        })
-        .await;
+        let readiness = tokio::select! {
+            biased;
+            result = exit.clone() => {
+                result.context("Sidecar exit monitoring failed")?;
+                anyhow::bail!("Sidecar exited before the API became ready");
+            }
+            result = Self::wait_for_core_api() => result,
+        };
         if let Err(readiness_error) = readiness {
-            proxy_control::stop_guard().await;
-            self.core_stopped();
-            return match child.kill() {
-                Ok(()) => Err(readiness_error),
-                Err(kill_error) => Err(anyhow::anyhow!(
-                    "{readiness_error:#}; failed to terminate unready sidecar PID {pid}: {kill_error:#}"
-                )),
-            };
+            drop(stop);
+            self.wait_for_sidecar_exit().await?;
+            return Err(readiness_error);
         }
-
+        anyhow::ensure!(!stop.is_closed(), "Sidecar exited during startup");
+        let generation = self.mark_core_ready();
         self.sidecar.lock().process = Some(SidecarProcess {
-            generation: core_readiness_generation,
-            child,
+            generation,
+            stop,
+            session_deadline: None,
             #[cfg(target_os = "windows")]
-            job,
+            _job: job,
+        });
+        AsyncHandler::spawn(move || async move {
+            if exit.await.is_ok() {
+                let manager = Self::global();
+                manager.invalidate_core_readiness_if(generation);
+                manager.clear_terminated_sidecar(generation).await;
+            }
         });
         self.core_started(RunningMode::Sidecar);
         self.restore_selected_nodes().await;
@@ -352,27 +388,39 @@ impl CoreManager {
         Ok(())
     }
 
-    pub(super) async fn stop_core_by_sidecar_unprepared(&self) -> Result<()> {
-        let process = self.sidecar.lock().process.take();
-        if let Some(process) = process {
-            let pid = process.child.pid();
-            #[cfg(target_os = "windows")]
-            drop(process.job);
-
-            if let Err(error) = process.child.kill() {
-                logging!(warn, Type::Core, "failed to terminate sidecar PID {pid}: {error:#}");
-            }
+    pub(super) fn shorten_sidecar_stop(&self, deadline: Instant) {
+        if let Some(process) = self.sidecar.lock().process.as_mut() {
+            process.session_deadline = Some(process.session_deadline.map_or(deadline, |time| time.min(deadline)));
+            process.stop.send_if_modified(|current| {
+                if current.is_some_and(|time| deadline < time) {
+                    *current = Some(deadline);
+                    return true;
+                }
+                false
+            });
         }
-        let result = self.wait_for_sidecar_exit().await;
-        self.core_stopped();
-        result
     }
 
-    async fn wait_for_sidecar_exit(&self) -> Result<()> {
+    pub(super) async fn stop_core_by_sidecar_unprepared(&self, deadline: Option<Instant>) -> Result<()> {
+        let kill_by = deadline.unwrap_or_else(|| Instant::now() + SIDECAR_SIGTERM_GRACE);
+        if let Some(process) = &self.sidecar.lock().process {
+            let kill_by = process.session_deadline.map_or(kill_by, |time| time.min(kill_by));
+            process
+                .stop
+                .send_modify(|current| *current = Some(current.map_or(kill_by, |time| time.min(kill_by))));
+        }
+        self.wait_for_sidecar_exit().await?;
+        self.sidecar.lock().process.take();
+        CLASH_LOGGER.clear_logs();
+        self.core_stopped();
+        Ok(())
+    }
+
+    pub(super) async fn wait_for_sidecar_exit(&self) -> Result<()> {
         // The lifecycle lock serializes callers. Keep a receipt in the session across timeouts.
         let exit = self.sidecar.lock().exit.clone();
         if let Some(exit) = exit {
-            tokio::time::timeout(std::time::Duration::from_secs(5), exit)
+            tokio::time::timeout(SIDECAR_SIGTERM_GRACE + Duration::from_secs(1), exit)
                 .await
                 .context("Sidecar has not exited; core handoff is blocked")?
                 .context("Sidecar exit monitoring failed")?;
@@ -436,8 +484,16 @@ impl CoreManager {
             session.process.take()
         };
         drop(process);
+        CLASH_LOGGER.clear_logs();
         proxy_control::stop_guard().await;
         self.core_stopped();
+        if let Err(error) = self.clear_abandoned_proxy_handoff().await {
+            logging!(
+                warn,
+                Type::Core,
+                "Failed to clear proxy after late Sidecar exit: {error:#}"
+            );
+        }
     }
 }
 
@@ -535,13 +591,10 @@ mod core_cache_tests {
 
 #[cfg(test)]
 mod readiness_tests {
-    use super::{claim_core_readiness_generation, poll_sidecar_readiness, should_clear_terminated_sidecar};
+    use super::{claim_core_readiness_generation, poll_core_readiness, should_clear_terminated_sidecar};
     use crate::core::manager::{CoreManager, RunningMode};
     use std::{
-        sync::{
-            Arc,
-            atomic::{AtomicU64, AtomicUsize, Ordering},
-        },
+        sync::atomic::{AtomicU64, Ordering},
         time::Duration,
     };
 
@@ -559,34 +612,143 @@ mod readiness_tests {
         assert_eq!(error.to_string(), "could not inspect remaining cores");
     }
 
-    #[tokio::test]
-    async fn sidecar_readiness_poll_is_bounded_and_accepts_a_real_api_response() -> anyhow::Result<()> {
-        let attempts = Arc::new(AtomicUsize::new(0));
-        let probe_attempts = Arc::clone(&attempts);
-        poll_sidecar_readiness(3, Duration::ZERO, move || {
-            let attempt = probe_attempts.fetch_add(1, Ordering::SeqCst) + 1;
-            async move {
-                if attempt == 3 {
-                    Ok(())
-                } else {
-                    Err(anyhow::anyhow!("not ready"))
-                }
-            }
+    #[tokio::test(start_paused = true)]
+    async fn core_api_retries_connection_failures_until_ready() -> anyhow::Result<()> {
+        let start = tokio::time::Instant::now();
+        poll_core_readiness(start + super::CORE_API_READY_TIMEOUT, || async {
+            anyhow::ensure!(start.elapsed() >= Duration::from_secs(8), "not listening");
+            Ok(())
         })
-        .await?;
-        assert_eq!(attempts.load(Ordering::SeqCst), 3);
+        .await
+    }
 
-        let failed_attempts = Arc::new(AtomicUsize::new(0));
-        let probe_attempts = Arc::clone(&failed_attempts);
-        assert!(
-            poll_sidecar_readiness(3, Duration::ZERO, move || {
-                probe_attempts.fetch_add(1, Ordering::SeqCst);
-                async { Err(anyhow::anyhow!("still unavailable")) }
-            })
-            .await
-            .is_err()
-        );
-        assert_eq!(failed_attempts.load(Ordering::SeqCst), 3);
+    #[tokio::test(start_paused = true)]
+    async fn sidecar_stop_requires_exit_confirmation() {
+        let manager = CoreManager::isolated();
+        manager.core_started(RunningMode::Sidecar);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        manager.sidecar.lock().exit = Some(super::share_exit(tokio::spawn(async move {
+            let _ = rx.await;
+        })));
+        assert!(manager.stop_core_by_sidecar_unprepared(None).await.is_err());
+        assert_eq!(*manager.get_running_mode(), RunningMode::Sidecar);
+        assert!(manager.stop_core_by_sidecar_unprepared(None).await.is_err());
+        tx.send(()).unwrap();
+        manager.stop_core_by_sidecar_unprepared(None).await.unwrap();
+        assert_eq!(*manager.get_running_mode(), RunningMode::NotRunning);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_api_response_can_finish_within_the_startup_budget() -> anyhow::Result<()> {
+        poll_core_readiness(tokio::time::Instant::now() + super::CORE_API_READY_TIMEOUT, || async {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stalled_api_request_times_out_at_the_startup_deadline() {
+        let start = tokio::time::Instant::now();
+        let result = poll_core_readiness(start + super::CORE_API_READY_TIMEOUT, std::future::pending).await;
+        assert!(result.is_err());
+        assert_eq!(start.elapsed(), Duration::from_secs(15));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sidecar_exit_drains_tail_without_waiting_forever_for_inherited_pipes() {
+        let mut drained = false;
+        super::wait_for_exit_and_drain_output(std::future::ready(()), async {
+            tokio::task::yield_now().await;
+            drained = true;
+        })
+        .await;
+        assert!(drained);
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            super::wait_for_exit_and_drain_output(std::future::ready(()), std::future::pending::<()>()),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn session_ending_shortens_an_in_flight_sidecar_stop() -> anyhow::Result<()> {
+        use tokio::io::AsyncReadExt as _;
+        use tokio::time::{Instant, timeout};
+        for ending_first in [true, false] {
+            let manager = CoreManager::isolated();
+            let mut child = tokio::process::Command::new("/bin/sh")
+                .args(["-c", "trap '' TERM; printf x; exec sleep 10"])
+                .kill_on_drop(true)
+                .stdout(std::process::Stdio::piped())
+                .spawn()?;
+            child.stdout.take().unwrap().read_u8().await?;
+            let (stop, request) = tokio::sync::watch::channel(None);
+            let mut observed = request.clone();
+            let exit = tokio::spawn(async move {
+                let status = super::wait_for_child(&mut child, request).await.unwrap();
+                assert!(!status.success());
+            });
+            manager.sidecar.lock().exit = Some(super::share_exit(exit));
+            manager.sidecar.lock().process = Some(super::SidecarProcess {
+                generation: 1,
+                stop,
+                session_deadline: None,
+            });
+            manager.core_started(RunningMode::Sidecar);
+            let life = manager.lifecycle_lock.lock().await;
+            let deadline = Instant::now() + Duration::from_millis(200);
+            let ending = manager.stop_core(Some(deadline));
+            let stop = manager.stop_core_by_sidecar_unprepared(None);
+            tokio::pin!(ending, stop);
+            if !ending_first {
+                assert!(futures::poll!(&mut stop).is_pending());
+                assert!(observed.borrow_and_update().is_some_and(|time| time > deadline));
+            }
+            assert!(futures::poll!(&mut ending).is_pending());
+            if ending_first {
+                assert!(observed.borrow().is_none());
+                assert!(futures::poll!(&mut stop).is_pending());
+            }
+            assert_eq!(*observed.borrow(), Some(deadline));
+            timeout(Duration::from_secs(2), stop).await??;
+            drop(life);
+            ending.await?;
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn sidecar_uses_term_before_escalating_to_kill() -> anyhow::Result<()> {
+        use std::os::unix::process::ExitStatusExt as _;
+        use tokio::io::AsyncReadExt as _;
+        use tokio::time::Instant;
+        for (handler, signal) in [("exit 42", None), ("", Some(libc::SIGKILL))] {
+            let mut child = tokio::process::Command::new("/bin/sh")
+                .args(["-c", &format!("trap '{handler}' TERM; printf x; while :; do :; done")])
+                .kill_on_drop(true)
+                .stdout(std::process::Stdio::piped())
+                .spawn()?;
+            child.stdout.take().unwrap().read_u8().await?;
+            let (tx, rx) = tokio::sync::watch::channel(None);
+            let grace = if signal.is_none() {
+                super::SIDECAR_SIGTERM_GRACE
+            } else {
+                Duration::from_millis(200)
+            };
+            let deadline = Instant::now() + grace;
+            tx.send(Some(deadline)).unwrap();
+            let status = super::wait_for_child(&mut child, rx).await?;
+            assert_eq!(status.signal(), signal);
+            if signal.is_none() {
+                assert_eq!(status.code(), Some(42));
+            } else {
+                assert!(Instant::now() >= deadline);
+            }
+        }
         Ok(())
     }
 

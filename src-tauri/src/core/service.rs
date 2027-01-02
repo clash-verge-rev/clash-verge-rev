@@ -173,9 +173,8 @@ impl ServiceCapabilities {
     }
 }
 
-/// Failed capability probes must not block startup.
 #[tracing::instrument(skip_all, level = "info", fields(supported = tracing::field::Empty))]
-async fn probe_service_capabilities() -> ServiceCapabilities {
+async fn fetch_service_capabilities() -> ServiceCapabilities {
     match clash_verge_service_ipc::get_version().await {
         Ok(response) if response.code == 0 => {
             let capabilities = response
@@ -706,7 +705,9 @@ pub(super) fn record_residual_service(error: &anyhow::Error) {
 
 #[tracing::instrument(skip_all, level = "info", fields(generation = tracing::field::Empty, staging = tracing::field::Empty, code = tracing::field::Empty, outcome = tracing::field::Empty))]
 pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()> {
-    clear_active_service_session();
+    if ACTIVE_SERVICE_SESSION.lock().is_some() {
+        stop_core_by_service().await?;
+    }
 
     let credentials = current_owner_credentials()?;
     let runtime = collect_service_runtime_bundle(config_file).await?;
@@ -716,6 +717,9 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
         macos_proxy: None,
     };
 
+    let capabilities = fetch_service_capabilities().await;
+    tracing::Span::current().record("staging", capabilities.runtime_staging);
+    let handoff = CoreManager::global().take_proxy_handoff();
     let response = match clash_verge_service_ipc::start_clash(&credentials, &request).await {
         Ok(response) => response,
         Err(error) => {
@@ -726,6 +730,12 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
     };
 
     if response.code > 0 {
+        if let Some(target) = handoff
+            && (StageRequest::is_about_the_bundle(response.code)
+                || response.code == ServiceErrorCode::AppDataRootNotOwned as u16)
+        {
+            CoreManager::global().resume_proxy_handoff(target);
+        }
         tracing::Span::current().record("code", response.code);
         tracing::Span::current().record("outcome", "refused");
         let err_msg = response.message;
@@ -758,8 +768,6 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
 
     let result = response.data.context("Clash Verge Service 未返回会话信息")?;
     tracing::Span::current().record("generation", result.session.generation);
-    let capabilities = probe_service_capabilities().await;
-    tracing::Span::current().record("staging", capabilities.runtime_staging);
     *ACTIVE_SERVICE_SESSION.lock() = Some(ActiveServiceSession {
         proof: Arc::new(OwnerSessionProof {
             generation: result.session.generation,
@@ -770,8 +778,13 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
         supports_runtime_geo_read: capabilities.runtime_geo_read,
     });
 
-    // PAC follows the Running Mode; the caller opens it via `core_started(Service)`.
     start_owner_monitor();
+    if let Err(error) = CoreManager::wait_for_core_api().await {
+        if let Err(stop_error) = stop_core_by_service().await {
+            return Err(error.context(format!("Failed to stop unready Service core: {stop_error:#}")));
+        }
+        return Err(error);
+    }
     tracing::Span::current().record("outcome", "started");
     PENDING_SERVICE_FALLBACK_NOTICE.lock().take();
     PENDING_SERVICE_REPAIR_NOTICE.store(false, Ordering::Relaxed);
@@ -1399,6 +1412,19 @@ pub(super) async fn stop_core_by_service() -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+pub(super) async fn owner_core_is_running() -> bool {
+    matches!(
+        read_owner_sample().await.0,
+        OwnerSample::Status {
+            is_active: true,
+            desired_core_should_be_running: true,
+            service_state: clash_verge_service_ipc::ServiceLifecycleState::Running,
+            core_pid: Some(_),
+        }
+    )
+}
+
 pub(crate) async fn update_writer_by_service(writer: &WriterConfig) -> Result<()> {
     let credentials = current_owner_credentials()?;
     let session = active_service_session()?;
@@ -1490,21 +1516,40 @@ async fn monitor_owner(generation: u64, mut updates: watch::Receiver<Option<u64>
     let mut watch = OwnerWatch::new();
     let mut core_restarts = None;
     loop {
+        tokio::select! {
+            biased;
+            _ = updates.changed() => return,
+            () = tokio::time::sleep(OWNER_MONITOR_INTERVAL) => {}
+        }
+        if owner_monitor_generation() != generation {
+            return;
+        }
+        let manager = CoreManager::global();
+        if matches!(*manager.get_running_mode(), RunningMode::NotRunning) {
+            let Ok(_life) = manager.lifecycle_lock.try_lock() else {
+                continue;
+            };
+            if owner_monitor_generation() != generation {
+                return;
+            }
+            if matches!(*manager.get_running_mode(), RunningMode::Service) {
+                continue;
+            }
+            if matches!(*manager.get_running_mode(), RunningMode::NotRunning)
+                && ACTIVE_SERVICE_SESSION.lock().is_some()
+                && let Err(error) = stop_core_by_service().await
+            {
+                logging!(warn, Type::Service, "Unready service core cleanup failed: {error:#}");
+            }
+            return;
+        }
+        if !matches!(*manager.get_running_mode(), RunningMode::Service) {
+            return;
+        }
         let (step, status) = tokio::select! {
             biased;
             _ = updates.changed() => return,
-            result = async {
-                tokio::time::sleep(OWNER_MONITOR_INTERVAL).await;
-                if owner_monitor_generation() != generation
-                    || !matches!(*CoreManager::global().get_running_mode(), RunningMode::Service)
-                {
-                    return None;
-                }
-                Some(probe_owner(generation, &mut watch, &mut core_restarts).await)
-            } => match result {
-                Some(observation) => observation,
-                None => return,
-            }
+            result = update_owner_watch(generation, &mut watch, &mut core_restarts) => result,
         };
 
         if let OwnerStep::Recover(reason) = step {
@@ -1514,7 +1559,7 @@ async fn monitor_owner(generation: u64, mut updates: watch::Receiver<Option<u64>
     }
 }
 
-async fn probe_owner(
+async fn update_owner_watch(
     generation: u64,
     watch: &mut OwnerWatch,
     core_restarts: &mut Option<u32>,

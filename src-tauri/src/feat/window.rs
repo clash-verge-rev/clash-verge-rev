@@ -55,20 +55,27 @@ pub(super) async fn run_exit_cleanup_flow(stop_failed_notice: NoticeStatus) -> b
 
     Config::apply_all_and_save_file().await;
 
-    run_interactive_cleanup_transition(CoreManager::global().stop_core(), |message| {
+    let stopped = run_interactive_cleanup_transition(CoreManager::global().stop_core(None), |message| {
         handle::Handle::global().clear_is_exiting();
+        handle::Handle::notify_run_state(&crate::core::runstate::RUN_STATE.state().to_view());
         handle::Handle::notice(stop_failed_notice, message);
     })
-    .await
+    .await;
+    #[cfg(target_os = "macos")]
+    if !stopped {
+        let enabled = Config::verge().await.data_arc().enable_tray_speed.unwrap_or(false);
+        crate::core::tray::Tray::global().update_speed_task(enabled);
+    }
+    stopped
 }
 
 pub async fn quit() {
     logging!(debug, Type::System, "启动退出流程");
-    let core_stopped = run_exit_cleanup_flow(NoticeStatus::AppQuitCoreStopFailed).await;
-
+    if !run_exit_cleanup_flow(NoticeStatus::AppQuitCoreStopFailed).await {
+        return;
+    }
     utils::server::shutdown_embedded_server();
-    let app_handle = handle::Handle::app_handle();
-    app_handle.exit(if core_stopped { 0 } else { 1 });
+    handle::Handle::app_handle().exit(0);
 }
 
 pub(crate) fn clean_session_ending_with_hard_deadline() {
@@ -116,10 +123,11 @@ async fn clean_session_ending_best_effort() {
         "Starting bounded session-ending best-effort cleanup"
     );
 
+    let deadline = tokio::time::Instant::now() + SESSION_ENDING_STOP_TIMEOUT;
     let core_stopped = run_session_ending_cleanup_transition(
         async {
             let _ = handle::Handle::mihomo().clear_all_ws_connections();
-            match CoreManager::global().stop_core().await {
+            match CoreManager::global().stop_core(Some(deadline - Duration::from_millis(250))).await {
                 Ok(()) => true,
                 Err(error) => {
                     logging!(
@@ -132,7 +140,7 @@ async fn clean_session_ending_best_effort() {
             }
         },
         async move {
-            tokio::time::sleep(SESSION_ENDING_STOP_TIMEOUT).await;
+            tokio::time::sleep_until(deadline).await;
             logging!(
                 warn,
                 Type::Window,

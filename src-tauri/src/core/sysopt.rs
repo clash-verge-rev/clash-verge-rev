@@ -172,14 +172,38 @@ fn skip_without_network_service(enabling: bool, outcome: sysproxy::Result<()>) -
     }
 }
 
+fn disable_proxies(sys: Sysproxy, auto: Autoproxy) -> Result<()> {
+    disable_both(
+        || skip_without_network_service(sys.enable, sys.set_system_proxy()).map(|_reached_os| ()),
+        || skip_without_network_service(auto.enable, auto.set_auto_proxy()).map(|_reached_os| ()),
+    )
+}
+
 async fn disable_all_proxies(sys: Sysproxy, auto: Autoproxy) -> Result<()> {
-    tokio::task::spawn_blocking(move || {
-        disable_both(
-            || skip_without_network_service(sys.enable, sys.set_system_proxy()).map(|_reached_os| ()),
-            || skip_without_network_service(auto.enable, auto.set_auto_proxy()).map(|_reached_os| ()),
-        )
-    })
-    .await?
+    tokio::task::spawn_blocking(move || disable_proxies(sys, auto)).await?
+}
+
+pub(super) type ProxyTarget = (Sysproxy, Autoproxy);
+
+fn disabled_target(mut sys: Sysproxy, mut auto: Autoproxy) -> ProxyTarget {
+    sys.enable = false;
+    auto.enable = false;
+    (sys, auto)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn clear_handoff_if_owned<Guard>(
+    (sys, auto): ProxyTarget,
+    reservation: Option<Guard>,
+    snapshot: impl FnOnce() -> Result<sysproxy::ProxySnapshot>,
+    clear: impl FnOnce(Sysproxy, Autoproxy) -> Result<()>,
+) -> Result<()> {
+    let Some(_execution) = reservation else { return Ok(()) };
+    if target_is_already_in_place(&snapshot()?, &sys, &auto) {
+        let (sys, auto) = disabled_target(sys, auto);
+        clear(sys, auto)?;
+    }
+    Ok(())
 }
 
 async fn recover_from_failed_write<Guard, Compensate, CompensateFuture>(
@@ -221,7 +245,7 @@ async fn current_os_proxy_state(sys: Sysproxy, auto: Autoproxy) -> OsProxyState 
 }
 
 pub(crate) struct Sysopt {
-    proxy_state_lock: TokioMutex<(Sysproxy, Autoproxy)>,
+    proxy_state_lock: TokioMutex<ProxyTarget>,
     reset_sysproxy: AtomicBool,
     guard: TokioMutex<GuardMonitor>,
 }
@@ -350,6 +374,58 @@ impl Sysopt {
         let _ = self.proxy_state_lock.lock().await;
     }
 
+    pub(super) async fn handoff_target(&self) -> Option<ProxyTarget> {
+        let state = self.proxy_state_lock.lock().await;
+        (state.0.enable || state.1.enable).then(|| state.clone())
+    }
+
+    pub(super) async fn guard_running(&self) -> bool {
+        !self.guard.lock().await.get_state().is_stopped()
+    }
+
+    pub(super) async fn restore_after_failed_clear(&self, restart_guard: bool) -> Result<()> {
+        let state = self.proxy_state_lock.lock().await;
+        let guard = self.guard.lock().await;
+        let (sys, auto) = state.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            if sys.enable {
+                sys.set_system_proxy()?;
+            } else if auto.enable {
+                auto.set_auto_proxy()?;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await?;
+        if restart_guard {
+            guard.start();
+        }
+        result
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) async fn clear_handoff(&self, target: &ProxyTarget) -> Result<()> {
+        use clash_verge_service_ipc::execution::CoreExecutionGuard;
+        let mut state = self.proxy_state_lock.lock().await;
+        if &*state != target {
+            return Ok(());
+        }
+        let guard = self.guard.lock().await;
+        anyhow::ensure!(Self::drain_guard(&guard).await, "Sidecar proxy guard is still running");
+        let target = target.clone();
+        tokio::task::spawn_blocking(move || {
+            let reservation = match CoreExecutionGuard::acquire() {
+                Ok(guard) => Some(guard),
+                Err(_) if CoreExecutionGuard::is_held()? => None,
+                Err(error) => return Err(error),
+            };
+            clear_handoff_if_owned(target, reservation, || Ok(Sysproxy::snapshot()?), disable_proxies)
+        })
+        .await??;
+        state.0.enable = false;
+        state.1.enable = false;
+        Ok(())
+    }
+
     #[allow(
         clippy::significant_drop_tightening,
         reason = "the proxy state lock must stay held until the OS write finishes; wait_idle relies on it"
@@ -370,24 +446,20 @@ impl Sysopt {
             verge.enable_proxy_guard.unwrap_or_default(),
         );
 
-        let (sys, auto, guard_type) = {
-            let (sys, auto) = &mut *proxy_state;
-            sys.host = proxy_host.into();
-            sys.port = port;
-            sys.bypass = bypass.into();
-            auto.url = format!("http://{proxy_host}:{pac_port}/commands/pac");
-
-            sys.enable = sys_enable && !pac_enable;
-            auto.enable = sys_enable && pac_enable;
-            let guard_type = if proxy_guard && sys.enable {
-                GuardType::Sysproxy(sys.clone())
-            } else if proxy_guard && auto.enable {
-                GuardType::Autoproxy(auto.clone())
-            } else {
-                GuardType::None
-            };
-
-            (sys.clone(), auto.clone(), guard_type)
+        let sys = Sysproxy {
+            host: proxy_host.into(),
+            port,
+            bypass: bypass.into(),
+            enable: sys_enable && !pac_enable,
+        };
+        let auto = Autoproxy {
+            url: format!("http://{proxy_host}:{pac_port}/commands/pac"),
+            enable: sys_enable && pac_enable,
+        };
+        let guard_type = match (proxy_guard, sys.enable, auto.enable) {
+            (true, true, _) => GuardType::Sysproxy(sys.clone()),
+            (true, _, true) => GuardType::Autoproxy(auto.clone()),
+            _ => GuardType::None,
         };
 
         let mut guard = self.guard.lock().await;
@@ -401,18 +473,14 @@ impl Sysopt {
             && drained
             && current_os_proxy_state(sys.clone(), auto.clone()).await == OsProxyState::AlreadyApplied
         {
+            *proxy_state = (sys, auto);
             guard.set_guard_type(guard_type);
             return Ok(());
         }
 
         let apply_steps = proxy_apply_steps(sys.enable, auto.enable);
 
-        let compensation = {
-            let (mut off_sys, mut off_auto) = (sys.clone(), auto.clone());
-            off_sys.enable = false;
-            off_auto.enable = false;
-            (off_sys, off_auto)
-        };
+        let (off_sys, off_auto) = disabled_target(sys.clone(), auto.clone());
 
         // Only a step that actually wrote is evidence the OS changed; a skipped one is not.
         let applied = tokio::task::spawn_blocking(move || {
@@ -427,12 +495,13 @@ impl Sysopt {
                     Err(error) => return Err((earlier_step_reached_os, error)),
                 }
             }
-            Ok(())
+            Ok((sys, auto))
         })
         .await;
 
         let (earlier_step_completed, error) = match applied {
-            Ok(Ok(())) => {
+            Ok(Ok(target)) => {
+                *proxy_state = target;
                 guard.set_guard_type(guard_type);
                 return Ok(());
             }
@@ -447,7 +516,7 @@ impl Sysopt {
             error,
             earlier_step_completed,
             |state| Self::recover_guard_after_failure(&mut guard, state, guard_was_running),
-            || disable_all_proxies(compensation.0, compensation.1),
+            || disable_all_proxies(off_sys, off_auto),
         )
         .await)
     }
@@ -471,27 +540,22 @@ impl Sysopt {
         let guard = self.guard.lock().await;
         let drained = Self::drain_guard(&guard).await;
 
-        let (sys, auto) = {
-            let (sys, auto) = &mut *proxy_state;
-            sys.enable = false;
-            auto.enable = false;
-            (sys.clone(), auto.clone())
-        };
+        let (sys, auto) = disabled_target(proxy_state.0.clone(), proxy_state.1.clone());
 
         // The match is trustworthy only after the guard drained.
-        if cfg!(target_os = "macos")
-            && drained
-            && current_os_proxy_state(sys.clone(), auto.clone()).await == OsProxyState::AlreadyApplied
+        if !cfg!(target_os = "macos")
+            || !drained
+            || current_os_proxy_state(sys.clone(), auto.clone()).await != OsProxyState::AlreadyApplied
         {
-            return Ok(());
+            disable_until_the_last_write_is_ours(
+                drained,
+                || disable_all_proxies(sys.clone(), auto.clone()),
+                || Self::drain_guard(&guard),
+            )
+            .await?;
         }
-
-        disable_until_the_last_write_is_ours(
-            drained,
-            || disable_all_proxies(sys.clone(), auto.clone()),
-            || Self::drain_guard(&guard),
-        )
-        .await
+        *proxy_state = (sys, auto);
+        Ok(())
     }
 }
 
@@ -866,6 +930,28 @@ mod tests {
             url: std::string::String::new(),
             enable: false,
         }
+    }
+
+    #[test]
+    fn abandoned_handoff_requires_exclusive_execution_and_the_original_target() -> anyhow::Result<()> {
+        let execution = Mutex::new(());
+        for (busy, port, expected) in [(true, 7897, false), (false, 7898, false), (false, 7897, true)] {
+            let _owner = busy.then(|| execution.lock());
+            let mut cleared = false;
+            super::clear_handoff_if_owned(
+                (global_target(7897), pac_off()),
+                execution.try_lock(),
+                || Ok(holding_global(port)),
+                |sys, auto| {
+                    assert!(!sys.enable && !auto.enable);
+                    assert!(execution.try_lock().is_none());
+                    cleared = true;
+                    Ok(())
+                },
+            )?;
+            assert_eq!(cleared, expected, "busy={busy}, port={port}");
+        }
+        Ok(())
     }
 
     #[test]

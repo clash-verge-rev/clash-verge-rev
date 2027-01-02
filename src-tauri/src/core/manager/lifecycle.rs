@@ -3,7 +3,8 @@ use crate::config::{Config, IVerge};
 use crate::core::handle::Handle;
 use crate::core::manager::CLASH_LOGGER;
 use crate::core::proxy_control::{self, SysproxyFailure};
-use crate::core::service::{SERVICE_MANAGER, ServiceStatus};
+use crate::core::service::{self, SERVICE_MANAGER, ServiceStatus};
+use crate::core::sysopt::Sysopt;
 use anyhow::Result;
 use clash_verge_logging::{Type, logging};
 use std::{mem::DropGuard, path::Path};
@@ -238,52 +239,6 @@ async fn run_sidecar_termination_transition(
     terminate_sidecar.await
 }
 
-async fn run_service_config_replacement_transition<
-    StopGuard,
-    StopGuardFuture,
-    Clear,
-    ClearFuture,
-    Stop,
-    StopFuture,
-    Start,
-    StartFuture,
-    Ready,
-    Restore,
-    RestoreFuture,
->(
-    is_macos: bool,
-    stop_guard: StopGuard,
-    clear_proxy: Clear,
-    stop_core: Stop,
-    start_core: Start,
-    core_is_ready: Ready,
-    restore_proxy: Restore,
-) -> Result<()>
-where
-    StopGuard: FnOnce() -> StopGuardFuture,
-    StopGuardFuture: std::future::Future<Output = bool>,
-    Clear: FnOnce() -> ClearFuture,
-    ClearFuture: std::future::Future<Output = Result<()>>,
-    Stop: FnOnce() -> StopFuture,
-    StopFuture: std::future::Future<Output = Result<()>>,
-    Start: FnOnce() -> StartFuture,
-    StartFuture: std::future::Future<Output = Result<()>>,
-    Ready: FnOnce() -> bool,
-    Restore: FnOnce() -> RestoreFuture,
-    RestoreFuture: std::future::Future<Output = Result<()>>,
-{
-    run_controlled_stop_transition(
-        is_macos,
-        RunningMode::Service,
-        ProxyStopIntent::Clear,
-        stop_guard,
-        clear_proxy,
-        stop_core,
-    )
-    .await?;
-    run_ready_core_start_transition(start_core, core_is_ready, restore_proxy).await
-}
-
 pub(super) async fn run_core_replacement_transition<Stop, StopFuture, Start, StartFuture, Restore, RestoreFuture>(
     stop_core: Stop,
     start_core: Start,
@@ -498,18 +453,16 @@ impl CoreManager {
 
     async fn rollback_failed_sidecar_transition(&self) -> Result<()> {
         if matches!(*self.get_running_mode(), RunningMode::Sidecar) {
-            run_sidecar_termination_transition(proxy_control::clear(), self.stop_core_by_sidecar_unprepared()).await?;
+            run_sidecar_termination_transition(proxy_control::clear(), self.stop_core_by_sidecar_unprepared(None))
+                .await?;
         }
         self.rollback_failed_start().await;
         Ok(())
     }
 
     pub(super) async fn replace_service_core_with_config(&self, config_file: &Path) -> Result<()> {
-        run_service_config_replacement_transition(
-            cfg!(target_os = "macos"),
-            proxy_control::stop_guard,
-            proxy_control::clear,
-            || self.stop_core_unprepared_inner(),
+        self.controlled_stop_core_inner().await?;
+        run_ready_core_start_transition(
             || self.start_core_by_service_with_config(config_file),
             || {
                 matches!(*self.get_running_mode(), RunningMode::Service)
@@ -610,6 +563,9 @@ impl CoreManager {
             return Ok(());
         }
 
+        if service::active_service_session().is_ok() {
+            self.stop_core_by_service().await?;
+        }
         let startup = self.prepare_startup().await;
         tracing::Span::current().record("decision", tracing::field::debug(&startup));
         if matches!(startup, StartupDecision::Wait) {
@@ -705,26 +661,79 @@ impl CoreManager {
     }
 
     #[tracing::instrument(skip_all, level = "info", fields(mode = ?*self.get_running_mode()))]
-    pub async fn stop_core(&self) -> Result<()> {
+    pub async fn stop_core(&self, kill_by: Option<tokio::time::Instant>) -> Result<()> {
+        if let Some(deadline) = kill_by {
+            self.shorten_sidecar_stop(deadline);
+        }
         let _life = self.lifecycle_lock.lock().await;
-        self.controlled_stop_core_inner().await
+        self.controlled_stop_core_with_intent(ProxyStopIntent::Clear, kill_by)
+            .await
     }
 
     pub(crate) async fn controlled_stop_core_inner(&self) -> Result<()> {
-        self.controlled_stop_core_with_intent(ProxyStopIntent::Clear).await
+        self.controlled_stop_core_with_intent(ProxyStopIntent::Clear, None)
+            .await
     }
 
-    async fn controlled_stop_core_with_intent(&self, proxy_intent: ProxyStopIntent) -> Result<()> {
+    async fn controlled_stop_core_with_intent(
+        &self,
+        proxy_intent: ProxyStopIntent,
+        kill_by: Option<tokio::time::Instant>,
+    ) -> Result<()> {
         let running_mode = *self.get_running_mode();
-        run_controlled_stop_transition(
+        let generation = self.current_core_readiness_generation();
+        #[cfg(target_os = "macos")]
+        let mut paused = None;
+        let result = run_controlled_stop_transition(
             cfg!(target_os = "macos"),
             running_mode,
             proxy_intent,
-            proxy_control::stop_guard,
-            proxy_control::clear,
-            || self.stop_core_unprepared_inner(),
+            || async {
+                #[cfg(target_os = "macos")]
+                if running_mode == RunningMode::Service {
+                    let (drained, guard) = proxy_control::PausedServiceGuard::pause().await;
+                    paused = guard;
+                    return drained;
+                }
+                proxy_control::stop_guard().await
+            },
+            || async {
+                let restore = kill_by.is_none() && generation.is_some();
+                let restart_guard = restore && Sysopt::global().guard_running().await;
+                if let Err(error) = proxy_control::clear().await {
+                    if restore
+                        && self.current_core_readiness_generation() == generation
+                        && let Err(rollback) = Sysopt::global().restore_after_failed_clear(restart_guard).await
+                    {
+                        return Err(proxy_control::rollback_failure(error, rollback));
+                    }
+                    return Err(error);
+                }
+                Ok(())
+            },
+            || async {
+                if matches!(running_mode, RunningMode::Sidecar) {
+                    let target = match proxy_intent {
+                        ProxyStopIntent::HandOverToService => Sysopt::global().handoff_target().await,
+                        ProxyStopIntent::Clear => None,
+                    };
+                    self.sidecar.lock().pending_proxy_handoff = target;
+                }
+                self.stop_core_unprepared_inner(kill_by).await
+            },
         )
-        .await
+        .await;
+        #[cfg(target_os = "macos")]
+        if result.is_err()
+            && kill_by.is_none()
+            && let Some(guard) = paused
+            && generation.is_some()
+            && service::owner_core_is_running().await
+            && self.current_core_readiness_generation() == generation
+        {
+            guard.resume();
+        }
+        result
     }
 
     async fn proxy_stop_intent(&self) -> ProxyStopIntent {
@@ -735,13 +744,28 @@ impl CoreManager {
         proxy_stop_intent(cfg!(target_os = "macos"), running_mode, self.prepare_startup().await)
     }
 
-    async fn stop_core_unprepared_inner(&self) -> Result<()> {
+    async fn stop_core_unprepared_inner(&self, kill_by: Option<tokio::time::Instant>) -> Result<()> {
         CLASH_LOGGER.clear_logs();
         match *self.get_running_mode() {
             RunningMode::Service => self.stop_core_by_service().await,
-            RunningMode::Sidecar => self.stop_core_by_sidecar_unprepared().await,
-            RunningMode::NotRunning => Ok(()),
+            RunningMode::Sidecar => self.stop_core_by_sidecar_unprepared(kill_by).await,
+            RunningMode::NotRunning => {
+                if service::active_service_session().is_ok() {
+                    self.stop_core_by_service().await?;
+                }
+                self.clear_abandoned_proxy_handoff().await?;
+                self.wait_for_sidecar_exit().await
+            }
         }
+    }
+
+    pub(super) async fn clear_abandoned_proxy_handoff(&self) -> Result<()> {
+        let target = self.sidecar.lock().pending_proxy_handoff.clone();
+        if let Some(target) = target {
+            proxy_control::clear_proxy(Some(&target)).await?;
+            self.sidecar.lock().pending_proxy_handoff = None;
+        }
+        Ok(())
     }
 
     #[tracing::instrument(skip_all, level = "info")]
@@ -758,8 +782,8 @@ impl CoreManager {
     pub(crate) async fn restart_core_during_config_update(&self) -> Result<()> {
         let _life = self.lifecycle_lock.lock().await;
         let proxy_intent = self.proxy_stop_intent().await;
-        run_core_replacement_transition(
-            || self.controlled_stop_core_with_intent(proxy_intent),
+        let result = run_core_replacement_transition(
+            || self.controlled_stop_core_with_intent(proxy_intent, None),
             || async {
                 self.start_core_inner().await?;
                 if matches!(*self.get_running_mode(), RunningMode::NotRunning)
@@ -771,7 +795,16 @@ impl CoreManager {
             },
             || self.apply_proxy_after_start(),
         )
-        .await
+        .await;
+        if let Err(error) = result {
+            if matches!(*self.get_running_mode(), RunningMode::NotRunning)
+                && let Err(cleanup) = self.clear_abandoned_proxy_handoff().await
+            {
+                return Err(proxy_control::rollback_failure(error, cleanup));
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
     #[tracing::instrument(skip_all, level = "info", fields(core = %clash_core))]
@@ -853,8 +886,8 @@ mod tests {
     use super::{
         CoreManager, ProxyRestoreExpectation, ProxyStopIntent, StartupDecision, can_allow_sidecar_for_session,
         run_controlled_stop_transition, run_core_replacement_transition, run_core_start_transition,
-        run_ready_core_start_transition, run_service_config_replacement_transition, run_sidecar_termination_transition,
-        run_uninstall_transition, should_wait_for_service, startup_decision,
+        run_ready_core_start_transition, run_sidecar_termination_transition, run_uninstall_transition,
+        should_wait_for_service, startup_decision,
     };
     use crate::core::{manager::RunningMode, service::ServiceStatus};
     use parking_lot::Mutex;
@@ -1243,8 +1276,10 @@ mod tests {
             let owner_monitor_generation = AtomicU64::new(1);
             let old_owner_monitor_generation = owner_monitor_generation.load(Ordering::Acquire);
 
-            let result = run_service_config_replacement_transition(
+            run_controlled_stop_transition(
                 is_macos,
+                RunningMode::Service,
+                ProxyStopIntent::Clear,
                 || {
                     calls.lock().push("guard-stopped");
                     future::ready(true)
@@ -1256,6 +1291,10 @@ mod tests {
                     manager.core_stopped();
                     future::ready(Ok(()))
                 },
+            )
+            .await
+            .unwrap();
+            let result = run_ready_core_start_transition(
                 || {
                     calls.lock().push("service-start");
                     owner_monitor_generation.fetch_add(1, Ordering::AcqRel);

@@ -6,7 +6,7 @@ use crate::{
         notification::{self, FailedOperation},
         runstate::RUN_STATE,
         service,
-        sysopt::{Sysopt, format_bypass},
+        sysopt::{ProxyTarget, Sysopt, format_bypass},
     },
     process::AsyncHandler,
     utils::{
@@ -227,12 +227,18 @@ impl ServiceProxyOperations {
     }
 
     fn invalidate_guard(&self) -> u64 {
+        self.pause_guard().0
+    }
+
+    fn pause_guard(&self) -> (u64, Option<Arc<ServiceGuard>>) {
         let mut generation = 0;
+        let mut previous = None;
         self.guard.send_if_modified(|active| {
             generation = self.guard_generation.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
-            active.take().is_some()
+            previous = active.take();
+            previous.is_some()
         });
-        generation
+        (generation, previous)
     }
 
     fn start_guard(&self, guard: ServiceGuard) -> bool {
@@ -263,14 +269,10 @@ impl ServiceProxyOperations {
         self.run_service_operation(operation).await
     }
 
-    async fn cancel_and_drain<F, Fut, T>(&self, cancel: F) -> (u64, T)
-    where
-        F: FnOnce() -> Fut,
-        Fut: Future<Output = T>,
-    {
-        let generation = self.invalidate_guard();
-        let cancelled = self.run_service_operation(cancel).await;
-        (generation, cancelled)
+    async fn cancel_and_drain(&self) -> (u64, Option<Arc<ServiceGuard>>, bool) {
+        let (generation, previous) = self.pause_guard();
+        let drained = self.run_service_operation(|| Sysopt::global().stop_proxy_guard()).await;
+        (generation, previous, drained)
     }
 
     async fn record_if_current<Record>(&self, captured_generation: u64, record: Record) -> bool
@@ -522,7 +524,11 @@ pub async fn apply() -> Result<()> {
 }
 
 pub async fn clear() -> Result<()> {
-    let result = clear_with_retry().await;
+    clear_proxy(None).await
+}
+
+pub(super) async fn clear_proxy(handoff: Option<&ProxyTarget>) -> Result<()> {
+    let result = clear_with_retry(handoff).await;
     // Clear failures must be filed even when a restart aborts before apply.
     settle_table(
         clear_table_effect(&result),
@@ -534,7 +540,7 @@ pub async fn clear() -> Result<()> {
     result
 }
 
-async fn clear_with_retry() -> Result<()> {
+async fn clear_with_retry(handoff: Option<&ProxyTarget>) -> Result<()> {
     use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
     retry(
         RetryPolicy::fixed(
@@ -542,7 +548,7 @@ async fn clear_with_retry() -> Result<()> {
             CLEAR_RETRY_DELAY,
         ),
         |attempt| async move {
-            clear_inner().await.map_err(|error| {
+            clear_inner(handoff).await.map_err(|error| {
                 if matches!(
                     SysproxyFailure::from_chain(&error),
                     Some(SysproxyFailure::SystemCallFailed)
@@ -566,7 +572,16 @@ async fn clear_with_retry() -> Result<()> {
 }
 
 #[tracing::instrument(skip_all, level = "info", fields(route = tracing::field::Empty))]
-async fn clear_inner() -> Result<()> {
+async fn clear_inner(handoff: Option<&ProxyTarget>) -> Result<()> {
+    #[cfg(not(target_os = "macos"))]
+    let _ = handoff;
+    #[cfg(target_os = "macos")]
+    if let Some(target) = handoff {
+        return Sysopt::global()
+            .clear_handoff(target)
+            .await
+            .map_err(classify_local_failure);
+    }
     let running_mode = CoreManager::global().get_running_mode();
     let route = proxy_backend_route(cfg!(target_os = "macos"), &running_mode);
     tracing::Span::current().record("route", tracing::field::debug(&route));
@@ -586,9 +601,7 @@ async fn clear_inner() -> Result<()> {
 }
 
 pub async fn refresh_guard() -> Result<()> {
-    let (generation, _drained) = SERVICE_PROXY_OPERATIONS
-        .cancel_and_drain(|| Sysopt::global().stop_proxy_guard())
-        .await;
+    let (generation, _, _) = SERVICE_PROXY_OPERATIONS.cancel_and_drain().await;
     let running_mode = CoreManager::global().get_running_mode();
     if matches!(
         proxy_backend_route(cfg!(target_os = "macos"), &running_mode),
@@ -635,6 +648,7 @@ pub async fn refresh_guard() -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone)]
 struct ServiceGuard {
     generation: u64,
     proof: Arc<OwnerSessionProof>,
@@ -741,6 +755,11 @@ async fn monitor_guard(guard: Arc<ServiceGuard>, mut updates: watch::Receiver<Op
 const GUARD_FAILURES_BEFORE_STOPPING: u32 = 3;
 
 async fn report_guard_stopped(captured_generation: u64, error: &anyhow::Error) {
+    SERVICE_PROXY_OPERATIONS.guard.send_if_modified(|active| {
+        active
+            .take_if(|guard| guard.generation == captured_generation)
+            .is_some()
+    });
     let stopped = anyhow::Error::new(SysproxyFailure::GuardStopped {
         detail: format!("{error:#}"),
     });
@@ -757,10 +776,27 @@ async fn report_guard_stopped(captured_generation: u64, error: &anyhow::Error) {
 }
 
 pub async fn stop_guard() -> bool {
-    SERVICE_PROXY_OPERATIONS
-        .cancel_and_drain(|| Sysopt::global().stop_proxy_guard())
-        .await
-        .1
+    SERVICE_PROXY_OPERATIONS.cancel_and_drain().await.2
+}
+
+#[cfg(target_os = "macos")]
+pub(super) struct PausedServiceGuard(u64, Arc<ServiceGuard>);
+
+#[cfg(target_os = "macos")]
+impl PausedServiceGuard {
+    pub(super) async fn pause() -> (bool, Option<Self>) {
+        let (generation, previous, drained) = SERVICE_PROXY_OPERATIONS.cancel_and_drain().await;
+        (drained, previous.map(|guard| Self(generation, guard)))
+    }
+
+    pub(super) fn resume(self) {
+        if service::active_service_session().is_ok_and(|active| active == self.1.proof) {
+            SERVICE_PROXY_OPERATIONS.start_guard(ServiceGuard {
+                generation: self.0,
+                ..Arc::unwrap_or_clone(self.1)
+            });
+        }
+    }
 }
 
 #[cfg(test)]
