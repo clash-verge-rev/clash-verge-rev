@@ -220,6 +220,15 @@ pub fn run() -> std::process::ExitCode {
                     logging!(error, Type::Setup, "Failed to init work dir/logger: {e:#}");
                 }
 
+                #[cfg(target_os = "macos")]
+                if let Err(error) = utils::startup::raise_file_descriptor_limit() {
+                    logging!(
+                        warn,
+                        Type::Setup,
+                        "Failed to raise the file descriptor limit: {error:#}"
+                    );
+                }
+
                 logging!(debug, Type::Setup, "开始应用初始化...");
                 if let Err(e) = app_init::setup_autostart(app) {
                     logging!(error, Type::Setup, "Failed to setup autostart: {}", e);

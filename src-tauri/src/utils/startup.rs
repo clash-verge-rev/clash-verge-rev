@@ -9,6 +9,32 @@ use std::{
 
 const STARTUP_LOG_FILE: &str = "startup.log";
 
+#[cfg(target_os = "macos")]
+pub(crate) fn raise_file_descriptor_limit() -> Result<()> {
+    const TARGET_SOFT_LIMIT: libc::rlim_t = 4096;
+
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: limit is writable and lives for the entire getrlimit call.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        return Err(std::io::Error::last_os_error()).context("getrlimit(RLIMIT_NOFILE)");
+    }
+
+    let target = TARGET_SOFT_LIMIT.min(limit.rlim_max);
+    if limit.rlim_cur >= target {
+        return Ok(());
+    }
+
+    limit.rlim_cur = target;
+    // SAFETY: limit is initialized and remains readable for the entire setrlimit call.
+    if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) } != 0 {
+        return Err(std::io::Error::last_os_error()).context("setrlimit(RLIMIT_NOFILE)");
+    }
+    Ok(())
+}
+
 pub(crate) fn report_error(error: &anyhow::Error) {
     let detail = format!("{error:#}");
     eprintln!("[clash-verge] startup failed: {detail}");
