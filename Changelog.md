@@ -42,6 +42,10 @@
 - 修复 macOS 托盘图标过大
 - 修复 macOS 开启 TUN 后浏览器自动升级至 DoH，导致访问缓慢或域名分流失效
 
+**🐧 Linux**
+
+- 修复 Linux 系统托盘应用名称显示为空
+
 </details>
 
 <details>
