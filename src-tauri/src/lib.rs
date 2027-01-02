@@ -309,12 +309,20 @@ pub fn run() -> std::process::ExitCode {
 
         pub fn handle_window_focus(focused: bool) {
             AsyncHandler::spawn(move || async move {
+                #[cfg(target_os = "macos")]
+                use crate::core::hotkey::SystemHotkey;
+
+                #[cfg(target_os = "macos")]
+                if !focused {
+                    let _ = hotkey::Hotkey::global().unregister_system_hotkey(SystemHotkey::CmdQ);
+                    let _ = hotkey::Hotkey::global().unregister_system_hotkey(SystemHotkey::CmdW);
+                }
+
                 let is_enable_global_hotkey = Config::verge().await.data_arc().enable_global_hotkey.unwrap_or(true);
 
                 if focused {
                     #[cfg(target_os = "macos")]
                     {
-                        use crate::core::hotkey::SystemHotkey;
                         let _ = hotkey::Hotkey::global()
                             .register_system_hotkey(SystemHotkey::CmdQ)
                             .await;
@@ -325,30 +333,7 @@ pub fn run() -> std::process::ExitCode {
                     if !is_enable_global_hotkey {
                         let _ = hotkey::Hotkey::global().init(false).await;
                     }
-                    return;
-                }
-
-                #[cfg(target_os = "macos")]
-                {
-                    use crate::core::hotkey::SystemHotkey;
-                    let _ = hotkey::Hotkey::global().unregister_system_hotkey(SystemHotkey::CmdQ);
-                    let _ = hotkey::Hotkey::global().unregister_system_hotkey(SystemHotkey::CmdW);
-                }
-
-                if !is_enable_global_hotkey {
-                    let _ = hotkey::Hotkey::global().reset();
-                }
-            });
-        }
-
-        #[cfg(target_os = "macos")]
-        pub fn handle_window_destroyed() {
-            use crate::core::hotkey::SystemHotkey;
-            AsyncHandler::spawn(move || async move {
-                let _ = hotkey::Hotkey::global().unregister_system_hotkey(SystemHotkey::CmdQ);
-                let _ = hotkey::Hotkey::global().unregister_system_hotkey(SystemHotkey::CmdW);
-                let is_enable_global_hotkey = Config::verge().await.data_arc().enable_global_hotkey.unwrap_or(true);
-                if !is_enable_global_hotkey {
+                } else if !is_enable_global_hotkey {
                     let _ = hotkey::Hotkey::global().reset();
                 }
             });
@@ -418,9 +403,8 @@ pub fn run() -> std::process::ExitCode {
                 }
                 event_handlers::handle_window_focus(focused);
             }
-            #[cfg(target_os = "macos")]
             tauri::WindowEvent::Destroyed => {
-                event_handlers::handle_window_destroyed();
+                event_handlers::handle_window_focus(false);
             }
             _ => {}
         },

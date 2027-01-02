@@ -79,6 +79,7 @@ pub async fn build_new_window() -> Result<WebviewWindow, String> {
         .inner_size(DEFAULT_WIDTH, DEFAULT_HEIGHT)
         .min_inner_size(MINIMAL_WIDTH, MINIMAL_HEIGHT)
         .visible(false)
+        .focused(!cfg!(windows))
         .initialization_script(&initial_script)
         .general_autofill_enabled(false)
         .on_page_load(move |window, payload| {
