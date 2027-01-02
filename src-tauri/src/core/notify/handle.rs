@@ -24,6 +24,7 @@ static DOCK_SHOWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 #[derive(Debug, Default)]
 pub struct Handle {
     is_exiting: AtomicBool,
+    exit_requested: tokio::sync::Notify,
 }
 
 singleton!(Handle, HANDLE);
@@ -81,6 +82,14 @@ impl Handle {
 
     pub fn set_is_exiting(&self) {
         self.is_exiting.store(true, Ordering::Release);
+        self.exit_requested.notify_waiters();
+    }
+
+    pub(crate) async fn wait_for_exit_request(&self) {
+        let notified = self.exit_requested.notified();
+        if !self.is_exiting() {
+            notified.await;
+        }
     }
 
     pub fn clear_is_exiting(&self) {
