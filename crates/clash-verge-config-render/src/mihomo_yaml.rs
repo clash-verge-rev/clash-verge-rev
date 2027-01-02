@@ -24,7 +24,7 @@ pub fn parse_profile(yaml: &str) -> Result<ParsedProfile> {
     let mut short_id_fallback = false;
     if has_numeric_short_id(&value) {
         match serde_yaml_ng::from_str::<Value>(&quote_short_ids(yaml)) {
-            Ok(quoted) if same_except_short_id(&value, &quoted) => value = quoted,
+            Ok(quoted) if !has_numeric_short_id(&quoted) && same_except_short_id(&value, &quoted) => value = quoted,
             _ => short_id_fallback = true,
         }
     }
@@ -37,11 +37,26 @@ pub fn parse_profile(yaml: &str) -> Result<ParsedProfile> {
 fn quote_short_ids(yaml: &str) -> String {
     let mut quoted = String::with_capacity(yaml.len());
     let mut rest = yaml;
-    while let Some((head, tail)) = rest.split_once("short-id:") {
-        let (gap, value) = tail.split_at(tail.len() - tail.trim_start_matches([' ', '\t']).len());
-        let (id, after) = value.split_at(value.bytes().take_while(u8::is_ascii_hexdigit).count());
+    while let Some((head, tail)) = rest.split_once("short-id") {
         quoted.push_str(head);
-        quoted.push_str("short-id:");
+        quoted.push_str("short-id");
+        // Support plain (`short-id:`), double-quoted (`"short-id":`), and single-quoted (`'short-id':`) keys.
+        let mut after_key = tail;
+        if let Some(quote) = head.as_bytes().last().copied().filter(|&b| b == b'"' || b == b'\'')
+            && let Some(stripped) = after_key.strip_prefix(quote as char)
+        {
+            quoted.push(quote as char);
+            after_key = stripped;
+        }
+        let ws_before_colon = after_key.len() - after_key.trim_start_matches([' ', '\t']).len();
+        let Some(after_colon) = after_key[ws_before_colon..].strip_prefix(':') else {
+            rest = after_key;
+            continue;
+        };
+        quoted.push_str(&after_key[..ws_before_colon]);
+        quoted.push(':');
+        let (gap, value) = after_colon.split_at(after_colon.len() - after_colon.trim_start_matches([' ', '\t']).len());
+        let (id, after) = value.split_at(value.bytes().take_while(u8::is_ascii_hexdigit).count());
         quoted.push_str(gap);
         if !id.is_empty() && (after.is_empty() || after.starts_with([' ', '\t', '\r', '\n', ',', '}'])) {
             quoted.push('"');
@@ -239,5 +254,27 @@ items:
       line2
 ",
         );
+    }
+
+    #[test]
+    fn quoted_key_short_id_in_flow_style_stays_text() {
+        let profile = r#"proxies:
+  - {"name": "a", "type": "vless", "reality-opts": {"public-key": "k", "short-id": 1234e123}}
+  - {'name': 'b', 'type': 'vless', 'reality-opts': {'public-key': 'k', 'short-id': 0e5}}
+  - {"name": "c", "type": "vless", "reality-opts": {"short-id":1234e500}}
+"#;
+        let parsed = parse_profile(profile).expect("profile should parse");
+        assert!(!parsed.short_id_fallback);
+        let mapping = parsed.into_mapping().expect("merge").expect("mapping");
+        assert_eq!(mapping["proxies"][0]["reality-opts"]["short-id"], "1234e123");
+        assert_eq!(mapping["proxies"][1]["reality-opts"]["short-id"], "0e5");
+        assert_eq!(mapping["proxies"][2]["reality-opts"]["short-id"], "1234e500");
+    }
+
+    #[test]
+    fn unquoted_numeric_short_id_marks_fallback() {
+        let profile = "proxies: [{reality-opts: {short-id: 1e+5}}]";
+        let parsed = parse_profile(profile).expect("profile should parse");
+        assert!(parsed.short_id_fallback);
     }
 }
