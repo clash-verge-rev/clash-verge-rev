@@ -2,9 +2,8 @@ use super::{CoreManager, RunningMode};
 use crate::config::{Config, IVerge};
 use crate::core::handle::Handle;
 use crate::core::manager::CLASH_LOGGER;
-use crate::core::proxy_control::{self, SysproxyFailure};
+use crate::core::proxy_control::{self, ProxyStopIntent, SysproxyFailure};
 use crate::core::service::{self, SERVICE_MANAGER, ServiceStatus};
-use crate::core::sysopt::Sysopt;
 use anyhow::Result;
 use clash_verge_logging::{Type, logging};
 use std::{mem::DropGuard, path::Path};
@@ -22,19 +21,6 @@ enum StartupDecision {
     Service,
     Sidecar,
     Wait,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ProxyStopIntent {
-    Clear,
-    HandOverToService,
-}
-
-const fn proxy_stop_intent(is_macos: bool, running_mode: RunningMode, decision: StartupDecision) -> ProxyStopIntent {
-    match (is_macos, running_mode, decision) {
-        (true, RunningMode::Sidecar, StartupDecision::Service) => ProxyStopIntent::HandOverToService,
-        _ => ProxyStopIntent::Clear,
-    }
 }
 
 const fn startup_decision(status: &ServiceStatus, service_required: bool) -> StartupDecision {
@@ -112,42 +98,6 @@ impl ProxyRestoreExpectation {
             && self
                 .service_owner_generation
                 .is_none_or(|expected| expected == current_service_owner_generation)
-    }
-}
-
-async fn run_controlled_stop_transition<StopGuard, StopGuardFuture, Clear, ClearFuture, Stop, StopFuture>(
-    is_macos: bool,
-    running_mode: RunningMode,
-    proxy_intent: ProxyStopIntent,
-    stop_guard: StopGuard,
-    clear_proxy: Clear,
-    stop_core: Stop,
-) -> Result<()>
-where
-    StopGuard: FnOnce() -> StopGuardFuture,
-    StopGuardFuture: std::future::Future<Output = bool>,
-    Clear: FnOnce() -> ClearFuture,
-    ClearFuture: std::future::Future<Output = Result<()>>,
-    Stop: FnOnce() -> StopFuture,
-    StopFuture: std::future::Future<Output = Result<()>>,
-{
-    match (running_mode, proxy_intent) {
-        (RunningMode::NotRunning, _) => {}
-        // A guard that will not stop must not block the core from stopping.
-        (RunningMode::Sidecar, ProxyStopIntent::HandOverToService) => warn_if_guard_lingers(stop_guard().await),
-        (RunningMode::Service, _) if is_macos => warn_if_guard_lingers(stop_guard().await),
-        (RunningMode::Service | RunningMode::Sidecar, _) => clear_proxy().await?,
-    }
-    stop_core().await
-}
-
-fn warn_if_guard_lingers(stopped: bool) {
-    if !stopped {
-        logging!(
-            warn,
-            Type::Core,
-            "the system proxy guard did not stop in time; stopping the core anyway"
-        );
     }
 }
 
@@ -483,40 +433,8 @@ impl CoreManager {
         .ok_or_else(|| {
             anyhow::anyhow!("cannot apply system proxy before core readiness").context(SysproxyFailure::CoreNotReady)
         })?;
-        // Only automatic restores can wait for the watcher; explicit requests must report failure.
-        #[cfg(target_os = "macos")]
-        let defer_until_network = crate::core::network_watch::is_armed()
-            && crate::core::notification::what_was_asked()
-                == crate::core::notification::FailedOperation::SystemProxyRestore;
-        #[cfg(target_os = "macos")]
-        if defer_until_network
-            && Config::verge()
-                .await
-                .latest_arc()
-                .enable_system_proxy
-                .unwrap_or_default()
-            && !proxy_control::has_network_service().await
-        {
-            logging!(
-                info,
-                Type::Core,
-                "no network service yet; the system proxy is applied once one appears"
-            );
+        if !proxy_control::apply_after_start().await? {
             return Ok(());
-        }
-        #[cfg(not(target_os = "macos"))]
-        proxy_control::apply().await?;
-        #[cfg(target_os = "macos")]
-        if let Err(error) = proxy_control::apply().await {
-            if defer_until_network && proxy_control::is_missing_network_service_failure(&error) {
-                logging!(
-                    debug,
-                    Type::Core,
-                    "network service disappeared; the system proxy waits for its return"
-                );
-                return Ok(());
-            }
-            return Err(error);
         }
         if !expectation.is_valid(
             self.get_running_mode().as_ref(),
@@ -680,68 +598,20 @@ impl CoreManager {
         proxy_intent: ProxyStopIntent,
         kill_by: Option<tokio::time::Instant>,
     ) -> Result<()> {
-        let running_mode = *self.get_running_mode();
-        let generation = self.current_core_readiness_generation();
-        #[cfg(target_os = "macos")]
-        let mut paused = None;
-        let result = run_controlled_stop_transition(
-            cfg!(target_os = "macos"),
-            running_mode,
-            proxy_intent,
-            || async {
-                #[cfg(target_os = "macos")]
-                if running_mode == RunningMode::Service {
-                    let (drained, guard) = proxy_control::PausedServiceGuard::pause().await;
-                    paused = guard;
-                    return drained;
-                }
-                proxy_control::stop_guard().await
-            },
-            || async {
-                let restore = kill_by.is_none() && generation.is_some();
-                let restart_guard = restore && Sysopt::global().guard_running().await;
-                if let Err(error) = proxy_control::clear().await {
-                    if restore
-                        && self.current_core_readiness_generation() == generation
-                        && let Err(rollback) = Sysopt::global().restore_after_failed_clear(restart_guard).await
-                    {
-                        return Err(proxy_control::rollback_failure(error, rollback));
-                    }
-                    return Err(error);
-                }
-                Ok(())
-            },
-            || async {
-                if matches!(running_mode, RunningMode::Sidecar) {
-                    let target = match proxy_intent {
-                        ProxyStopIntent::HandOverToService => Sysopt::global().handoff_target().await,
-                        ProxyStopIntent::Clear => None,
-                    };
-                    self.sidecar.lock().pending_proxy_handoff = target;
-                }
-                self.stop_core_unprepared_inner(kill_by).await
-            },
-        )
-        .await;
-        #[cfg(target_os = "macos")]
-        if result.is_err()
-            && kill_by.is_none()
-            && let Some(guard) = paused
-            && generation.is_some()
-            && service::owner_core_is_running().await
-            && self.current_core_readiness_generation() == generation
-        {
-            guard.resume();
+        let restore_generation = self.current_core_readiness_generation().filter(|_| kill_by.is_none());
+        let prepared = proxy_intent.prepare(self, restore_generation).await?;
+        let result = self.stop_core_unprepared_inner(kill_by).await;
+        if let (Err(_), Some(guard)) = (&result, prepared) {
+            guard.restore_if_current(self).await;
         }
         result
     }
 
     async fn proxy_stop_intent(&self) -> ProxyStopIntent {
-        let running_mode = *self.get_running_mode();
-        if !cfg!(target_os = "macos") || !matches!(running_mode, RunningMode::Sidecar) {
-            return ProxyStopIntent::Clear;
-        }
-        proxy_stop_intent(cfg!(target_os = "macos"), running_mode, self.prepare_startup().await)
+        ProxyStopIntent::for_restart(*self.get_running_mode(), async {
+            self.prepare_startup().await == StartupDecision::Service
+        })
+        .await
     }
 
     async fn stop_core_unprepared_inner(&self, kill_by: Option<tokio::time::Instant>) -> Result<()> {
@@ -763,7 +633,7 @@ impl CoreManager {
         let target = self.sidecar.lock().pending_proxy_handoff.clone();
         if let Some(target) = target {
             proxy_control::clear_proxy(Some(&target)).await?;
-            self.sidecar.lock().pending_proxy_handoff = None;
+            self.set_proxy_handoff(None);
         }
         Ok(())
     }
@@ -885,9 +755,8 @@ impl CoreManager {
 mod tests {
     use super::{
         CoreManager, ProxyRestoreExpectation, ProxyStopIntent, StartupDecision, can_allow_sidecar_for_session,
-        run_controlled_stop_transition, run_core_replacement_transition, run_core_start_transition,
-        run_ready_core_start_transition, run_sidecar_termination_transition, run_uninstall_transition,
-        should_wait_for_service, startup_decision,
+        run_core_replacement_transition, run_core_start_transition, run_ready_core_start_transition,
+        run_sidecar_termination_transition, run_uninstall_transition, should_wait_for_service, startup_decision,
     };
     use crate::core::{manager::RunningMode, service::ServiceStatus};
     use parking_lot::Mutex;
@@ -965,27 +834,37 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_a_macos_sidecar_on_its_way_to_the_service_leaves_the_proxy_alone() {
-        use super::proxy_stop_intent;
+    async fn run_controlled_stop_transition(
+        is_macos: bool,
+        mode: RunningMode,
+        intent: ProxyStopIntent,
+        stop_guard: impl AsyncFnOnce() -> bool,
+        clear: impl AsyncFnOnce() -> anyhow::Result<()>,
+        stop: impl AsyncFnOnce() -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        intent
+            .prepare_with(is_macos, mode, async { (stop_guard().await, None) }, async {
+                clear().await
+            })
+            .await?;
+        stop().await
+    }
 
-        assert_eq!(
-            proxy_stop_intent(true, RunningMode::Sidecar, StartupDecision::Service),
-            ProxyStopIntent::HandOverToService
-        );
-
-        for (is_macos, mode, decision) in [
-            (true, RunningMode::Sidecar, StartupDecision::Sidecar),
-            (true, RunningMode::Sidecar, StartupDecision::Wait),
-            (true, RunningMode::Service, StartupDecision::Service),
-            (true, RunningMode::NotRunning, StartupDecision::Service),
-            (false, RunningMode::Sidecar, StartupDecision::Service),
-        ] {
-            assert_eq!(
-                proxy_stop_intent(is_macos, mode, decision),
-                ProxyStopIntent::Clear,
-                "{is_macos} {mode:?} {decision:?}"
-            );
+    #[tokio::test]
+    async fn only_a_macos_sidecar_on_its_way_to_the_service_leaves_the_proxy_alone() {
+        for mode in [RunningMode::NotRunning, RunningMode::Sidecar, RunningMode::Service] {
+            let eligible = cfg!(target_os = "macos") && mode == RunningMode::Sidecar;
+            for next_is_service in [false, true] {
+                let intent = ProxyStopIntent::for_restart(mode, async {
+                    assert!(eligible);
+                    next_is_service
+                })
+                .await;
+                assert_eq!(
+                    intent == ProxyStopIntent::HandOverToService,
+                    eligible && next_is_service
+                );
+            }
         }
     }
 

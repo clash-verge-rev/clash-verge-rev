@@ -734,7 +734,7 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
             && (StageRequest::is_about_the_bundle(response.code)
                 || response.code == ServiceErrorCode::AppDataRootNotOwned as u16)
         {
-            CoreManager::global().resume_proxy_handoff(target);
+            CoreManager::global().set_proxy_handoff(Some(target));
         }
         tracing::Span::current().record("code", response.code);
         tracing::Span::current().record("outcome", "refused");
@@ -1412,7 +1412,6 @@ pub(super) async fn stop_core_by_service() -> Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
 pub(super) async fn owner_core_is_running() -> bool {
     matches!(
         read_owner_sample().await.0,

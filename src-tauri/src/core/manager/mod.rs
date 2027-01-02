@@ -153,14 +153,14 @@ impl CoreManager {
         self.sidecar.lock().pending_proxy_handoff.take()
     }
 
-    pub(super) fn resume_proxy_handoff(&self, target: super::sysopt::ProxyTarget) {
-        self.sidecar.lock().pending_proxy_handoff = Some(target);
+    pub(super) fn set_proxy_handoff(&self, target: Option<super::sysopt::ProxyTarget>) {
+        self.sidecar.lock().pending_proxy_handoff = target;
     }
 
     /// Run State derives PAC availability and the outward mode mirror from this; callers must
     /// not set those alongside.
     pub fn core_started(&self, mode: RunningMode) {
-        self.sidecar.lock().pending_proxy_handoff = None;
+        self.set_proxy_handoff(None);
         let previous = *self.get_running_mode();
         if previous != mode {
             logging!(info, Type::Core, "Core running mode changed: {previous} -> {mode}");

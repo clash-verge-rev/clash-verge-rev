@@ -329,6 +329,98 @@ const fn proxy_backend_route(is_macos: bool, running_mode: &RunningMode) -> Prox
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ProxyStopIntent {
+    Clear,
+    HandOverToService,
+}
+
+impl ProxyStopIntent {
+    pub(super) async fn for_restart(mode: RunningMode, starting_service: impl Future<Output = bool>) -> Self {
+        if mode == RunningMode::Sidecar
+            && proxy_backend_route(cfg!(target_os = "macos"), &RunningMode::Service) == ProxyBackendRoute::Service
+            && starting_service.await
+        {
+            return Self::HandOverToService;
+        }
+        Self::Clear
+    }
+
+    pub(super) async fn prepare(
+        self,
+        manager: &CoreManager,
+        restore_generation: Option<u64>,
+    ) -> Result<Option<PausedServiceGuard>> {
+        let mode = *manager.get_running_mode();
+        let paused = self
+            .prepare_with(
+                cfg!(target_os = "macos"),
+                mode,
+                async {
+                    let (generation, previous, drained) = SERVICE_PROXY_OPERATIONS.cancel_and_drain().await;
+                    let paused = restore_generation
+                        .filter(|_| mode == RunningMode::Service)
+                        .zip(previous)
+                        .map(|(core_generation, guard)| PausedServiceGuard {
+                            generation,
+                            core_generation,
+                            guard,
+                        });
+                    (drained, paused)
+                },
+                async {
+                    let restart_guard = restore_generation.is_some() && Sysopt::global().guard_running().await;
+                    if let Err(error) = clear().await {
+                        if restore_generation.is_some()
+                            && manager.current_core_readiness_generation() == restore_generation
+                            && let Err(rollback) = Sysopt::global().restore_after_failed_clear(restart_guard).await
+                        {
+                            return Err(rollback_failure(error, rollback));
+                        }
+                        return Err(error);
+                    }
+                    Ok(())
+                },
+            )
+            .await?;
+        if mode == RunningMode::Sidecar {
+            let target = match self {
+                Self::HandOverToService => Sysopt::global().handoff_target().await,
+                Self::Clear => None,
+            };
+            manager.set_proxy_handoff(target);
+        }
+        Ok(paused)
+    }
+
+    pub(super) async fn prepare_with(
+        self,
+        is_macos: bool,
+        mode: RunningMode,
+        stop_guard: impl Future<Output = (bool, Option<PausedServiceGuard>)>,
+        clear_proxy: impl Future<Output = Result<()>>,
+    ) -> Result<Option<PausedServiceGuard>> {
+        if mode == RunningMode::NotRunning {
+            return Ok(None);
+        }
+        if (mode == RunningMode::Sidecar && self == Self::HandOverToService)
+            || proxy_backend_route(is_macos, &mode) == ProxyBackendRoute::Service
+        {
+            let (drained, paused) = stop_guard.await;
+            if !drained {
+                logging!(
+                    warn,
+                    Type::Core,
+                    "The system proxy guard did not stop in time; stopping the core anyway"
+                );
+            }
+            return Ok(paused);
+        }
+        clear_proxy.await?;
+        Ok(None)
+    }
+}
+
 fn guard_generation_is_current(generation: &AtomicU64, captured_generation: u64) -> bool {
     generation.load(Ordering::Acquire) == captured_generation
 }
@@ -485,6 +577,31 @@ fn table_effect(result: &Result<()>) -> TableEffect<'_> {
         }
         Err(_) => TableEffect::Nothing,
     }
+}
+
+pub(super) async fn apply_after_start() -> Result<bool> {
+    #[cfg(target_os = "macos")]
+    if crate::core::network_watch::is_armed() && notification::what_was_asked() == FailedOperation::SystemProxyRestore {
+        if Config::verge()
+            .await
+            .latest_arc()
+            .enable_system_proxy
+            .unwrap_or_default()
+            && !has_network_service().await
+        {
+            logging!(
+                info,
+                Type::Core,
+                "Waiting for a network service to restore the system proxy"
+            );
+            return Ok(false);
+        }
+        return match apply().await {
+            Err(error) if is_missing_network_service_failure(&error) => Ok(false),
+            result => result.map(|()| true),
+        };
+    }
+    apply().await.map(|()| true)
 }
 
 #[tracing::instrument(skip_all, level = "info", fields(route = tracing::field::Empty))]
@@ -779,21 +896,21 @@ pub async fn stop_guard() -> bool {
     SERVICE_PROXY_OPERATIONS.cancel_and_drain().await.2
 }
 
-#[cfg(target_os = "macos")]
-pub(super) struct PausedServiceGuard(u64, Arc<ServiceGuard>);
+pub(super) struct PausedServiceGuard {
+    generation: u64,
+    core_generation: u64,
+    guard: Arc<ServiceGuard>,
+}
 
-#[cfg(target_os = "macos")]
 impl PausedServiceGuard {
-    pub(super) async fn pause() -> (bool, Option<Self>) {
-        let (generation, previous, drained) = SERVICE_PROXY_OPERATIONS.cancel_and_drain().await;
-        (drained, previous.map(|guard| Self(generation, guard)))
-    }
-
-    pub(super) fn resume(self) {
-        if service::active_service_session().is_ok_and(|active| active == self.1.proof) {
+    pub(super) async fn restore_if_current(self, manager: &CoreManager) {
+        if service::owner_core_is_running().await
+            && manager.current_core_readiness_generation() == Some(self.core_generation)
+            && service::active_service_session().is_ok_and(|active| active == self.guard.proof)
+        {
             SERVICE_PROXY_OPERATIONS.start_guard(ServiceGuard {
-                generation: self.0,
-                ..Arc::unwrap_or_clone(self.1)
+                generation: self.generation,
+                ..Arc::unwrap_or_clone(self.guard)
             });
         }
     }
