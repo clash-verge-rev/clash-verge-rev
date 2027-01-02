@@ -70,12 +70,10 @@ export class TrafficDataSampler {
   private compressedBuffer: ICompressedDataPoint[] = []
   private compressedHead = 0
   private compressionQueue: ITrafficDataPoint[] = []
-  private version = 0
 
   constructor(private config: ISamplingConfig) {}
 
   addDataPoint(point: ITrafficDataPoint) {
-    this.version++
     this.rawBuffer.push(point)
 
     const rawCutoff = Date.now() - this.config.rawDataMinutes * 60 * 1000
@@ -205,12 +203,7 @@ export class TrafficDataSampler {
     }
   }
 
-  getVersion(): number {
-    return this.version
-  }
-
   clear() {
-    this.version++
     this.rawBuffer = []
     this.rawHead = 0
     this.compressedBuffer = []

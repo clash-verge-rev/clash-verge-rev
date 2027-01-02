@@ -2,7 +2,7 @@ use crate::{
     config::PrfItem,
     utils::{dirs, help},
 };
-use clash_verge_config_render::{ChainItem, ChainType, SeqMap};
+use clash_verge_config_render::{ChainItem, ChainType};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -34,9 +34,9 @@ pub(crate) fn invalidate_chain_item(path: &Path) {
 }
 
 pub(super) async fn load_chain_item(item: &PrfItem) -> Option<Arc<ChainItem>> {
-    let itype = item.itype.as_ref()?.as_str();
-    let file = item.file.as_ref()?;
-    let path = dirs::app_profiles_dir().ok()?.join(file.as_str());
+    let itype = item.itype.as_deref()?;
+    let file = item.file.as_deref()?;
+    let path = dirs::app_profiles_dir().ok()?.join(file);
 
     let generation = CHAIN_CACHE.lock().generation;
     let meta = fs::metadata(&path).await.ok()?;
@@ -51,14 +51,9 @@ pub(super) async fn load_chain_item(item: &PrfItem) -> Option<Arc<ChainItem>> {
     let data = match itype {
         "script" => ChainType::Script(fs::read_to_string(&path).await.ok()?.into()),
         "merge" => ChainType::Merge(help::read_mapping(&path).await.ok()?),
-        "rules" | "proxies" | "groups" => {
-            let seq_map = help::read_yaml::<SeqMap>(&path).await.ok()?;
-            match itype {
-                "rules" => ChainType::Rules(seq_map),
-                "proxies" => ChainType::Proxies(seq_map),
-                _ => ChainType::Groups(seq_map),
-            }
-        }
+        "rules" => ChainType::Rules(help::read_yaml(&path).await.ok()?),
+        "proxies" => ChainType::Proxies(help::read_yaml(&path).await.ok()?),
+        "groups" => ChainType::Groups(help::read_yaml(&path).await.ok()?),
         _ => return None,
     };
     let loaded = Arc::new(ChainItem {

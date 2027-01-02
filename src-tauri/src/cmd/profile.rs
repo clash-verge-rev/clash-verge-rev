@@ -10,7 +10,7 @@ use crate::{
             PROFILE_WRITE_LOCK, append_profile, cleanup_profile_files, patch_profile_item, reorder_profiles,
             save_committed_profiles, save_profiles,
         },
-        read_profile_item_file,
+        read_optional_profile_file,
     },
     core::{CoreManager, handle, timer::Timer, tray::Tray, validate::ValidationOutcome},
     feat,
@@ -482,26 +482,14 @@ pub async fn read_profile_file(index: std::string::String) -> CmdResult<std::str
             .clone()
     };
 
-    if let Some(file) = file.as_ref() {
-        let path = dirs::app_profiles_dir()
-            .with_error_code("PROFILE_READ_FAILED")?
-            .join(file.as_str());
-        match tokio::fs::try_exists(&path).await {
-            Ok(true) => {}
-            Ok(false) => return Ok(std::string::String::new()),
-            Err(err) => {
-                return Err(coded_error(
-                    "PROFILE_READ_FAILED",
-                    format!("failed to check profile file \"{}\": {err}", path.display()),
-                ));
-            }
-        }
-    }
-
-    let data = read_profile_item_file(file.as_deref())
+    let file = file.ok_or_else(|| coded_error("PROFILE_READ_FAILED", "could not find the file"))?;
+    let path = dirs::app_profiles_dir()
+        .with_error_code("PROFILE_READ_FAILED")?
+        .join(file.as_str());
+    let data = read_optional_profile_file(&path)
         .await
         .with_error_code("PROFILE_READ_FAILED")?;
-    Ok(data.into())
+    Ok(data.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -528,18 +516,7 @@ mod tests {
     };
     use tokio::sync::Barrier;
 
-    struct CancellationProbe {
-        cancelled: Arc<AtomicBool>,
-        completed: Arc<AtomicBool>,
-    }
-
-    impl Drop for CancellationProbe {
-        fn drop(&mut self) {
-            if !self.completed.load(Ordering::Acquire) {
-                self.cancelled.store(true, Ordering::Release);
-            }
-        }
-    }
+    use crate::test_support::CancellationProbe;
 
     fn profile(uid: &str) -> PrfItem {
         PrfItem {

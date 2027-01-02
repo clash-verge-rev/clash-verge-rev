@@ -2,30 +2,13 @@ import {
   VerticalAlignBottomRounded,
   VerticalAlignTopRounded,
 } from '@mui/icons-material'
-import {
-  Box,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  List,
-  ListItem,
-  TextField,
-  styled,
-} from '@mui/material'
-import { useLockFn } from 'ahooks'
+import { Box, Button, List, TextField } from '@mui/material'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { BaseSearchBox, MonacoEditor } from '@/components/base'
 import { ProxyItem } from '@/components/profile/proxy-item'
-import { readProfileFile, saveProfileFile } from '@/services/cmds'
-import { mutate } from '@/services/mutate'
+import { readProfileFile } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
-import { useThemeMode } from '@/services/states'
-import type { MonacoEditorInstance } from '@/types/monaco'
-import { MONACO_FONT_FAMILY } from '@/utils/font-family'
 import parseUri from '@/utils/uri-parser'
 import {
   parseYamlSafe,
@@ -37,6 +20,8 @@ import {
 
 import { type GroupedVirtualItem, useGroupedItems } from './grouped-items'
 import { GroupedVirtualList } from './grouped-virtual-list'
+import { SequenceEditorDialog } from './sequence-editor-dialog'
+import { SequenceField as Item } from './sequence-field'
 import { useSequenceDraft } from './use-sequence-draft'
 
 interface Props {
@@ -73,29 +58,24 @@ export const ProxiesEditorViewer = ({ open, ...props }: Props) =>
 const ProxiesEditor = (props: Omit<Props, 'open'>) => {
   const { profileUid, property, onClose, onSave } = props
   const { t } = useTranslation()
-  const themeMode = useThemeMode()
-  const editorRef = useRef<MonacoEditorInstance | null>(null)
   const [match, setMatch] = useState(() => (_: string) => true)
   const [proxyUri, setProxyUri] = useState<string>('')
   const parseTimerRef = useRef<number | undefined>(undefined)
   const [parsing, setParsing] = useState(false)
 
   const [proxyList, setProxyList] = useState<ProxyRow[]>([])
+  const draft = useSequenceDraft<ProxyRow | string | null>(
+    property,
+    normalizeProxies,
+  )
   const {
-    prevData,
-    ready,
-    getDraftText,
-    handleVisualizationToggle,
-    visualization,
-    currData,
-    setCurrData,
     prependSeq,
     appendSeq,
     deleteSeq,
     setPrependSeq,
     setAppendSeq,
     setDeleteSeq,
-  } = useSequenceDraft<ProxyRow | string | null>(property, normalizeProxies)
+  } = draft
 
   const items = useGroupedItems(
     prependSeq,
@@ -209,185 +189,86 @@ const ProxiesEditor = (props: Omit<Props, 'open'>) => {
   useEffect(() => {
     return () => {
       window.clearTimeout(parseTimerRef.current)
-      editorRef.current?.dispose()
-      editorRef.current = null
     }
   }, [])
 
-  const handleSave = useLockFn(async () => {
-    try {
-      const nextData = getDraftText()
-      const result = await mutate(() => saveProfileFile(property, nextData), {
-        id: `save-profile-file:${property}`,
-        errorNotice: false,
-      })
-      if (!(result.ok && result.value === true)) {
-        onClose()
-        return
-      }
-      showNotice.success('shared.feedback.notifications.saved')
-      onSave?.(prevData, nextData)
-      onClose()
-    } catch (err) {
-      showNotice.error(err)
-    }
-  })
-
   return (
-    <Dialog
-      open
+    <SequenceEditorDialog
+      title={t('profiles.modals.proxiesEditor.title')}
+      property={property}
+      draft={draft}
+      parsing={parsing}
       onClose={onClose}
-      maxWidth="xl"
-      fullWidth
-      disableEnforceFocus={!visualization}
+      onSave={onSave}
     >
-      <DialogTitle>
-        {
-          <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-            {t('profiles.modals.proxiesEditor.title')}
-            <Box>
-              <Button
-                variant="contained"
-                size="small"
-                disabled={!ready || parsing}
-                onClick={handleVisualizationToggle}
-              >
-                {visualization
-                  ? t('shared.editorModes.advanced')
-                  : t('shared.editorModes.visualization')}
-              </Button>
-            </Box>
-          </Box>
-        }
-      </DialogTitle>
-
-      <DialogContent
-        sx={{ display: 'flex', width: 'auto', height: 'calc(100vh - 185px)' }}
-      >
-        {!ready ? null : visualization ? (
-          <>
-            <List
+      {() => (
+        <>
+          <List
+            sx={{
+              width: '50%',
+              padding: '0 10px',
+            }}
+          >
+            <Box
               sx={{
-                width: '50%',
-                padding: '0 10px',
+                height: 'calc(100% - 80px)',
+                overflowY: 'auto',
               }}
             >
-              <Box
-                sx={{
-                  height: 'calc(100% - 80px)',
-                  overflowY: 'auto',
+              <Item>
+                <TextField
+                  autoComplete="new-password"
+                  placeholder={t(
+                    'profiles.modals.proxiesEditor.placeholders.multiUri',
+                  )}
+                  fullWidth
+                  rows={9}
+                  multiline
+                  size="small"
+                  onChange={(e) => setProxyUri(e.target.value)}
+                />
+              </Item>
+            </Box>
+            <Item>
+              <Button
+                fullWidth
+                variant="contained"
+                disabled={parsing}
+                startIcon={<VerticalAlignTopRounded />}
+                onClick={() => {
+                  handleParseAsync((proxies) => {
+                    setPrependSeq((prev) => [...proxies, ...prev])
+                  })
                 }}
               >
-                <Item>
-                  <TextField
-                    autoComplete="new-password"
-                    placeholder={t(
-                      'profiles.modals.proxiesEditor.placeholders.multiUri',
-                    )}
-                    fullWidth
-                    rows={9}
-                    multiline
-                    size="small"
-                    onChange={(e) => setProxyUri(e.target.value)}
-                  />
-                </Item>
-              </Box>
-              <Item>
-                <Button
-                  fullWidth
-                  variant="contained"
-                  disabled={parsing}
-                  startIcon={<VerticalAlignTopRounded />}
-                  onClick={() => {
-                    handleParseAsync((proxies) => {
-                      setPrependSeq((prev) => [...proxies, ...prev])
-                    })
-                  }}
-                >
-                  {t('profiles.modals.proxiesEditor.actions.prepend')}
-                </Button>
-              </Item>
-              <Item>
-                <Button
-                  fullWidth
-                  variant="contained"
-                  disabled={parsing}
-                  startIcon={<VerticalAlignBottomRounded />}
-                  onClick={() => {
-                    handleParseAsync((proxies) => {
-                      setAppendSeq((prev) => [...prev, ...proxies])
-                    })
-                  }}
-                >
-                  {t('profiles.modals.proxiesEditor.actions.append')}
-                </Button>
-              </Item>
-            </List>
+                {t('profiles.modals.proxiesEditor.actions.prepend')}
+              </Button>
+            </Item>
+            <Item>
+              <Button
+                fullWidth
+                variant="contained"
+                disabled={parsing}
+                startIcon={<VerticalAlignBottomRounded />}
+                onClick={() => {
+                  handleParseAsync((proxies) => {
+                    setAppendSeq((prev) => [...prev, ...proxies])
+                  })
+                }}
+              >
+                {t('profiles.modals.proxiesEditor.actions.append')}
+              </Button>
+            </Item>
+          </List>
 
-            <List
-              sx={{
-                width: '50%',
-                padding: '0 10px',
-              }}
-            >
-              <BaseSearchBox onSearch={(match) => setMatch(() => match)} />
-              <GroupedVirtualList
-                items={items}
-                renderItem={renderItem}
-                onReorder={{ prepend: setPrependSeq, append: setAppendSeq }}
-                style={{ height: 'calc(100% - 24px)', marginTop: '8px' }}
-              />
-            </List>
-          </>
-        ) : (
-          <MonacoEditor
-            height="100%"
-            language="yaml"
-            value={currData}
-            theme={themeMode === 'light' ? 'light' : 'vs-dark'}
-            onMount={(editorInstance) => {
-              editorRef.current = editorInstance
-            }}
-            options={{
-              tabSize: 2,
-              minimap: {
-                enabled: document.documentElement.clientWidth >= 1500,
-              },
-              mouseWheelZoom: true,
-              quickSuggestions: {
-                strings: true,
-                comments: true,
-                other: true,
-              },
-              padding: {
-                top: 33,
-              },
-              fontFamily: MONACO_FONT_FAMILY,
-              fontLigatures: false,
-              smoothScrolling: true,
-            }}
-            onChange={(value) => setCurrData(value ?? '')}
+          <GroupedVirtualList
+            onSearch={(match) => setMatch(() => match)}
+            items={items}
+            renderItem={renderItem}
+            onReorder={{ prepend: setPrependSeq, append: setAppendSeq }}
           />
-        )}
-      </DialogContent>
-
-      <DialogActions>
-        <Button onClick={onClose} variant="outlined">
-          {t('shared.actions.cancel')}
-        </Button>
-
-        <Button
-          disabled={!ready || parsing}
-          onClick={handleSave}
-          variant="contained"
-        >
-          {t('shared.actions.save')}
-        </Button>
-      </DialogActions>
-    </Dialog>
+        </>
+      )}
+    </SequenceEditorDialog>
   )
 }
-
-const Item = styled(ListItem)(() => ({
-  padding: '5px 2px',
-}))

@@ -173,7 +173,7 @@ const IP_VERSIONS = [
   'ipv6-prefer',
 ] as const
 
-export function parseIpVersion(
+function parseIpVersion(
   value: string | undefined,
 ): (typeof IP_VERSIONS)[number] {
   return IP_VERSIONS.find((version) => version === value) ?? 'dual'
@@ -231,6 +231,35 @@ export function parseUrlLike(
     fragment: groups.fragment,
   }
   return result
+}
+
+export function applyHttpOrSocksOptions(
+  proxy: IProxyHttpConfig | IProxySocks5Config,
+  { auth, query }: UrlLikeParts,
+) {
+  if (auth) {
+    const decoded = safeDecodeURIComponent(auth) ?? auth
+    ;[proxy.username, proxy.password] = splitOnce(decoded, ':')
+  }
+
+  const params = parseQueryStringNormalized(query)
+  for (const [key, value] of Object.entries(params)) {
+    switch (key) {
+      case 'tls':
+      case 'skip-cert-verify':
+        proxy[key] = parseBoolOrPresence(value)
+        break
+      case 'fingerprint':
+        proxy.fingerprint = value
+        break
+      case 'udp':
+        if (proxy.type === 'socks5') proxy.udp = parseBoolOrPresence(value)
+        break
+      case 'ip-version':
+        proxy['ip-version'] = parseIpVersion(value)
+        break
+    }
+  }
 }
 
 const IPV4_REGEX = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/

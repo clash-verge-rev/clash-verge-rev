@@ -56,11 +56,17 @@ const DATE_FORMAT = 'YYYY-MM-DD_HH-mm-ss'
 const FILENAME_PATTERN = /\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}/
 
 type BackupSource = 'local' | 'webdav'
+type BackupAction = 'delete' | 'restore'
 type PendingConfirmation = {
-  action: 'delete' | 'restore'
+  action: BackupAction
   filename: string
   source: BackupSource
 } | null
+
+const backupCommands = {
+  delete: { local: deleteLocalBackup, webdav: deleteWebdavBackup },
+  restore: { local: restoreLocalBackup, webdav: restoreWebDavBackup },
+} satisfies Record<BackupAction, Record<BackupSource, typeof deleteLocalBackup>>
 
 interface BackupHistoryViewerProps {
   open: boolean
@@ -265,39 +271,20 @@ export const BackupHistoryViewer = ({
   const handleConfirmAction = useLockFn(async () => {
     if (!pendingConfirmation) return
     const { action, filename, source: actionSource } = pendingConfirmation
-    const actionIsLocal = actionSource === 'local'
+    const command = backupCommands[action][actionSource]
     setIsConfirming(true)
     if (action === 'restore') {
       setIsRestoring(true)
     }
     try {
+      await mutate(() => command(filename), {
+        id: `${action}-${actionSource}-backup`,
+        errorNotice: false,
+      })
+      setPendingConfirmation(null)
       if (action === 'delete') {
-        if (actionIsLocal) {
-          await mutate(() => deleteLocalBackup(filename), {
-            id: 'delete-local-backup',
-            errorNotice: false,
-          })
-        } else {
-          await mutate(() => deleteWebdavBackup(filename), {
-            id: 'delete-webdav-backup',
-            errorNotice: false,
-          })
-        }
-        setPendingConfirmation(null)
         await fetchRows()
       } else {
-        if (actionIsLocal) {
-          await mutate(() => restoreLocalBackup(filename), {
-            id: 'restore-local-backup',
-            errorNotice: false,
-          })
-        } else {
-          await mutate(() => restoreWebDavBackup(filename), {
-            id: 'restore-webdav-backup',
-            errorNotice: false,
-          })
-        }
-        setPendingConfirmation(null)
         showNotice.success('settings.modals.backup.messages.restoreSuccess')
         setIsRestarting(true)
         window.setTimeout(() => {

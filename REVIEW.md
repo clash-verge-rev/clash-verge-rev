@@ -17,8 +17,20 @@ Use [task routing](AGENTS.md#task-routing) to select the applicable contracts.
   and supported configurations before presenting it as a defect.
 - Prioritize correctness and user impact. Omit formatting already enforced by
   tools, personal style preferences, and speculative future requirements.
-  Suggest simplification only when a concrete duplicate state, side effect, or
-  unnecessary abstraction can be removed while preserving required behavior.
+
+## Reuse and duplication
+
+- Apply the [reuse rules](AGENTS.md#reuse-and-duplication) to new or changed
+  behavior. Check existing callers for the same decision or effect even when
+  names and syntax differ. For a new abstraction, identify its actual callers
+  and which decisions they can now maintain in one place.
+- Cite both locations for a duplication finding and trace a concrete input or
+  action through each. Identify the owner, the smallest safe reuse path and
+  differences to preserve, such as missing-file handling in delete and restore.
+- Request changes when a second implementation violates ownership, repeats
+  an effect or creates a concrete risk of inconsistent outcomes. Explain the
+  impact. Keep structural simplifications optional and omit findings based
+  on textual similarity alone.
 
 ## Comments
 

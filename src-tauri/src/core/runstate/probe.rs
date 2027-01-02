@@ -19,16 +19,18 @@ pub enum ServiceVersionCheck {
     CoreUnavailable(String),
 }
 
+impl ServiceVersionCheck {
+    pub(super) fn into_health(self) -> ServiceHealth {
+        match self {
+            Self::Ready => ServiceHealth::Ready,
+            Self::NeedsReinstall(_) => ServiceHealth::VersionMismatch,
+            Self::CoreUnavailable(reason) => ServiceHealth::Unavailable(reason),
+        }
+    }
+}
+
 /// Leads the Unavailable reason when the Service refused the approved core itself.
 pub const CORE_REJECTED_PREFIX: &str = "approved core was rejected: ";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CurrentServiceProbe {
-    Missing,
-    Ready,
-    VersionMismatch,
-    Unavailable,
-}
 
 /// Require the bundled Service version as well as a usable protocol.
 pub fn classify_service_version_reply(reply: &ServiceVersionReply) -> ServiceVersionCheck {
@@ -73,30 +75,13 @@ pub fn classify_service_version_reply(reply: &ServiceVersionReply) -> ServiceVer
     ))
 }
 
-pub fn probe_outcome(reply: &ServiceVersionReply) -> CurrentServiceProbe {
-    match classify_service_version_reply(reply) {
-        ServiceVersionCheck::Ready => CurrentServiceProbe::Ready,
-        ServiceVersionCheck::NeedsReinstall(_) => CurrentServiceProbe::VersionMismatch,
-        ServiceVersionCheck::CoreUnavailable(_) => CurrentServiceProbe::Unavailable,
-    }
-}
-
-/// Combine a live probe with platform installation evidence into a health verdict.
-///
-/// The `has_install_marker` case matters: a Service registered with the platform that does
-/// not answer is broken, not absent, so it needs reinstalling rather than installing.
-/// `unavailable_reason` is only consulted for [`CurrentServiceProbe::Unavailable`].
-pub fn classify_service_health(
-    current: CurrentServiceProbe,
-    has_install_marker: bool,
-    unavailable_reason: &str,
-) -> ServiceHealth {
-    match current {
-        CurrentServiceProbe::Ready => ServiceHealth::Ready,
-        CurrentServiceProbe::VersionMismatch => ServiceHealth::VersionMismatch,
-        CurrentServiceProbe::Unavailable => ServiceHealth::Unavailable(unavailable_reason.to_owned()),
-        CurrentServiceProbe::Missing if has_install_marker => ServiceHealth::VersionMismatch,
-        CurrentServiceProbe::Missing => ServiceHealth::NotInstalled,
+#[cfg(test)]
+pub(super) fn ready_reply() -> ServiceVersionReply {
+    ServiceVersionReply {
+        code: 0,
+        message: "ok".to_owned(),
+        protocol: Some(ProtocolInfo::current()),
+        core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
     }
 }
 
@@ -105,22 +90,11 @@ pub fn classify_service_health(
 mod tests {
     use super::*;
 
-    fn ready_reply() -> ServiceVersionReply {
-        ServiceVersionReply {
-            core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
-            code: 0,
-            message: "ok".to_owned(),
-            protocol: Some(ProtocolInfo::current()),
-        }
-    }
-
     #[test]
     fn a_compatible_reply_is_ready() {
-        assert_eq!(
-            classify_service_version_reply(&ready_reply()),
-            ServiceVersionCheck::Ready
-        );
-        assert_eq!(probe_outcome(&ready_reply()), CurrentServiceProbe::Ready);
+        let check = classify_service_version_reply(&ready_reply());
+        assert_eq!(check, ServiceVersionCheck::Ready);
+        assert_eq!(check.into_health(), ServiceHealth::Ready);
     }
 
     #[test]
@@ -131,39 +105,35 @@ mod tests {
             Some(clash_verge_service_ipc::CoreAvailability::DigestMismatch),
         ] {
             let reply = ServiceVersionReply { core, ..ready_reply() };
-            assert!(matches!(
-                classify_service_version_reply(&reply),
-                ServiceVersionCheck::CoreUnavailable(_)
-            ));
-            assert_eq!(probe_outcome(&reply), CurrentServiceProbe::Unavailable);
+            let check = classify_service_version_reply(&reply);
+            assert!(matches!(check, ServiceVersionCheck::CoreUnavailable(_)));
+            assert!(matches!(check.into_health(), ServiceHealth::Unavailable(_)));
         }
     }
 
     #[test]
     fn a_reply_without_protocol_information_needs_reinstall() {
         let reply = ServiceVersionReply {
-            core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
-            code: 0,
-            message: "ok".to_owned(),
             protocol: None,
+            ..ready_reply()
         };
-        let ServiceVersionCheck::NeedsReinstall(detail) = classify_service_version_reply(&reply) else {
+        let check = classify_service_version_reply(&reply);
+        let ServiceVersionCheck::NeedsReinstall(detail) = &check else {
             panic!("expected a reinstall verdict");
         };
         assert!(
             detail.contains("did not report protocol information"),
             "detail should explain the missing protocol: {detail}"
         );
-        assert_eq!(probe_outcome(&reply), CurrentServiceProbe::VersionMismatch);
+        assert_eq!(check.into_health(), ServiceHealth::VersionMismatch);
     }
 
     #[test]
     fn a_nonzero_code_needs_reinstall() {
         let reply = ServiceVersionReply {
-            core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
             code: 7,
             message: "nope".to_owned(),
-            protocol: Some(ProtocolInfo::current()),
+            ..ready_reply()
         };
         let ServiceVersionCheck::NeedsReinstall(detail) = classify_service_version_reply(&reply) else {
             panic!("expected a reinstall verdict");
@@ -176,16 +146,12 @@ mod tests {
         let mut info = ProtocolInfo::current();
         info.protocol.epoch = info.protocol.epoch.wrapping_add(1);
         let reply = ServiceVersionReply {
-            core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
-            code: 0,
-            message: "ok".to_owned(),
             protocol: Some(info),
+            ..ready_reply()
         };
-        assert!(matches!(
-            classify_service_version_reply(&reply),
-            ServiceVersionCheck::NeedsReinstall(_)
-        ));
-        assert_eq!(probe_outcome(&reply), CurrentServiceProbe::VersionMismatch);
+        let check = classify_service_version_reply(&reply);
+        assert!(matches!(check, ServiceVersionCheck::NeedsReinstall(_)));
+        assert_eq!(check.into_health(), ServiceHealth::VersionMismatch);
     }
 
     #[test]
@@ -197,10 +163,8 @@ mod tests {
         let mut info = ProtocolInfo::current();
         info.protocol.revision = revision;
         let reply = ServiceVersionReply {
-            core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
-            code: 0,
-            message: "ok".to_owned(),
             protocol: Some(info),
+            ..ready_reply()
         };
         assert!(matches!(
             classify_service_version_reply(&reply),
@@ -233,28 +197,6 @@ mod tests {
                     "detail should name the action that fixes it: {detail}"
                 );
             }
-        }
-    }
-
-    #[test]
-    fn an_unreachable_service_keeps_the_reason() {
-        assert_eq!(
-            classify_service_health(CurrentServiceProbe::Unavailable, true, "socket refused"),
-            ServiceHealth::Unavailable("socket refused".to_owned())
-        );
-    }
-
-    #[test]
-    fn a_live_probe_dominates_the_install_marker() {
-        for has_marker in [false, true] {
-            assert_eq!(
-                classify_service_health(CurrentServiceProbe::Ready, has_marker, ""),
-                ServiceHealth::Ready
-            );
-            assert_eq!(
-                classify_service_health(CurrentServiceProbe::VersionMismatch, has_marker, ""),
-                ServiceHealth::VersionMismatch
-            );
         }
     }
 }

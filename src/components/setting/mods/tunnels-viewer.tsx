@@ -307,6 +307,12 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
     setDraftTunnels((prev) => prev.filter((_, i) => i !== index))
   }
 
+  const optionalSuffix = (
+    <span style={{ fontSize: '0.9rem', color: 'gray' }}>
+      {` (${t('settings.sections.clash.form.fields.tunnels.optional')})`}
+    </span>
+  )
+
   return (
     <BaseDialog
       open={open}
@@ -503,14 +509,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
                       {t(
                         'settings.sections.clash.form.fields.tunnels.proxyGroup',
                       )}
-                      <span style={{ fontSize: '0.9rem', color: 'gray' }}>
-                        {' '}
-                        (
-                        {t(
-                          'settings.sections.clash.form.fields.tunnels.optional',
-                        )}
-                        )
-                      </span>
+                      {optionalSuffix}
                     </>
                   }
                 />
@@ -567,14 +566,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
                       {t(
                         'settings.sections.clash.form.fields.tunnels.proxyNode',
                       )}
-                      <span style={{ fontSize: '0.9rem', color: 'gray' }}>
-                        {' '}
-                        (
-                        {t(
-                          'settings.sections.clash.form.fields.tunnels.optional',
-                        )}
-                        )
-                      </span>
+                      {optionalSuffix}
                     </>
                   }
                 />

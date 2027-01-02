@@ -6,39 +6,24 @@ import {
   Autocomplete,
   Box,
   Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   InputAdornment,
   List,
-  ListItem,
   ListItemText,
   TextField,
-  styled,
 } from '@mui/material'
-import { useLockFn } from 'ahooks'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
-import { BaseSearchBox, MonacoEditor, Switch } from '@/components/base'
+import { Switch } from '@/components/base'
 import { GroupItem } from '@/components/profile/group-item'
 import {
   builtinProxyPolicies,
   PROXY_POLICY_LABEL_KEYS,
 } from '@/components/profile/policy-labels'
-import {
-  getNetworkInterfaces,
-  readProfileFile,
-  saveProfileFile,
-} from '@/services/cmds'
-import { mutate } from '@/services/mutate'
+import { getNetworkInterfaces, readProfileFile } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
-import { useThemeMode } from '@/services/states'
 import type { TranslationKey } from '@/types/generated/i18n-keys'
-import type { MonacoEditorInstance } from '@/types/monaco'
-import { MONACO_FONT_FAMILY } from '@/utils/font-family'
 import {
   parseYamlSafe,
   isProfileRow,
@@ -50,6 +35,8 @@ import {
 
 import { type GroupedVirtualItem, useGroupedItems } from './grouped-items'
 import { GroupedVirtualList } from './grouped-virtual-list'
+import { SequenceEditorDialog } from './sequence-editor-dialog'
+import { SequenceField as Item } from './sequence-field'
 import { useSequenceDraft } from './use-sequence-draft'
 
 interface Props {
@@ -99,8 +86,6 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
         : value,
     [t],
   )
-  const themeMode = useThemeMode()
-  const editorRef = useRef<MonacoEditorInstance | null>(null)
   const [match, setMatch] = useState(() => (_: string) => true)
   const [interfaceNameList, setInterfaceNameList] = useState<string[]>([])
   const { control, ...formIns } = useForm<IProxyGroupConfig>({
@@ -119,21 +104,15 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
     groupNames: string[]
   }>({ proxyNames: [], groupNames: [] })
   const [proxyProviderList, setProxyProviderList] = useState<string[]>([])
+  const draft = useSequenceDraft<ProfileRow | null>(property, normalizeGroups)
   const {
-    prevData,
-    ready,
-    getDraftText,
-    handleVisualizationToggle,
-    visualization,
-    currData,
-    setCurrData,
     prependSeq,
     appendSeq,
     deleteSeq,
     setPrependSeq,
     setAppendSeq,
     setDeleteSeq,
-  } = useSequenceDraft<ProfileRow | null>(property, normalizeGroups)
+  } = draft
 
   const items = useGroupedItems(
     prependSeq,
@@ -243,13 +222,6 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
     Promise.all([loadProfile(), loadInterfaceNames()]).catch(showNotice.error)
   }, [fetchProxyPolicy, mergeUid, profileUid])
 
-  useEffect(() => {
-    return () => {
-      editorRef.current?.dispose()
-      editorRef.current = null
-    }
-  }, [])
-
   const validateGroup = () => {
     const group = formIns.getValues()
     if (group.name === '') {
@@ -257,670 +229,570 @@ const GroupsEditor = (props: Omit<Props, 'open'>) => {
     }
   }
 
-  const handleSave = useLockFn(async () => {
-    try {
-      const nextData = getDraftText()
-      const result = await mutate(() => saveProfileFile(property, nextData), {
-        id: `save-profile-file:${property}`,
-        errorNotice: false,
-      })
-      if (!(result.ok && result.value === true)) {
-        onClose()
-        return
-      }
-      showNotice.success('shared.feedback.notifications.saved')
-      onSave?.(prevData, nextData)
-      onClose()
-    } catch (err) {
-      showNotice.error(err)
-    }
-  })
-
   return (
-    <Dialog
-      open
+    <SequenceEditorDialog
+      title={t('profiles.modals.groupsEditor.title')}
+      property={property}
+      draft={draft}
       onClose={onClose}
-      maxWidth="xl"
-      fullWidth
-      disableEnforceFocus={!visualization}
+      onSave={onSave}
     >
-      <DialogTitle>
-        {
-          <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-            {t('profiles.modals.groupsEditor.title')}
-            <Box>
-              <Button
-                variant="contained"
-                size="small"
-                disabled={!ready}
-                onClick={handleVisualizationToggle}
-              >
-                {visualization
-                  ? t('shared.editorModes.advanced')
-                  : t('shared.editorModes.visualization')}
-              </Button>
-            </Box>
-          </Box>
-        }
-      </DialogTitle>
-
-      <DialogContent
-        sx={{ display: 'flex', width: 'auto', height: 'calc(100vh - 185px)' }}
-      >
-        {!ready ? null : visualization ? (
-          <>
-            <List
+      {() => (
+        <>
+          <List
+            sx={{
+              width: '50%',
+              padding: '0 10px',
+            }}
+          >
+            <Box
               sx={{
-                width: '50%',
-                padding: '0 10px',
+                height: 'calc(100% - 80px)',
+                overflowY: 'auto',
               }}
             >
-              <Box
-                sx={{
-                  height: 'calc(100% - 80px)',
-                  overflowY: 'auto',
+              <Controller
+                name="type"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t('profiles.modals.groupsEditor.fields.type')}
+                    />
+                    <Autocomplete
+                      size="small"
+                      sx={{ width: 'calc(100% - 150px)' }}
+                      options={[
+                        'select',
+                        'url-test',
+                        'fallback',
+                        'load-balance',
+                        'relay',
+                      ]}
+                      value={field.value}
+                      getOptionLabel={translateStrategy}
+                      renderOption={(props, option) => {
+                        const { key, ...optionProps } = props
+                        return (
+                          <li
+                            key={key}
+                            {...optionProps}
+                            title={translateStrategy(option)}
+                          >
+                            {translateStrategy(option)}
+                          </li>
+                        )
+                      }}
+                      onChange={(_, value) => {
+                        if (value) field.onChange(value)
+                      }}
+                      renderInput={(params) => <TextField {...params} />}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="name"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t('profiles.modals.groupsEditor.fields.name')}
+                    />
+                    <TextField
+                      autoComplete="new-password"
+                      size="small"
+                      sx={{ width: 'calc(100% - 150px)' }}
+                      {...field}
+                      error={field.value === ''}
+                      required={true}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="icon"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t('profiles.modals.groupsEditor.fields.icon')}
+                    />
+                    <TextField
+                      autoComplete="new-password"
+                      size="small"
+                      sx={{ width: 'calc(100% - 150px)' }}
+                      {...field}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="proxies"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t('profiles.modals.groupsEditor.fields.proxies')}
+                    />
+                    <Autocomplete
+                      size="small"
+                      sx={{
+                        width: 'calc(100% - 150px)',
+                      }}
+                      multiple
+                      options={proxyPolicyList}
+                      disableCloseOnSelect
+                      onChange={(_, value) => field.onChange(value)}
+                      renderInput={(params) => <TextField {...params} />}
+                      renderOption={(props, option) => {
+                        const { key, ...optionProps } = props
+                        return (
+                          <li
+                            key={key}
+                            {...optionProps}
+                            title={translatePolicy(option)}
+                          >
+                            {translatePolicy(option)}
+                          </li>
+                        )
+                      }}
+                      getOptionLabel={translatePolicy}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="use"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t(
+                        'profiles.modals.groupsEditor.fields.provider',
+                      )}
+                    />
+                    <Autocomplete
+                      size="small"
+                      sx={{ width: 'calc(100% - 150px)' }}
+                      multiple
+                      options={proxyProviderList}
+                      disableCloseOnSelect
+                      onChange={(_, value) => field.onChange(value)}
+                      renderInput={(params) => <TextField {...params} />}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="url"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t(
+                        'profiles.modals.groupsEditor.fields.healthCheckUrl',
+                      )}
+                    />
+                    <TextField
+                      autoComplete="new-password"
+                      placeholder="http://cp.cloudflare.com/generate_204"
+                      size="small"
+                      sx={{ width: 'calc(100% - 150px)' }}
+                      {...field}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="expected-status"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t(
+                        'profiles.modals.groupsEditor.fields.expectedStatus',
+                      )}
+                    />
+                    <TextField
+                      autoComplete="new-password"
+                      placeholder="*"
+                      size="small"
+                      sx={{ width: 'calc(100% - 150px)' }}
+                      onChange={(e) => {
+                        field.onChange(parseInt(e.target.value, 10))
+                      }}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="interval"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t(
+                        'profiles.modals.groupsEditor.fields.interval',
+                      )}
+                    />
+                    <TextField
+                      autoComplete="new-password"
+                      placeholder="300"
+                      type="number"
+                      size="small"
+                      sx={{ width: 'calc(100% - 150px)' }}
+                      onChange={(e) => {
+                        field.onChange(parseInt(e.target.value, 10))
+                      }}
+                      slotProps={{
+                        input: {
+                          endAdornment: (
+                            <InputAdornment position="end">
+                              {t('shared.units.seconds')}
+                            </InputAdornment>
+                          ),
+                        },
+                      }}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="timeout"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText primary={t('shared.labels.timeout')} />
+                    <TextField
+                      autoComplete="new-password"
+                      placeholder="5000"
+                      type="number"
+                      size="small"
+                      sx={{ width: 'calc(100% - 150px)' }}
+                      onChange={(e) => {
+                        field.onChange(parseInt(e.target.value, 10))
+                      }}
+                      slotProps={{
+                        input: {
+                          endAdornment: (
+                            <InputAdornment position="end">
+                              {t('shared.units.milliseconds')}
+                            </InputAdornment>
+                          ),
+                        },
+                      }}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="max-failed-times"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t(
+                        'profiles.modals.groupsEditor.fields.maxFailedTimes',
+                      )}
+                    />
+                    <TextField
+                      autoComplete="new-password"
+                      placeholder="5"
+                      type="number"
+                      size="small"
+                      sx={{ width: 'calc(100% - 150px)' }}
+                      onChange={(e) => {
+                        field.onChange(parseInt(e.target.value, 10))
+                      }}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="interface-name"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t(
+                        'profiles.modals.groupsEditor.fields.interfaceName',
+                      )}
+                    />
+                    <Autocomplete
+                      size="small"
+                      sx={{ width: 'calc(100% - 150px)' }}
+                      options={interfaceNameList}
+                      value={field.value}
+                      onChange={(_, value) => {
+                        if (value) field.onChange(value)
+                      }}
+                      renderInput={(params) => <TextField {...params} />}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="routing-mark"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t(
+                        'profiles.modals.groupsEditor.fields.routingMark',
+                      )}
+                    />
+                    <TextField
+                      autoComplete="new-password"
+                      type="number"
+                      size="small"
+                      sx={{ width: 'calc(100% - 150px)' }}
+                      onChange={(e) => {
+                        field.onChange(parseInt(e.target.value, 10))
+                      }}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="filter"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t('profiles.modals.groupsEditor.fields.filter')}
+                    />
+                    <TextField
+                      autoComplete="new-password"
+                      size="small"
+                      sx={{ width: 'calc(100% - 150px)' }}
+                      {...field}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="exclude-filter"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t(
+                        'profiles.modals.groupsEditor.fields.excludeFilter',
+                      )}
+                    />
+                    <TextField
+                      autoComplete="new-password"
+                      size="small"
+                      sx={{ width: 'calc(100% - 150px)' }}
+                      {...field}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="exclude-type"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t(
+                        'profiles.modals.groupsEditor.fields.excludeType',
+                      )}
+                    />
+                    <Autocomplete
+                      multiple
+                      options={[
+                        'Direct',
+                        'Reject',
+                        'RejectDrop',
+                        'Compatible',
+                        'Pass',
+                        'Dns',
+                        'Shadowsocks',
+                        'ShadowsocksR',
+                        'Snell',
+                        'Socks5',
+                        'Http',
+                        'Vmess',
+                        'Vless',
+                        'Trojan',
+                        'Hysteria',
+                        'Hysteria2',
+                        'WireGuard',
+                        'Tuic',
+                        'Mieru',
+                        'Masque',
+                        'AnyTLS',
+                        'Sudoku',
+                        'Relay',
+                        'Selector',
+                        'Fallback',
+                        'URLTest',
+                        'LoadBalance',
+                        'Ssh',
+                      ]}
+                      size="small"
+                      disableCloseOnSelect
+                      sx={{ width: 'calc(100% - 150px)' }}
+                      value={field.value?.split('|')}
+                      onChange={(_, value) => {
+                        field.onChange(value.join('|'))
+                      }}
+                      renderInput={(params) => <TextField {...params} />}
+                    />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="include-all"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t(
+                        'profiles.modals.groupsEditor.fields.includeAll',
+                      )}
+                    />
+                    <Switch checked={field.value} {...field} />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="include-all-proxies"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t(
+                        'profiles.modals.groupsEditor.fields.includeAllProxies',
+                      )}
+                    />
+                    <Switch checked={field.value} {...field} />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="include-all-providers"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t(
+                        'profiles.modals.groupsEditor.fields.includeAllProviders',
+                      )}
+                    />
+                    <Switch checked={field.value} {...field} />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="lazy"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t('profiles.modals.groupsEditor.toggles.lazy')}
+                    />
+                    <Switch checked={field.value} {...field} />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="disable-udp"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t(
+                        'profiles.modals.groupsEditor.toggles.disableUdp',
+                      )}
+                    />
+                    <Switch checked={field.value} {...field} />
+                  </Item>
+                )}
+              />
+              <Controller
+                name="hidden"
+                control={control}
+                render={({ field }) => (
+                  <Item>
+                    <ListItemText
+                      primary={t('profiles.modals.groupsEditor.toggles.hidden')}
+                    />
+                    <Switch checked={field.value} {...field} />
+                  </Item>
+                )}
+              />
+            </Box>
+            <Item>
+              <Button
+                fullWidth
+                variant="contained"
+                startIcon={<VerticalAlignTopRounded />}
+                onClick={() => {
+                  try {
+                    validateGroup()
+                    const values = formIns.getValues()
+                    for (const item of [...prependSeq, ...groupList]) {
+                      if (item?.name === values.name) {
+                        throw new Error(
+                          t('profiles.modals.groupsEditor.errors.nameExists'),
+                        )
+                      }
+                    }
+                    setPrependSeq((prev) =>
+                      prev.some((v) => v?.name === values.name)
+                        ? prev
+                        : [values, ...prev],
+                    )
+                  } catch (err) {
+                    showNotice.error(err)
+                  }
                 }}
               >
-                <Controller
-                  name="type"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t('profiles.modals.groupsEditor.fields.type')}
-                      />
-                      <Autocomplete
-                        size="small"
-                        sx={{ width: 'calc(100% - 150px)' }}
-                        options={[
-                          'select',
-                          'url-test',
-                          'fallback',
-                          'load-balance',
-                          'relay',
-                        ]}
-                        value={field.value}
-                        getOptionLabel={translateStrategy}
-                        renderOption={(props, option) => {
-                          const { key, ...optionProps } = props
-                          return (
-                            <li
-                              key={key}
-                              {...optionProps}
-                              title={translateStrategy(option)}
-                            >
-                              {translateStrategy(option)}
-                            </li>
-                          )
-                        }}
-                        onChange={(_, value) => {
-                          if (value) field.onChange(value)
-                        }}
-                        renderInput={(params) => <TextField {...params} />}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="name"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t('profiles.modals.groupsEditor.fields.name')}
-                      />
-                      <TextField
-                        autoComplete="new-password"
-                        size="small"
-                        sx={{ width: 'calc(100% - 150px)' }}
-                        {...field}
-                        error={field.value === ''}
-                        required={true}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="icon"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t('profiles.modals.groupsEditor.fields.icon')}
-                      />
-                      <TextField
-                        autoComplete="new-password"
-                        size="small"
-                        sx={{ width: 'calc(100% - 150px)' }}
-                        {...field}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="proxies"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.fields.proxies',
-                        )}
-                      />
-                      <Autocomplete
-                        size="small"
-                        sx={{
-                          width: 'calc(100% - 150px)',
-                        }}
-                        multiple
-                        options={proxyPolicyList}
-                        disableCloseOnSelect
-                        onChange={(_, value) => field.onChange(value)}
-                        renderInput={(params) => <TextField {...params} />}
-                        renderOption={(props, option) => {
-                          const { key, ...optionProps } = props
-                          return (
-                            <li
-                              key={key}
-                              {...optionProps}
-                              title={translatePolicy(option)}
-                            >
-                              {translatePolicy(option)}
-                            </li>
-                          )
-                        }}
-                        getOptionLabel={translatePolicy}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="use"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.fields.provider',
-                        )}
-                      />
-                      <Autocomplete
-                        size="small"
-                        sx={{ width: 'calc(100% - 150px)' }}
-                        multiple
-                        options={proxyProviderList}
-                        disableCloseOnSelect
-                        onChange={(_, value) => field.onChange(value)}
-                        renderInput={(params) => <TextField {...params} />}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="url"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.fields.healthCheckUrl',
-                        )}
-                      />
-                      <TextField
-                        autoComplete="new-password"
-                        placeholder="http://cp.cloudflare.com/generate_204"
-                        size="small"
-                        sx={{ width: 'calc(100% - 150px)' }}
-                        {...field}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="expected-status"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.fields.expectedStatus',
-                        )}
-                      />
-                      <TextField
-                        autoComplete="new-password"
-                        placeholder="*"
-                        size="small"
-                        sx={{ width: 'calc(100% - 150px)' }}
-                        onChange={(e) => {
-                          field.onChange(parseInt(e.target.value, 10))
-                        }}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="interval"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.fields.interval',
-                        )}
-                      />
-                      <TextField
-                        autoComplete="new-password"
-                        placeholder="300"
-                        type="number"
-                        size="small"
-                        sx={{ width: 'calc(100% - 150px)' }}
-                        onChange={(e) => {
-                          field.onChange(parseInt(e.target.value, 10))
-                        }}
-                        slotProps={{
-                          input: {
-                            endAdornment: (
-                              <InputAdornment position="end">
-                                {t('shared.units.seconds')}
-                              </InputAdornment>
-                            ),
-                          },
-                        }}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="timeout"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText primary={t('shared.labels.timeout')} />
-                      <TextField
-                        autoComplete="new-password"
-                        placeholder="5000"
-                        type="number"
-                        size="small"
-                        sx={{ width: 'calc(100% - 150px)' }}
-                        onChange={(e) => {
-                          field.onChange(parseInt(e.target.value, 10))
-                        }}
-                        slotProps={{
-                          input: {
-                            endAdornment: (
-                              <InputAdornment position="end">
-                                {t('shared.units.milliseconds')}
-                              </InputAdornment>
-                            ),
-                          },
-                        }}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="max-failed-times"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.fields.maxFailedTimes',
-                        )}
-                      />
-                      <TextField
-                        autoComplete="new-password"
-                        placeholder="5"
-                        type="number"
-                        size="small"
-                        sx={{ width: 'calc(100% - 150px)' }}
-                        onChange={(e) => {
-                          field.onChange(parseInt(e.target.value, 10))
-                        }}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="interface-name"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.fields.interfaceName',
-                        )}
-                      />
-                      <Autocomplete
-                        size="small"
-                        sx={{ width: 'calc(100% - 150px)' }}
-                        options={interfaceNameList}
-                        value={field.value}
-                        onChange={(_, value) => {
-                          if (value) field.onChange(value)
-                        }}
-                        renderInput={(params) => <TextField {...params} />}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="routing-mark"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.fields.routingMark',
-                        )}
-                      />
-                      <TextField
-                        autoComplete="new-password"
-                        type="number"
-                        size="small"
-                        sx={{ width: 'calc(100% - 150px)' }}
-                        onChange={(e) => {
-                          field.onChange(parseInt(e.target.value, 10))
-                        }}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="filter"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.fields.filter',
-                        )}
-                      />
-                      <TextField
-                        autoComplete="new-password"
-                        size="small"
-                        sx={{ width: 'calc(100% - 150px)' }}
-                        {...field}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="exclude-filter"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.fields.excludeFilter',
-                        )}
-                      />
-                      <TextField
-                        autoComplete="new-password"
-                        size="small"
-                        sx={{ width: 'calc(100% - 150px)' }}
-                        {...field}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="exclude-type"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.fields.excludeType',
-                        )}
-                      />
-                      <Autocomplete
-                        multiple
-                        options={[
-                          'Direct',
-                          'Reject',
-                          'RejectDrop',
-                          'Compatible',
-                          'Pass',
-                          'Dns',
-                          'Shadowsocks',
-                          'ShadowsocksR',
-                          'Snell',
-                          'Socks5',
-                          'Http',
-                          'Vmess',
-                          'Vless',
-                          'Trojan',
-                          'Hysteria',
-                          'Hysteria2',
-                          'WireGuard',
-                          'Tuic',
-                          'Mieru',
-                          'Masque',
-                          'AnyTLS',
-                          'Sudoku',
-                          'Relay',
-                          'Selector',
-                          'Fallback',
-                          'URLTest',
-                          'LoadBalance',
-                          'Ssh',
-                        ]}
-                        size="small"
-                        disableCloseOnSelect
-                        sx={{ width: 'calc(100% - 150px)' }}
-                        value={field.value?.split('|')}
-                        onChange={(_, value) => {
-                          field.onChange(value.join('|'))
-                        }}
-                        renderInput={(params) => <TextField {...params} />}
-                      />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="include-all"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.fields.includeAll',
-                        )}
-                      />
-                      <Switch checked={field.value} {...field} />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="include-all-proxies"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.fields.includeAllProxies',
-                        )}
-                      />
-                      <Switch checked={field.value} {...field} />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="include-all-providers"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.fields.includeAllProviders',
-                        )}
-                      />
-                      <Switch checked={field.value} {...field} />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="lazy"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t('profiles.modals.groupsEditor.toggles.lazy')}
-                      />
-                      <Switch checked={field.value} {...field} />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="disable-udp"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.toggles.disableUdp',
-                        )}
-                      />
-                      <Switch checked={field.value} {...field} />
-                    </Item>
-                  )}
-                />
-                <Controller
-                  name="hidden"
-                  control={control}
-                  render={({ field }) => (
-                    <Item>
-                      <ListItemText
-                        primary={t(
-                          'profiles.modals.groupsEditor.toggles.hidden',
-                        )}
-                      />
-                      <Switch checked={field.value} {...field} />
-                    </Item>
-                  )}
-                />
-              </Box>
-              <Item>
-                <Button
-                  fullWidth
-                  variant="contained"
-                  startIcon={<VerticalAlignTopRounded />}
-                  onClick={() => {
-                    try {
-                      validateGroup()
-                      const values = formIns.getValues()
-                      for (const item of [...prependSeq, ...groupList]) {
-                        if (item?.name === values.name) {
-                          throw new Error(
-                            t('profiles.modals.groupsEditor.errors.nameExists'),
-                          )
-                        }
+                {t('profiles.modals.groupsEditor.actions.prepend')}
+              </Button>
+            </Item>
+            <Item>
+              <Button
+                fullWidth
+                variant="contained"
+                startIcon={<VerticalAlignBottomRounded />}
+                onClick={() => {
+                  try {
+                    validateGroup()
+                    const values = formIns.getValues()
+                    for (const item of [...appendSeq, ...groupList]) {
+                      if (item?.name === values.name) {
+                        throw new Error(
+                          t('profiles.modals.groupsEditor.errors.nameExists'),
+                        )
                       }
-                      setPrependSeq((prev) =>
-                        prev.some((v) => v?.name === values.name)
-                          ? prev
-                          : [values, ...prev],
-                      )
-                    } catch (err) {
-                      showNotice.error(err)
                     }
-                  }}
-                >
-                  {t('profiles.modals.groupsEditor.actions.prepend')}
-                </Button>
-              </Item>
-              <Item>
-                <Button
-                  fullWidth
-                  variant="contained"
-                  startIcon={<VerticalAlignBottomRounded />}
-                  onClick={() => {
-                    try {
-                      validateGroup()
-                      const values = formIns.getValues()
-                      for (const item of [...appendSeq, ...groupList]) {
-                        if (item?.name === values.name) {
-                          throw new Error(
-                            t('profiles.modals.groupsEditor.errors.nameExists'),
-                          )
-                        }
-                      }
-                      setAppendSeq((prev) =>
-                        prev.some((v) => v?.name === values.name)
-                          ? prev
-                          : [...prev, values],
-                      )
-                    } catch (err) {
-                      showNotice.error(err)
-                    }
-                  }}
-                >
-                  {t('profiles.modals.groupsEditor.actions.append')}
-                </Button>
-              </Item>
-            </List>
+                    setAppendSeq((prev) =>
+                      prev.some((v) => v?.name === values.name)
+                        ? prev
+                        : [...prev, values],
+                    )
+                  } catch (err) {
+                    showNotice.error(err)
+                  }
+                }}
+              >
+                {t('profiles.modals.groupsEditor.actions.append')}
+              </Button>
+            </Item>
+          </List>
 
-            <List
-              sx={{
-                width: '50%',
-                padding: '0 10px',
-              }}
-            >
-              <BaseSearchBox onSearch={(match) => setMatch(() => match)} />
-              <GroupedVirtualList
-                items={items}
-                renderItem={renderItem}
-                onReorder={{ prepend: setPrependSeq, append: setAppendSeq }}
-                style={{ height: 'calc(100% - 24px)', marginTop: '8px' }}
-              />
-            </List>
-          </>
-        ) : (
-          <MonacoEditor
-            height="100%"
-            language="yaml"
-            value={currData}
-            theme={themeMode === 'light' ? 'light' : 'vs-dark'}
-            onMount={(editorInstance) => {
-              editorRef.current = editorInstance
-            }}
-            options={{
-              tabSize: 2,
-              minimap: {
-                enabled: document.documentElement.clientWidth >= 1500,
-              },
-              mouseWheelZoom: true,
-              quickSuggestions: {
-                strings: true,
-                comments: true,
-                other: true,
-              },
-              padding: {
-                top: 33,
-              },
-              fontFamily: MONACO_FONT_FAMILY,
-              fontLigatures: false,
-              smoothScrolling: true,
-            }}
-            onChange={(value) => setCurrData(value ?? '')}
+          <GroupedVirtualList
+            onSearch={(match) => setMatch(() => match)}
+            items={items}
+            renderItem={renderItem}
+            onReorder={{ prepend: setPrependSeq, append: setAppendSeq }}
           />
-        )}
-      </DialogContent>
-
-      <DialogActions>
-        <Button onClick={onClose} variant="outlined">
-          {t('shared.actions.cancel')}
-        </Button>
-
-        <Button disabled={!ready} onClick={handleSave} variant="contained">
-          {t('shared.actions.save')}
-        </Button>
-      </DialogActions>
-    </Dialog>
+        </>
+      )}
+    </SequenceEditorDialog>
   )
 }
-
-const Item = styled(ListItem)(() => ({
-  padding: '5px 2px',
-}))

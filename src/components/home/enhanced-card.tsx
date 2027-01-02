@@ -7,23 +7,10 @@ interface EnhancedCardProps {
   action?: ReactNode
   children: ReactNode
   iconColor?: 'primary' | 'secondary' | 'error' | 'warning' | 'info' | 'success'
-  minHeight?: number | string
-  noContentPadding?: boolean
 }
 
 export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
-  (
-    {
-      title,
-      icon,
-      action,
-      children,
-      iconColor = 'primary',
-      minHeight,
-      noContentPadding = false,
-    },
-    ref,
-  ) => {
+  ({ title, icon, action, children, iconColor = 'primary' }, ref) => {
     const theme = useTheme()
     const isDark = theme.palette.mode === 'dark'
 
@@ -108,8 +95,7 @@ export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
             flex: 1,
             display: 'flex',
             flexDirection: 'column',
-            p: noContentPadding ? 0 : 2,
-            ...(minHeight && { minHeight }),
+            p: 2,
           }}
         >
           {children}

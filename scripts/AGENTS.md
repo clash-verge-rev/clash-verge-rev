@@ -4,6 +4,15 @@ Group scripts by domain. Reserve `lib/` for cross-domain helpers. Preserve
 package commands on moves; update workflows, sparse checkouts, imports and
 generated headers together.
 
+## Shared automation
+
+- Check sibling entry points before adding build, release or validation logic.
+  Keep shared rules such as asset selection and version parsing in the owning
+  domain. Pass variant inputs from each entry point.
+- Keep workflow and hook wrappers thin. Reuse the same script for local and
+  CI decisions, preserving exit codes and the distinction between skipped,
+  failed and successful checks.
+
 ## Adding a validation scope
 
 - Plan checks deterministically in `checks/<domain>.mjs`, separate from

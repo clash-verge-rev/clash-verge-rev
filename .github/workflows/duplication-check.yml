@@ -1,0 +1,42 @@
+name: Duplication check
+
+on:
+  workflow_call:
+    inputs:
+      scope:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  duplication:
+    name: ${{ inputs.scope }} duplication
+    if: >-
+      github.event.pull_request.user.type != 'Bot' &&
+      !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          run_install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26.15.1'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - if: inputs.scope == 'frontend'
+        run: node --test scripts/checks/duplication.test.mjs
+      - name: Report potential duplication
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SCOPE: ${{ inputs.scope }}
+        shell: bash
+        run: |
+          git merge-base --is-ancestor "$BASE" HEAD
+          pnpm --silent dup:check --scope "$SCOPE" --base "$BASE" | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"

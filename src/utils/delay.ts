@@ -44,10 +44,8 @@ export const compareByDelay = (
   b: number,
   timeout: number = DEFAULT_DELAY_TIMEOUT,
 ): number => {
-  const [aState, bState] = [
-    classifyDelay(a, timeout),
-    classifyDelay(b, timeout),
-  ]
+  const aState = classifyDelay(a, timeout)
+  const bState = classifyDelay(b, timeout)
   const rankDifference = rankOf(aState) - rankOf(bState)
   if (rankDifference !== 0) return rankDifference
 

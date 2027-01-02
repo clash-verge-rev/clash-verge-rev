@@ -143,13 +143,12 @@ async fn apply_merge_and_script<Fut: Future<Output = ScriptOutcome> + Send>(
         profile_keys.extend(lowercase_config_keys(merge));
         let before = authoritative.current(&config);
         config = use_merge(merge.clone(), config);
-        let notes: ResultLog = authoritative
-            .overridden(&before, &authoritative.current(&config))
-            .into_iter()
-            .map(discarded_note)
-            .collect();
-        if !notes.is_empty() {
-            chain_logs.entry(merge_item.uid.clone()).or_default().extend(notes);
+        let discarded = authoritative.overridden(&before, &config);
+        if !discarded.is_empty() {
+            chain_logs
+                .entry(merge_item.uid.clone())
+                .or_default()
+                .extend(discarded.into_iter().map(discarded_note));
         }
     }
 
@@ -159,12 +158,8 @@ async fn apply_merge_and_script<Fut: Future<Output = ScriptOutcome> + Send>(
             use_script(script.clone(), config, profile_name.into(), execute_script).await;
         profile_keys.extend(changed_keys);
         config = res_config;
-        logs.extend(
-            authoritative
-                .overridden(&before, &authoritative.current(&config))
-                .into_iter()
-                .map(discarded_note),
-        );
+        let discarded = authoritative.overridden(&before, &config);
+        logs.extend(discarded.into_iter().map(discarded_note));
         chain_logs.insert(script_item.uid.clone(), logs);
     }
 
@@ -276,13 +271,9 @@ impl AuthoritativeFields {
     }
 
     fn enforce(self, config: Mapping) -> Mapping {
-        let config = enforce_control_plane(config, self.control_plane);
-        let mut config = enforce_tun(config, self.tun);
-        if !self.dns.is_empty() {
-            let mut dns = take_mapping(&mut config, "dns");
-            dns.extend(self.dns);
-            config.insert("dns".into(), dns.into());
-        }
+        let mut config = enforce_control_plane(config, self.control_plane);
+        overlay_mapping(&mut config, "tun", self.tun);
+        overlay_mapping(&mut config, "dns", self.dns);
         if let Some(hosts) = self.hosts {
             config.insert("hosts".into(), hosts);
         }
@@ -312,7 +303,8 @@ impl AuthoritativeFields {
     }
 
     /// Owned keys an override moved off the app value; `enforce` discards those writes.
-    fn overridden(&self, before: &FieldFingerprints, after: &FieldFingerprints) -> Vec<String> {
+    fn overridden(&self, before: &FieldFingerprints, config: &Mapping) -> Vec<String> {
+        let after = self.current(config);
         let mut keys = Vec::new();
         for (index, &key) in CONTROL_PLANE_KEYS.iter().enumerate() {
             if before.control_plane[index] != after.control_plane[index]
@@ -394,14 +386,13 @@ fn snapshot_tun(config: &Mapping, gui_tun_keys: &[Value]) -> Mapping {
     snapshot
 }
 
-fn enforce_tun(mut config: Mapping, snapshot: Mapping) -> Mapping {
+fn overlay_mapping(config: &mut Mapping, key: &str, snapshot: Mapping) {
     if snapshot.is_empty() {
-        return config;
+        return;
     }
-    let mut tun = take_mapping(&mut config, "tun");
-    tun.extend(snapshot);
-    config.insert(Value::from("tun"), Value::Mapping(tun));
-    config
+    let mut section = take_mapping(config, key);
+    section.extend(snapshot);
+    config.insert(key.into(), section.into());
 }
 
 fn is_loopback_bind_address(addr: &str) -> bool {
@@ -597,32 +588,23 @@ fn cleanup_proxy_groups(mut config: Mapping) -> Mapping {
     // built-in proxies docs: https://wiki.metacubex.one/config/proxies/built-in
     const BUILTIN_POLICIES: &[&str] = &["DIRECT", "REJECT", "REJECT-DROP", "PASS", "PASS-RULE"];
 
-    let proxy_names = config
+    let mut allowed_names = config
         .get("proxies")
-        .and_then(|v| v.as_sequence())
+        .and_then(Value::as_sequence)
         .map_or_default(|seq| {
             seq.iter()
-                .filter_map(|item| match item {
-                    Value::Mapping(map) => map.get("name").and_then(Value::as_str).map(Into::into),
-                    Value::String(name) => Some(name.as_str().into()),
-                    _ => None,
-                })
+                .filter_map(seq::proxy_name)
+                .map(String::from)
                 .collect::<HashSet<String>>()
         });
 
-    let group_names = config
-        .get("proxy-groups")
-        .and_then(|v| v.as_sequence())
-        .map_or_default(|seq| {
-            seq.iter()
-                .filter_map(|item| {
-                    item.as_mapping()
-                        .and_then(|map| map.get("name"))
-                        .and_then(Value::as_str)
-                        .map(std::convert::Into::into)
-                })
-                .collect::<HashSet<String>>()
-        });
+    if let Some(groups) = config.get("proxy-groups").and_then(Value::as_sequence) {
+        allowed_names.extend(
+            groups
+                .iter()
+                .filter_map(|item| item.as_mapping()?.get("name")?.as_str().map(String::from)),
+        );
+    }
 
     let provider_names = config
         .get("proxy-providers")
@@ -634,8 +616,6 @@ fn cleanup_proxy_groups(mut config: Mapping) -> Mapping {
                 .collect::<HashSet<String>>()
         });
 
-    let mut allowed_names = proxy_names;
-    allowed_names.extend(group_names);
     allowed_names.extend(provider_names.iter().cloned());
     allowed_names.extend(BUILTIN_POLICIES.iter().map(|p| (*p).into()));
 
@@ -644,22 +624,16 @@ fn cleanup_proxy_groups(mut config: Mapping) -> Mapping {
     };
 
     for group_map in groups.iter_mut().filter_map(Value::as_mapping_mut) {
-        let mut has_valid_provider = false;
-
         if let Some(Value::Sequence(uses)) = group_map.get_mut("use") {
-            uses.retain(|provider| {
-                let Value::String(name) = provider else {
-                    return false;
-                };
-                let exists = provider_names.contains(name.as_str());
-                has_valid_provider |= exists;
-                exists
-            });
+            uses.retain(|provider| matches!(provider, Value::String(name) if provider_names.contains(name.as_str())));
+            if !uses.is_empty() {
+                continue;
+            }
         }
 
         if let Some(Value::Sequence(proxies)) = group_map.get_mut("proxies") {
             proxies.retain(|proxy| match proxy {
-                Value::String(name) => allowed_names.contains(name.as_str()) || has_valid_provider,
+                Value::String(name) => allowed_names.contains(name.as_str()),
                 _ => true,
             });
         }
@@ -668,15 +642,16 @@ fn cleanup_proxy_groups(mut config: Mapping) -> Mapping {
     config
 }
 
+const fn is_fake_ip(mode: &str) -> bool {
+    mode.eq_ignore_ascii_case("fake-ip")
+}
+
 /// fake-ip + IPv6 缺少 `fake-ip-range6` 时补默认值，否则 AAAA 无法解析（#7373）。
 fn ensure_fake_ip_range6(dns: &mut Mapping) {
     use serde_yaml_ng::Value;
 
     let ipv6_enabled = dns.get("ipv6").and_then(|v| v.as_bool()).unwrap_or(false);
-    let is_fake_ip = dns
-        .get("enhanced-mode")
-        .and_then(|v| v.as_str())
-        .is_none_or(|m| m == "fake-ip");
+    let fake_ip = dns.get("enhanced-mode").and_then(Value::as_str).is_none_or(is_fake_ip);
 
     // Hand-edited YAML may leave the key present but empty.
     let range6_missing = dns
@@ -684,7 +659,7 @@ fn ensure_fake_ip_range6(dns: &mut Mapping) {
         .and_then(|v| v.as_str())
         .is_none_or(|s| s.trim().is_empty());
 
-    if ipv6_enabled && is_fake_ip && range6_missing {
+    if ipv6_enabled && fake_ip && range6_missing {
         dns.insert(Value::from("fake-ip-range6"), Value::from("2001:2::0/64"));
     }
 }
@@ -804,7 +779,7 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
         .await;
     }
 
-    let discarded_keys = authoritative.overridden(&authoritative.fingerprints, &authoritative.current(&config));
+    let discarded_keys = authoritative.overridden(&authoritative.fingerprints, &config);
     config = authoritative.enforce(config);
     #[cfg(target_os = "macos")]
     tun::apply_native_dns_default(&mut config);
@@ -967,6 +942,22 @@ mod use_tun_tests {
             dns.get(Value::from("fake-ip-range")),
             Some(&Value::from("198.18.0.1/16"))
         );
+    }
+
+    #[test]
+    fn mixed_case_fake_ip_gets_tun_dns_defaults_without_rewriting_the_mode() {
+        let config = mapping(&[
+            ("ipv6", Value::from(true)),
+            (
+                "dns",
+                Value::Mapping(mapping(&[("enhanced-mode", Value::from("Fake-IP"))])),
+            ),
+        ]);
+        let result = use_tun(config, true);
+        let dns = dns_of(&result).expect("dns should be present");
+        assert_eq!(dns["enhanced-mode"], Value::from("Fake-IP"));
+        assert_eq!(dns.get("enable"), Some(&Value::from(true)));
+        assert_eq!(dns.get("fake-ip-range6"), Some(&Value::from("2001:2::0/64")));
     }
 
     #[tokio::test]
@@ -1347,6 +1338,7 @@ mod tests {
         let native_default = cfg!(target_os = "macos").then_some("native");
         for (enable_tun, saved, merged, expected) in [
             (true, "{}", "tun: {enable: false}", native_default),
+            (true, "{}", "dns: {enhanced-mode: FAKE-IP}", native_default),
             (
                 true,
                 "tun: {dns-mode: ''}",

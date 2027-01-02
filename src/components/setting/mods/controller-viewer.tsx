@@ -155,87 +155,66 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
           />
         </ListItem>
 
-        <ListItem
-          data-setting-target="settings.sections.externalController.fields.address"
-          sx={{
-            padding: '5px 2px',
-            display: 'flex',
-            justifyContent: 'space-between',
-          }}
-        >
-          <ListItemText
-            primary={t('settings.sections.externalController.fields.address')}
-          />
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <TextField
-              size="small"
-              sx={{
-                width: 175,
-                opacity: enableController ? 1 : 0.5,
-                pointerEvents: enableController ? 'auto' : 'none',
-              }}
-              value={controller}
-              placeholder={t(
-                'settings.sections.externalController.placeholders.address',
-              )}
-              onChange={(e) => setController(e.target.value)}
-              disabled={isSaving || !enableController}
-            />
-            <Tooltip
-              title={t('settings.sections.externalController.tooltips.copy')}
-            >
-              <IconButton
+        {[
+          {
+            target:
+              'settings.sections.externalController.fields.address' as const,
+            placeholder: t(
+              'settings.sections.externalController.placeholders.address',
+            ),
+            value: controller,
+            setValue: setController,
+            copyType: 'controller',
+          },
+          {
+            target:
+              'settings.sections.externalController.fields.secret' as const,
+            placeholder: t(
+              'settings.sections.externalController.placeholders.secret',
+            ),
+            value: secret,
+            setValue: setSecret,
+            copyType: 'secret',
+          },
+        ].map(({ target, placeholder, value, setValue, copyType }) => (
+          <ListItem
+            key={target}
+            data-setting-target={target}
+            sx={{
+              padding: '5px 2px',
+              display: 'flex',
+              justifyContent: 'space-between',
+            }}
+          >
+            <ListItemText primary={t(target)} />
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <TextField
                 size="small"
-                onClick={() => handleCopyToClipboard(controller, 'controller')}
-                color="primary"
+                sx={{
+                  width: 175,
+                  opacity: enableController ? 1 : 0.5,
+                  pointerEvents: enableController ? 'auto' : 'none',
+                }}
+                value={value}
+                placeholder={placeholder}
+                onChange={(e) => setValue(e.target.value)}
                 disabled={isSaving || !enableController}
+              />
+              <Tooltip
+                title={t('settings.sections.externalController.tooltips.copy')}
               >
-                <ContentCopy fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          </Box>
-        </ListItem>
-
-        <ListItem
-          data-setting-target="settings.sections.externalController.fields.secret"
-          sx={{
-            padding: '5px 2px',
-            display: 'flex',
-            justifyContent: 'space-between',
-          }}
-        >
-          <ListItemText
-            primary={t('settings.sections.externalController.fields.secret')}
-          />
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <TextField
-              size="small"
-              sx={{
-                width: 175,
-                opacity: enableController ? 1 : 0.5,
-                pointerEvents: enableController ? 'auto' : 'none',
-              }}
-              value={secret}
-              placeholder={t(
-                'settings.sections.externalController.placeholders.secret',
-              )}
-              onChange={(e) => setSecret(e.target.value)}
-              disabled={isSaving || !enableController}
-            />
-            <Tooltip
-              title={t('settings.sections.externalController.tooltips.copy')}
-            >
-              <IconButton
-                size="small"
-                onClick={() => handleCopyToClipboard(secret, 'secret')}
-                color="primary"
-                disabled={isSaving || !enableController}
-              >
-                <ContentCopy fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          </Box>
-        </ListItem>
+                <IconButton
+                  size="small"
+                  onClick={() => handleCopyToClipboard(value, copyType)}
+                  color="primary"
+                  disabled={isSaving || !enableController}
+                >
+                  <ContentCopy fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </Box>
+          </ListItem>
+        ))}
       </List>
 
       <Snackbar

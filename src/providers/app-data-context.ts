@@ -37,7 +37,6 @@ export interface RefreshersContextType {
   refreshProxy: () => Promise<unknown>
   refreshClashConfig: () => Promise<unknown>
   refreshRules: () => Promise<unknown>
-  refreshSysproxy: () => Promise<unknown>
   refreshRuleProviders: () => Promise<unknown>
   refreshAll: () => Promise<unknown>
 }

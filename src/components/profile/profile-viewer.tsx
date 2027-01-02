@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next'
 
 import { BaseDialog, Switch } from '@/components/base'
 import { useProfiles } from '@/hooks/use-profiles'
+import type { ProfileCreate } from '@/services/bindings'
 import { createProfile, patchProfile } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
@@ -125,87 +126,54 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
           self_proxy: form.option?.self_proxy,
         }
 
-        if (!isRemote) {
+        const saveProfile = (payload: ProfileCreate) => {
           if (openType === 'new') {
-            await mutate(() => createProfile(item, fileDataRef.current), {
+            return mutate(() => createProfile(payload, fileDataRef.current), {
               id: 'create-profile',
               errorNotice: false,
             })
-          } else {
-            if (!form.uid) {
-              throw new Error(
-                t('profiles.modals.profileForm.errors.uidMissing'),
-              )
-            }
-            await mutate(() => patchProfile(form.uid!, item), {
-              id: 'patch-profile',
-              errorNotice: false,
-            })
           }
-        } else {
-          try {
-            if (openType === 'new') {
-              await mutate(() => createProfile(item, fileDataRef.current), {
-                id: 'create-profile',
-                errorNotice: false,
-              })
-            } else {
-              if (!form.uid) {
-                throw new Error(
-                  t('profiles.modals.profileForm.errors.uidMissing'),
-                )
-              }
-              await mutate(() => patchProfile(form.uid!, item), {
+          if (!form.uid) {
+            throw new Error(t('profiles.modals.profileForm.errors.uidMissing'))
+          }
+          return mutate(() => patchProfile(form.uid!, payload), {
+            id: 'patch-profile',
+            errorNotice: false,
+          })
+        }
+
+        try {
+          await saveProfile(item)
+        } catch (err) {
+          if (!isRemote) throw err
+
+          showNotice.info(
+            'profiles.modals.profileForm.feedback.notifications.creationRetry',
+          )
+
+          const retryItem = {
+            ...item,
+            option: {
+              ...item.option,
+              with_proxy: false,
+              self_proxy: true,
+            },
+          }
+
+          await saveProfile(retryItem)
+          if (isUpdate) {
+            await mutate(
+              () => patchProfile(form.uid!, { option: originalOptions }),
+              {
                 id: 'patch-profile',
                 errorNotice: false,
-              })
-            }
-          } catch {
-            showNotice.info(
-              'profiles.modals.profileForm.feedback.notifications.creationRetry',
-            )
-
-            const retryItem = {
-              ...item,
-              option: {
-                ...item.option,
-                with_proxy: false,
-                self_proxy: true,
               },
-            }
-
-            if (openType === 'new') {
-              await mutate(
-                () => createProfile(retryItem, fileDataRef.current),
-                {
-                  id: 'create-profile',
-                  errorNotice: false,
-                },
-              )
-            } else {
-              if (!form.uid) {
-                throw new Error(
-                  t('profiles.modals.profileForm.errors.uidMissing'),
-                )
-              }
-              await mutate(() => patchProfile(form.uid!, retryItem), {
-                id: 'patch-profile',
-                errorNotice: false,
-              })
-
-              await mutate(
-                () => patchProfile(form.uid!, { option: originalOptions }),
-                {
-                  id: 'patch-profile',
-                  errorNotice: false,
-                },
-              )
-            }
-
-            showNotice.success(
-              'profiles.modals.profileForm.feedback.notifications.creationSuccess',
             )
           }
+
+          showNotice.success(
+            'profiles.modals.profileForm.feedback.notifications.creationSuccess',
+          )
         }
 
         setOpen(false)

@@ -27,11 +27,7 @@ async fn ensure_restart(manager: &CoreManager) -> Result<()> {
     Config::generate().await?;
     let previous = manager.current_core_readiness_generation();
     let result = manager.restart_core_during_config_update().await;
-    if result.is_ok()
-        || manager
-            .current_core_readiness_generation()
-            .is_some_and(|current| Some(current) != previous)
-    {
+    if manager.should_retain_runtime(previous, &result) {
         Config::runtime().await.apply();
     }
     result?;
@@ -97,11 +93,8 @@ async fn ensure_effect(
         }
         Effect::LogLevel => logger::Logger::global().update_log_level(patch.get_log_level())?,
         Effect::LogFile => {
-            logger::update_log_config(
-                patch.app_log_max_size.unwrap_or(128),
-                patch.app_log_max_count.unwrap_or(8),
-            )
-            .await?;
+            let (size_kb, count) = patch.log_file_limits();
+            logger::update_log_config(size_kb, count).await?;
         }
     }
     Ok(())
@@ -157,7 +150,7 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
         if runtime_changed {
             announce(Refresh::Clash);
             // The Core already loaded this runtime; restoring its file would only hide that state.
-            let runtime_path = crate::utils::dirs::app_home_dir()?.join(crate::constants::files::RUNTIME_CONFIG);
+            let runtime_path = crate::utils::dirs::runtime_config_path()?;
             snapshots.retain(|snapshot| snapshot.path != runtime_path);
         }
         let error = match restore_files(&snapshots).await {

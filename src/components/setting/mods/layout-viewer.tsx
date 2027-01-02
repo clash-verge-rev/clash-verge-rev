@@ -39,6 +39,12 @@ import { GuardState } from './guard-state'
 
 const OS = getSystem()
 
+const trayIconLabels = {
+  common: 'settings.components.verge.layout.fields.commonTrayIcon',
+  sysproxy: 'settings.components.verge.layout.fields.systemProxyTrayIcon',
+  tun: 'settings.components.verge.layout.fields.tunTrayIcon',
+} as const
+
 const clampHoverDelay = (value: number) => {
   if (!Number.isFinite(value)) {
     return DEFAULT_HOVER_DELAY
@@ -120,6 +126,67 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
   }
   const onChangeData = (patch: Partial<IVergeConfig>) => {
     mutateVerge((prev) => ({ ...prev, ...patch }))
+  }
+
+  function renderTrayIcon(name: keyof typeof trayIconLabels, iconPath: string) {
+    const label = trayIconLabels[name]
+    const field = `${name}_tray_icon` as const
+    const enabled = verge?.[field]
+
+    return (
+      <Item data-setting-target={label}>
+        <ListItemText primary={t(label)} />
+        <GuardState
+          value={enabled}
+          onCatch={onError}
+          onChange={(value) => onChangeData({ [field]: value })}
+          onGuard={(value) => patchVerge({ [field]: value })}
+        >
+          <Button
+            data-setting-target={
+              name === 'common'
+                ? 'settings.components.verge.basic.actions.browse'
+                : undefined
+            }
+            variant="outlined"
+            size="small"
+            startIcon={
+              enabled &&
+              iconPath && <img height="20px" src={convertFileSrc(iconPath)} />
+            }
+            onClick={async () => {
+              if (!enabled) {
+                const selected = await openDialog({
+                  directory: false,
+                  multiple: false,
+                  filters: [
+                    {
+                      name:
+                        name === 'tun' ? 'Tun Icon Image' : 'Tray Icon Image',
+                      extensions: ['png', 'ico'],
+                    },
+                  ],
+                })
+                if (!selected) return
+
+                await mutate(() => copyIconFile(selected, name), {
+                  id: `copy-icon:${name}`,
+                })
+                await initIconPath()
+              }
+
+              const patch = { [field]: !enabled }
+              onChangeData(patch)
+              patchVerge(patch).catch(onError)
+            }}
+          >
+            {enabled
+              ? t('shared.actions.clear')
+              : t('settings.components.verge.basic.actions.browse')}
+          </Button>
+        </GuardState>
+      </Item>
+    )
   }
 
   return (
@@ -494,166 +561,9 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
           </GuardState>
         </Item>
 
-        <Item data-setting-target="settings.components.verge.layout.fields.commonTrayIcon">
-          <ListItemText
-            primary={t(
-              'settings.components.verge.layout.fields.commonTrayIcon',
-            )}
-          />
-          <GuardState
-            value={verge?.common_tray_icon}
-            onCatch={onError}
-            onChange={(e) => onChangeData({ common_tray_icon: e })}
-            onGuard={(e) => patchVerge({ common_tray_icon: e })}
-          >
-            <Button
-              data-setting-target="settings.components.verge.basic.actions.browse"
-              variant="outlined"
-              size="small"
-              startIcon={
-                verge?.common_tray_icon &&
-                commonIcon && (
-                  <img height="20px" src={convertFileSrc(commonIcon)} />
-                )
-              }
-              onClick={async () => {
-                if (verge?.common_tray_icon) {
-                  onChangeData({ common_tray_icon: false })
-                  patchVerge({ common_tray_icon: false }).catch(onError)
-                } else {
-                  const selected = await openDialog({
-                    directory: false,
-                    multiple: false,
-                    filters: [
-                      {
-                        name: 'Tray Icon Image',
-                        extensions: ['png', 'ico'],
-                      },
-                    ],
-                  })
-
-                  if (selected) {
-                    await mutate(() => copyIconFile(`${selected}`, 'common'), {
-                      id: 'copy-icon:common',
-                    })
-                    await initIconPath()
-                    onChangeData({ common_tray_icon: true })
-                    patchVerge({ common_tray_icon: true }).catch(onError)
-                  }
-                }
-              }}
-            >
-              {verge?.common_tray_icon
-                ? t('shared.actions.clear')
-                : t('settings.components.verge.basic.actions.browse')}
-            </Button>
-          </GuardState>
-        </Item>
-
-        <Item data-setting-target="settings.components.verge.layout.fields.systemProxyTrayIcon">
-          <ListItemText
-            primary={t(
-              'settings.components.verge.layout.fields.systemProxyTrayIcon',
-            )}
-          />
-          <GuardState
-            value={verge?.sysproxy_tray_icon}
-            onCatch={onError}
-            onChange={(e) => onChangeData({ sysproxy_tray_icon: e })}
-            onGuard={(e) => patchVerge({ sysproxy_tray_icon: e })}
-          >
-            <Button
-              variant="outlined"
-              size="small"
-              startIcon={
-                verge?.sysproxy_tray_icon &&
-                sysproxyIcon && (
-                  <img height="20px" src={convertFileSrc(sysproxyIcon)} />
-                )
-              }
-              onClick={async () => {
-                if (verge?.sysproxy_tray_icon) {
-                  onChangeData({ sysproxy_tray_icon: false })
-                  patchVerge({ sysproxy_tray_icon: false }).catch(onError)
-                } else {
-                  const selected = await openDialog({
-                    directory: false,
-                    multiple: false,
-                    filters: [
-                      {
-                        name: 'Tray Icon Image',
-                        extensions: ['png', 'ico'],
-                      },
-                    ],
-                  })
-                  if (selected) {
-                    await mutate(
-                      () => copyIconFile(`${selected}`, 'sysproxy'),
-                      { id: 'copy-icon:sysproxy' },
-                    )
-                    await initIconPath()
-                    onChangeData({ sysproxy_tray_icon: true })
-                    patchVerge({ sysproxy_tray_icon: true }).catch(onError)
-                  }
-                }
-              }}
-            >
-              {verge?.sysproxy_tray_icon
-                ? t('shared.actions.clear')
-                : t('settings.components.verge.basic.actions.browse')}
-            </Button>
-          </GuardState>
-        </Item>
-
-        <Item data-setting-target="settings.components.verge.layout.fields.tunTrayIcon">
-          <ListItemText
-            primary={t('settings.components.verge.layout.fields.tunTrayIcon')}
-          />
-          <GuardState
-            value={verge?.tun_tray_icon}
-            onCatch={onError}
-            onChange={(e) => onChangeData({ tun_tray_icon: e })}
-            onGuard={(e) => patchVerge({ tun_tray_icon: e })}
-          >
-            <Button
-              variant="outlined"
-              size="small"
-              startIcon={
-                verge?.tun_tray_icon &&
-                tunIcon && <img height="20px" src={convertFileSrc(tunIcon)} />
-              }
-              onClick={async () => {
-                if (verge?.tun_tray_icon) {
-                  onChangeData({ tun_tray_icon: false })
-                  patchVerge({ tun_tray_icon: false }).catch(onError)
-                } else {
-                  const selected = await openDialog({
-                    directory: false,
-                    multiple: false,
-                    filters: [
-                      {
-                        name: 'Tun Icon Image',
-                        extensions: ['png', 'ico'],
-                      },
-                    ],
-                  })
-                  if (selected) {
-                    await mutate(() => copyIconFile(`${selected}`, 'tun'), {
-                      id: 'copy-icon:tun',
-                    })
-                    await initIconPath()
-                    onChangeData({ tun_tray_icon: true })
-                    patchVerge({ tun_tray_icon: true }).catch(onError)
-                  }
-                }
-              }}
-            >
-              {verge?.tun_tray_icon
-                ? t('shared.actions.clear')
-                : t('settings.components.verge.basic.actions.browse')}
-            </Button>
-          </GuardState>
-        </Item>
+        {renderTrayIcon('common', commonIcon)}
+        {renderTrayIcon('sysproxy', sysproxyIcon)}
+        {renderTrayIcon('tun', tunIcon)}
       </List>
     </BaseDialog>
   )

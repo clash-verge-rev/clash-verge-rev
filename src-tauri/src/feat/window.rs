@@ -177,18 +177,7 @@ mod tests {
     };
     use tokio::sync::Barrier;
 
-    struct CancellationProbe {
-        cancelled: Arc<AtomicBool>,
-        completed: Arc<AtomicBool>,
-    }
-
-    impl Drop for CancellationProbe {
-        fn drop(&mut self) {
-            if !self.completed.load(Ordering::Acquire) {
-                self.cancelled.store(true, Ordering::Release);
-            }
-        }
-    }
+    use crate::test_support::CancellationProbe;
 
     #[test]
     fn hard_deadline_returns_while_cleanup_blocks_its_thread() {

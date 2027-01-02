@@ -38,33 +38,18 @@ pub(crate) fn use_lowercase(config: Mapping) -> Mapping {
 }
 
 pub(crate) fn use_sort(mut config: Mapping) -> Mapping {
-    let mut sorted = Mapping::new();
-    HANDLE_FIELDS.into_iter().for_each(|key| {
-        let key = Value::from(key);
-        if let Some(value) = config.shift_remove(&key) {
-            sorted.insert(key, value);
-        }
+    let first = HANDLE_FIELDS.map(|key| config.shift_remove_entry(key));
+    let last = DEFAULT_FIELDS.map(|key| config.shift_remove_entry(key));
+    let remaining = config.into_iter().filter(|(key, _)| {
+        key.as_str()
+            .is_some_and(|key| !HANDLE_FIELDS.contains(&key) && !DEFAULT_FIELDS.contains(&key))
     });
-
-    let mut default_field_values = Mapping::new();
-    for (key, value) in config {
-        if let Some(key_str) = key.as_str() {
-            if DEFAULT_FIELDS.contains(&key_str) {
-                default_field_values.insert(key, value);
-            } else if !HANDLE_FIELDS.contains(&key_str) {
-                sorted.insert(key, value);
-            }
-        }
-    }
-
-    DEFAULT_FIELDS.into_iter().for_each(|key| {
-        let key = Value::from(key);
-        if let Some(value) = default_field_values.remove(&key) {
-            sorted.insert(key, value);
-        }
-    });
-
-    sorted
+    first
+        .into_iter()
+        .flatten()
+        .chain(remaining)
+        .chain(last.into_iter().flatten())
+        .collect()
 }
 
 #[inline]

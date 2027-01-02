@@ -1,6 +1,7 @@
 import { type Memory, MihomoWebSocket } from 'tauri-plugin-mihomo-api'
 
 import {
+  createDuplicateFrameCheck,
   createSubscriptionRegistry,
   useMihomoWsSubscription,
 } from './use-mihomo-ws-subscription'
@@ -13,26 +14,9 @@ export interface IMemoryUsageItem {
 const registry = createSubscriptionRegistry<IMemoryUsageItem, Memory>()
 
 const FALLBACK_MEMORY_USAGE: IMemoryUsageItem = { inuse: 0 }
-const DUPLICATE_MEMORY_WINDOW_MS = 50
-
-let lastMemorySignature = ''
-let lastMemoryTimestamp = 0
-
-const shouldSkipDuplicateMemory = (memory: IMemoryUsageItem) => {
-  const now = Date.now()
-  const signature = `${memory.inuse}:${memory.oslimit ?? ''}`
-
-  if (
-    signature === lastMemorySignature &&
-    now - lastMemoryTimestamp <= DUPLICATE_MEMORY_WINDOW_MS
-  ) {
-    return true
-  }
-
-  lastMemorySignature = signature
-  lastMemoryTimestamp = now
-  return false
-}
+const shouldSkipDuplicateMemory = createDuplicateFrameCheck<IMemoryUsageItem>(
+  (memory) => `${memory.inuse}:${memory.oslimit ?? ''}`,
+)
 
 export const useMemoryData = (options?: { enabled?: boolean }) => {
   const enabled = options?.enabled ?? true

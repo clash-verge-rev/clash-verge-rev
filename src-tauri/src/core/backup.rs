@@ -208,14 +208,14 @@ impl WebDavClient {
         .await
     }
 
-    pub async fn download(&self, filename: String, storage_path: PathBuf) -> Result<(), Error> {
+    pub async fn download(&self, filename: &str, storage_path: &Path) -> Result<(), Error> {
         let client = self.get_client(Operation::Download).await?;
         let path = format!("{}/{}", dirs::BACKUP_DIR, filename);
 
         let fut = async {
             let response = client.get(path.as_str()).await?;
             let content = response.bytes().await?;
-            fs::write(&storage_path, &content).await?;
+            fs::write(storage_path, &content).await?;
             Ok::<(), Error>(())
         };
 
@@ -239,21 +239,13 @@ impl WebDavClient {
                 )));
             }
 
-            let xml = response.text().await?;
-            let files = parse_webdav_list(&xml)?;
-            let mut final_files = Vec::new();
-            for file in files {
-                if let ListEntity::File(file) = file {
-                    final_files.push(file);
-                }
-            }
-            Ok::<Vec<ListFile>, reqwest_dav::Error>(final_files)
+            parse_webdav_list(&response.text().await?)
         };
 
         Ok(timeout(Duration::from_secs(TIMEOUT_LIST), fut).await??)
     }
 
-    pub async fn delete(&self, file_name: String) -> Result<(), Error> {
+    pub async fn delete(&self, file_name: &str) -> Result<(), Error> {
         let client = self.get_client(Operation::Delete).await?;
         let path = format!("{}/{}", dirs::BACKUP_DIR, file_name);
 
@@ -263,11 +255,17 @@ impl WebDavClient {
     }
 }
 
-fn parse_webdav_list(xml: &str) -> Result<Vec<ListEntity>, reqwest_dav::Error> {
+fn parse_webdav_list(xml: &str) -> Result<Vec<ListFile>, reqwest_dav::Error> {
     // Some WebDAV servers emit RFC 2822's numeric UTC offset instead of HTTP-date's `GMT`.
     let normalized_xml = xml.replace(" +0000</", " GMT</");
     let multi_status: ListMultiStatus = reqwest_dav::re_exports::serde_xml_rs::from_str(&normalized_xml)?;
-    multi_status.responses.into_iter().map(ListEntity::try_from).collect()
+    let mut files = Vec::new();
+    for response in multi_status.responses {
+        if let ListEntity::File(file) = ListEntity::try_from(response)? {
+            files.push(file);
+        }
+    }
+    Ok(files)
 }
 
 pub struct TempBackup(PathBuf);
@@ -334,7 +332,7 @@ pub async fn create_backup() -> Result<(String, TempBackup), Error> {
         .start_file(dirs::VERGE_CONFIG)?
         .write_all(serde_yaml_ng::to_string(&verge_config)?.as_bytes())?;
 
-    let dns_config_path = dirs::app_home_dir()?.join(DNS_CONFIG);
+    let dns_config_path = dirs::dns_config_path()?;
     if fs::try_exists(&dns_config_path).await? {
         archive
             .start_file(DNS_CONFIG)?

@@ -192,6 +192,31 @@ export const useRenderList = (
     }
     if (!proxyView) return []
 
+    const memberRows = (
+      group: ProxyGroupView,
+      occurrences: ResolvedMemberOccurrence[],
+      headState: HeadState,
+    ): IRenderItem[] => {
+      if (col > 1) {
+        const prefix = isChainMode ? 'chain-col:' : 'col:'
+        return groupOccurrences(occurrences, col).map((memberCol) => ({
+          type: 4,
+          key: prefix + memberKey(group, memberCol[0]),
+          group,
+          headState,
+          col,
+          memberCol,
+        }))
+      }
+      return occurrences.map((member) => ({
+        type: 2,
+        key: (isChainMode ? 'chain:' : '') + memberKey(group, member),
+        group,
+        member,
+        headState,
+      }))
+    }
+
     if (isChainMode) {
       const selected =
         mode === 'rule'
@@ -205,23 +230,7 @@ export const useRenderList = (
         0,
         latencyTimeout,
       )
-      if (col > 1) {
-        return groupOccurrences(occurrences, col).map((memberCol) => ({
-          type: 4,
-          key: `chain-col:${memberKey(group, memberCol[0])}`,
-          group,
-          headState: DEFAULT_STATE,
-          col,
-          memberCol,
-        }))
-      }
-      return occurrences.map((member) => ({
-        type: 2,
-        key: `chain:${memberKey(group, member)}`,
-        group,
-        member,
-        headState: DEFAULT_STATE,
-      }))
+      return memberRows(group, occurrences, DEFAULT_STATE)
     }
 
     const groupItems = renderGroups.map((group) => {
@@ -295,30 +304,10 @@ export const useRenderList = (
             },
       ]
       if (projected) {
-        const occurrences = projected
-        if (occurrences.length === 0) {
+        if (projected.length === 0) {
           ret.push({ type: 3, key: `empty-${group.name}`, group, headState })
-        } else if (col > 1) {
-          ret.push(
-            ...groupOccurrences(occurrences, col).map((memberCol) => ({
-              type: 4 as const,
-              key: `col:${memberKey(group, memberCol[0])}`,
-              group,
-              headState,
-              col,
-              memberCol,
-            })),
-          )
         } else {
-          ret.push(
-            ...occurrences.map((member) => ({
-              type: 2 as const,
-              key: memberKey(group, member),
-              group,
-              member,
-              headState,
-            })),
-          )
+          ret.push(...memberRows(group, projected, headState))
         }
       }
 

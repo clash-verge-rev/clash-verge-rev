@@ -7,6 +7,8 @@ State each fact once. Omit details already clear from the diff unless they
 explain a non-obvious constraint or trade-off. Describe concrete behavior instead
 of self-evaluation or unsupported assurances such as "more robust" or "seamless".
 Mention unchanged behavior or excluded areas only when they matter to review.
+If a similar implementation already exists, use Approach to explain any
+non-obvious constraint that prevents reuse.
 Before publishing, remove any sentence whose deletion loses no information
 needed to understand the problem, approach, evidence, or material limitations.
 

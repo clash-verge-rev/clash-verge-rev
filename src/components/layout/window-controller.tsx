@@ -96,33 +96,7 @@ export const WindowControls = () => {
         </>
       )}
 
-      {OS === 'windows' && (
-        <>
-          <IconButton size="small" sx={{ fontSize: 16 }} onClick={minimize}>
-            <Minimize fontSize="inherit" color="inherit" />
-          </IconButton>
-          <IconButton
-            size="small"
-            sx={{ fontSize: 16 }}
-            onClick={toggleMaximize}
-          >
-            {maximized ? (
-              <FilterNone fontSize="inherit" color="inherit" />
-            ) : (
-              <CropSquare fontSize="inherit" color="inherit" />
-            )}
-          </IconButton>
-          <IconButton
-            size="small"
-            sx={{ fontSize: 16, ':hover': { bgcolor: 'red', color: 'white' } }}
-            onClick={close}
-          >
-            <Close fontSize="inherit" color="inherit" />
-          </IconButton>
-        </>
-      )}
-
-      {OS === 'linux' && (
+      {(OS === 'windows' || OS === 'linux') && (
         <>
           <IconButton size="small" sx={{ fontSize: 16 }} onClick={minimize}>
             <Minimize fontSize="inherit" color="inherit" />

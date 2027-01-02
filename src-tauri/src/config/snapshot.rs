@@ -30,7 +30,7 @@ pub(crate) async fn capture_verge_file() -> Result<Vec<FileSnapshot>> {
 }
 
 pub(crate) async fn capture_config_files() -> Result<Vec<FileSnapshot>> {
-    let runtime_path = dirs::app_home_dir()?.join(crate::constants::files::RUNTIME_CONFIG);
+    let runtime_path = dirs::runtime_config_path()?;
     capture_files(&[dirs::clash_path()?, dirs::verge_path()?, runtime_path]).await
 }
 

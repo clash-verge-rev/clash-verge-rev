@@ -3,19 +3,16 @@ import { QRCodeSVG } from 'qrcode.react'
 import { useTranslation } from 'react-i18next'
 
 interface Props {
-  open: boolean
   value: string
-  title?: string
   onClose: () => void
 }
 
-export const QrViewer = (props: Props) => {
-  const { open, value, title, onClose } = props
+export const QrViewer = ({ value, onClose }: Props) => {
   const { t } = useTranslation()
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs">
-      <DialogTitle>{title ?? t('profiles.modals.qrViewer.title')}</DialogTitle>
+    <Dialog open onClose={onClose} maxWidth="xs">
+      <DialogTitle>{t('profiles.modals.qrViewer.title')}</DialogTitle>
       <DialogContent sx={{ pb: 3 }}>
         <Box
           sx={{

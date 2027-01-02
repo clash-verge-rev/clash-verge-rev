@@ -10,7 +10,6 @@ use crate::{
         Config,
         profiles::{PROFILE_WRITE_LOCK, current_mapping},
     },
-    constants::files::DNS_CONFIG,
     core::CoreManager,
     utils::dirs,
 };
@@ -48,7 +47,7 @@ pub async fn set_dns_override(
     };
 
     if enabled {
-        let content = tokio::fs::read_to_string(dirs::app_home_dir()?.join(DNS_CONFIG)).await?;
+        let content = tokio::fs::read_to_string(dirs::dns_config_path()?).await?;
         serde_yaml_ng::from_str::<serde_yaml_ng::Mapping>(&content)?;
     }
 

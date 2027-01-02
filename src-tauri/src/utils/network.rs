@@ -75,8 +75,7 @@ impl NetworkManager {
         max_bytes: usize,
         on_chunk: &(dyn Fn(usize, Option<u64>) + Sync),
     ) -> Result<Vec<u8>> {
-        let user_agent = format!("clash-verge/v{}", env!("CARGO_PKG_VERSION"));
-        self.create_client(proxy_type, None, Some(user_agent), false)
+        self.create_client(proxy_type, None, None, false)
             .await?
             .get_bytes(url, stall_secs, max_bytes, on_chunk)
             .await

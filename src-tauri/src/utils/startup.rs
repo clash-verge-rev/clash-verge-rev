@@ -62,7 +62,7 @@ fn show_error_dialog(message: &str) {
 }
 
 fn startup_log_path() -> Result<PathBuf> {
-    Ok(dirs::preinit_app_data_dir()?.join("logs").join(STARTUP_LOG_FILE))
+    Ok(dirs::app_logs_dir()?.join(STARTUP_LOG_FILE))
 }
 
 fn append_error(path: &Path, detail: &str) -> Result<()> {

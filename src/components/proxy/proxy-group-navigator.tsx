@@ -10,13 +10,6 @@ interface ProxyGroupNavigatorProps {
 
 export const DEFAULT_HOVER_DELAY = 280
 
-const getGroupDisplayChar = (groupName: string): string => {
-  if (!groupName) return '?'
-
-  const firstChar = Array.from(groupName)[0]
-  return firstChar || '?'
-}
-
 export const ProxyGroupNavigator = ({
   proxyGroupNames,
   onGroupLocation,
@@ -78,7 +71,7 @@ export const ProxyGroupNavigator = ({
       .filter((name) => name && name.trim())
       .map((name) => ({
         name,
-        displayChar: getGroupDisplayChar(name),
+        displayChar: Array.from(name)[0],
       }))
   }, [proxyGroupNames])
 

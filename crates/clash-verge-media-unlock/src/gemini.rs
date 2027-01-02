@@ -7,11 +7,7 @@ const BLOCKED_CODES: [&str; 7] = ["CHN", "RUS", "BLR", "CUB", "IRN", "PRK", "SYR
 const REGION_MARKER: &str = ",2,1,200,\"";
 
 pub(super) async fn check_gemini(client: &Client) -> UnlockItem {
-    let Ok(response) = client.get("https://gemini.google.com").send().await else {
-        return UnlockItem::checked(GEMINI_NAME, "Failed", None);
-    };
-
-    let Ok(body) = response.text().await else {
+    let Some(body) = crate::utils::get_text(client, "https://gemini.google.com").await else {
         return UnlockItem::checked(GEMINI_NAME, "Failed", None);
     };
 

@@ -1,5 +1,5 @@
 import { DragDropProvider } from '@dnd-kit/react'
-import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { useLockFn, useMemoizedFn } from 'ahooks'
 import { throttle } from 'lodash-es'
 import {
@@ -254,34 +254,7 @@ function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
   const parentRef = useRef<HTMLDivElement>(null)
   const scrollTopRef = useRef(0)
   const showScrollTopRef = useRef(false)
-  const activeStickyIndexRef = useRef<number | null>(null)
   const [showScrollTop, setShowScrollTop] = useState(false)
-  const stickyGroupIndexes = useMemo(
-    () =>
-      renderList.flatMap((item, index) =>
-        item.type === 0 && !item.group.hidden ? [index] : [],
-      ),
-    [renderList],
-  )
-
-  const rangeExtractor = useCallback(
-    (range: Parameters<typeof defaultRangeExtractor>[0]) => {
-      let activeStickyIndex: number | undefined
-      for (let i = stickyGroupIndexes.length - 1; i >= 0; i--) {
-        if (stickyGroupIndexes[i] <= range.startIndex) {
-          activeStickyIndex = stickyGroupIndexes[i]
-          break
-        }
-      }
-      activeStickyIndexRef.current = activeStickyIndex ?? null
-
-      const indexes = defaultRangeExtractor(range)
-      return activeStickyIndex == null || indexes.includes(activeStickyIndex)
-        ? indexes
-        : [activeStickyIndex, ...indexes]
-    },
-    [stickyGroupIndexes],
-  )
 
   const virtualizer = useVirtualizer({
     count: renderList.length,
@@ -289,10 +262,8 @@ function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
     estimateSize: () => 56,
     overscan: 15,
     getItemKey: (index) => renderList[index]?.key ?? index,
-    rangeExtractor,
   })
   const virtualItems = virtualizer.getVirtualItems()
-  const activeStickyIndex = activeStickyIndexRef.current
 
   useLayoutEffect(() => {
     if (renderList.length === 0) return
@@ -380,7 +351,6 @@ function ChainProxyGroups(props: Props & { profile: IProfileItem }) {
       totalSize={virtualizer.getTotalSize()}
       virtualItems={virtualItems}
       renderList={renderList}
-      activeStickyIndex={activeStickyIndex}
       measureElement={virtualizer.measureElement}
       onCheckAll={handleCheckAll}
       onHeadState={onHeadState}

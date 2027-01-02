@@ -117,6 +117,14 @@ impl Hotkey {
         }
     }
 
+    fn spawn_mode_change(mode: &'static str, label: &'static str) {
+        AsyncHandler::spawn(async move || {
+            if feat::change_clash_mode(mode.into()).await.is_ok() {
+                notify_event(NotificationEvent::ClashModeChanged { mode: label }).await;
+            }
+        });
+    }
+
     fn execute_function(function: HotkeyFunction) {
         match function {
             HotkeyFunction::OpenOrCloseDashboard => {
@@ -125,27 +133,9 @@ impl Hotkey {
                     notify_event(NotificationEvent::DashboardToggled).await;
                 });
             }
-            HotkeyFunction::ClashModeRule => {
-                AsyncHandler::spawn(async move || {
-                    if feat::change_clash_mode("rule".into()).await.is_ok() {
-                        notify_event(NotificationEvent::ClashModeChanged { mode: "Rule" }).await;
-                    }
-                });
-            }
-            HotkeyFunction::ClashModeGlobal => {
-                AsyncHandler::spawn(async move || {
-                    if feat::change_clash_mode("global".into()).await.is_ok() {
-                        notify_event(NotificationEvent::ClashModeChanged { mode: "Global" }).await;
-                    }
-                });
-            }
-            HotkeyFunction::ClashModeDirect => {
-                AsyncHandler::spawn(async move || {
-                    if feat::change_clash_mode("direct".into()).await.is_ok() {
-                        notify_event(NotificationEvent::ClashModeChanged { mode: "Direct" }).await;
-                    }
-                });
-            }
+            HotkeyFunction::ClashModeRule => Self::spawn_mode_change("rule", "Rule"),
+            HotkeyFunction::ClashModeGlobal => Self::spawn_mode_change("global", "Global"),
+            HotkeyFunction::ClashModeDirect => Self::spawn_mode_change("direct", "Direct"),
             HotkeyFunction::ToggleSystemProxy => {
                 AsyncHandler::spawn(async move || {
                     if let Some(is_proxy_enabled) = feat::toggle_system_proxy().await {
@@ -280,7 +270,6 @@ impl Hotkey {
                         if is_enable_global_hotkey {
                             Self::execute_function(function);
                         } else {
-                            use crate::utils::window_manager::WindowManager;
                             let window = WindowManager::get_main_window();
                             let is_visible = WindowManager::is_main_window_visible(window.as_ref());
                             let is_focused = WindowManager::is_main_window_focused(window.as_ref());

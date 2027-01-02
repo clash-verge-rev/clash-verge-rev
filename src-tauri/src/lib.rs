@@ -16,6 +16,27 @@ pub mod ipc;
 mod process;
 pub mod utils;
 
+#[cfg(test)]
+mod test_support {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    pub struct CancellationProbe {
+        pub cancelled: Arc<AtomicBool>,
+        pub completed: Arc<AtomicBool>,
+    }
+
+    impl Drop for CancellationProbe {
+        fn drop(&mut self) {
+            if !self.completed.load(Ordering::Acquire) {
+                self.cancelled.store(true, Ordering::Release);
+            }
+        }
+    }
+}
+
 use crate::constants::files;
 use crate::{
     core::handle,
@@ -43,8 +64,7 @@ mod app_init {
     }
 
     pub fn setup_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
-        #[allow(unused_mut)]
-        let mut builder = builder
+        let builder = builder
             .plugin(tauri_plugin_clash_verge_sysinfo::init())
             .plugin(tauri_plugin_notification::init())
             .plugin(
@@ -71,9 +91,7 @@ mod app_init {
             );
 
         #[cfg(all(debug_assertions, not(feature = "tokio-trace"), feature = "tauri-dev"))]
-        {
-            builder = builder.plugin(tauri_plugin_devtools::init());
-        }
+        let builder = builder.plugin(tauri_plugin_devtools::init());
         builder
     }
 
@@ -95,18 +113,12 @@ mod app_init {
     }
 
     pub fn setup_autostart(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+        let builder = tauri_plugin_autostart::Builder::new();
         #[cfg(target_os = "macos")]
-        let mut auto_start_plugin_builder = tauri_plugin_autostart::Builder::new();
-        #[cfg(not(target_os = "macos"))]
-        let auto_start_plugin_builder = tauri_plugin_autostart::Builder::new();
-
-        #[cfg(target_os = "macos")]
-        {
-            auto_start_plugin_builder = auto_start_plugin_builder
-                .macos_launcher(MacosLauncher::LaunchAgent)
-                .app_name(&app.config().identifier);
-        }
-        app.handle().plugin(auto_start_plugin_builder.build())?;
+        let builder = builder
+            .macos_launcher(MacosLauncher::LaunchAgent)
+            .app_name(&app.config().identifier);
+        app.handle().plugin(builder.build())?;
         Ok(())
     }
 

@@ -28,7 +28,6 @@ pub use probe::{CORE_REJECTED_PREFIX, ServiceVersionCheck, ServiceVersionReply, 
 
 use crate::core::manager::RunningMode;
 use health::StoredService;
-use probe::{CurrentServiceProbe, classify_service_health, probe_outcome};
 
 pub static RUN_STATE: LazyLock<RunStateStore<RealEnv>> = LazyLock::new(|| RunStateStore::new(RealEnv));
 
@@ -168,8 +167,9 @@ impl<E: RunStateEnv> RunStateStore<E> {
 
     /// Detects health from platform evidence and then live IPC; unknown evidence is not absence.
     pub async fn detect_service_health(&self) -> ServiceHealth {
-        let has_marker = match self.env.trusted_install_evidence().await {
-            Ok(exists) => exists,
+        match self.env.trusted_install_evidence().await {
+            Ok(false) => return ServiceHealth::NotInstalled,
+            Ok(true) => {}
             Err(error) => {
                 logging!(
                     warn,
@@ -178,24 +178,13 @@ impl<E: RunStateEnv> RunStateStore<E> {
                 );
                 return ServiceHealth::Unavailable(format!("service detection failed: {error:#}"));
             }
-        };
-
-        if !has_marker {
-            return classify_service_health(CurrentServiceProbe::Missing, false, "");
         }
 
         match self.env.probe_service_version().await {
-            Ok(reply) => match classify_service_version_reply(&reply) {
-                ServiceVersionCheck::CoreUnavailable(reason) => ServiceHealth::Unavailable(reason),
-                _ => classify_service_health(probe_outcome(&reply), has_marker, ""),
-            },
+            Ok(reply) => classify_service_version_reply(&reply).into_health(),
             Err(error) => {
                 logging!(warn, Type::Service, "current service IPC is unavailable: {error:#}");
-                classify_service_health(
-                    CurrentServiceProbe::Unavailable,
-                    has_marker,
-                    &format!("service detection failed: {error:#}"),
-                )
+                ServiceHealth::Unavailable(format!("service detection failed: {error:#}"))
             }
         }
     }
@@ -474,18 +463,10 @@ impl<E: RunStateEnv> Drop for OperationGuard<'_, E> {
 mod tests {
     use super::*;
     use env::FakeEnv;
+    use probe::ready_reply;
 
     fn with_env(env: FakeEnv) -> RunStateStore<FakeEnv> {
         RunStateStore::new(env)
-    }
-
-    fn ready_reply() -> ServiceVersionReply {
-        ServiceVersionReply {
-            core: Some(clash_verge_service_ipc::CoreAvailability::Ready),
-            code: 0,
-            message: "ok".to_owned(),
-            protocol: Some(clash_verge_service_ipc::ProtocolInfo::current()),
-        }
     }
 
     #[tokio::test]
@@ -904,20 +885,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn detection_without_platform_evidence_is_not_installed() {
-        let store = with_env(FakeEnv::new().with_evidence(false));
-
-        assert_eq!(store.detect_service_health().await, ServiceHealth::NotInstalled);
-    }
-
-    #[tokio::test]
     async fn detection_skips_the_probe_when_there_is_no_evidence() {
-        let env = FakeEnv::new().with_evidence(false);
-        let store = with_env(env);
+        for env in [
+            FakeEnv::new(),
+            FakeEnv::new().service_ready(),
+            FakeEnv::new().service_version_mismatch(),
+        ] {
+            let store = with_env(env.with_evidence(false));
 
-        store.detect_service_health().await;
-
-        assert_eq!(store.env.probe_count(), 0, "no evidence means nothing to probe");
+            assert_eq!(store.detect_service_health().await, ServiceHealth::NotInstalled);
+            assert_eq!(store.env.probe_count(), 0, "no evidence means nothing to probe");
+        }
     }
 
     #[tokio::test]
@@ -926,9 +904,9 @@ mod tests {
 
         let health = store.detect_service_health().await;
 
-        assert!(
-            matches!(health, ServiceHealth::Unavailable(_)),
-            "registered but silent is unavailable, not absent: {health:?}"
+        assert_eq!(
+            health,
+            ServiceHealth::Unavailable("service detection failed: ipc transport refused".to_owned())
         );
     }
 
@@ -938,10 +916,11 @@ mod tests {
 
         let health = store.detect_service_health().await;
 
-        assert!(
-            matches!(health, ServiceHealth::Unavailable(_)),
-            "an uninspectable registry must not be reported as absent: {health:?}"
+        assert_eq!(
+            health,
+            ServiceHealth::Unavailable("service detection failed: registry probe failed".to_owned())
         );
+        assert_eq!(store.env.probe_count(), 0);
     }
 
     #[tokio::test]
@@ -949,6 +928,29 @@ mod tests {
         let store = with_env(FakeEnv::new().service_ready());
 
         assert_eq!(store.detect_service_health().await, ServiceHealth::Ready);
+    }
+
+    #[tokio::test]
+    async fn detection_reports_an_incompatible_service_as_a_version_mismatch() {
+        let store = with_env(FakeEnv::new().service_version_mismatch());
+
+        assert_eq!(store.detect_service_health().await, ServiceHealth::VersionMismatch);
+    }
+
+    #[tokio::test]
+    async fn detection_preserves_the_core_rejection_reason() {
+        let reply = ServiceVersionReply {
+            core: Some(clash_verge_service_ipc::CoreAvailability::Rejected {
+                reason: "access denied".into(),
+            }),
+            ..ready_reply()
+        };
+        let store = with_env(FakeEnv::new().with_evidence(true).always_replying(Ok(reply)));
+
+        assert_eq!(
+            store.detect_service_health().await,
+            ServiceHealth::Unavailable("approved core was rejected: access denied".to_owned())
+        );
     }
 
     #[test]

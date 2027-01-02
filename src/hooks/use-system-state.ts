@@ -15,9 +15,7 @@ export function useSystemState() {
     runningMode: runState.mode,
     isAdminMode: runState.isAdmin,
     isSidecarMode: runState.mode === 'Sidecar',
-    isServiceMode: runState.mode === 'Service',
     isTunModeAvailable: runState.tunCapable,
-    serviceNeedsAttention: runState.serviceNeedsAttention,
     mutateSystemState: readRunState,
     isLoading: snapshot == null,
   }

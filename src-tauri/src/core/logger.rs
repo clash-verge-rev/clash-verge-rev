@@ -13,18 +13,14 @@ const fn should_sync_service_writer(running_mode: RunningMode) -> bool {
 }
 
 async fn logger_config() -> Result<LoggerConfig> {
-    let (level, max_size, max_count) = {
+    let (level, (max_size_kb, max_count)) = {
         let verge_guard = crate::config::Config::verge().await;
         let verge = verge_guard.latest_arc();
-        (
-            verge.get_log_level(),
-            verge.app_log_max_size.unwrap_or(128),
-            verge.app_log_max_count.unwrap_or(8),
-        )
+        (verge.get_log_level(), verge.log_file_limits())
     };
     Ok(LoggerConfig {
         level,
-        max_size_kb: max_size,
+        max_size_kb,
         max_count,
         log_dir: dirs::app_logs_dir()?,
         sidecar_log_dir: dirs::sidecar_log_dir()?,

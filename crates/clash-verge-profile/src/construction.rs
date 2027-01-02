@@ -90,7 +90,7 @@ impl IProfiles {
             item.uid.get_or_insert_with(&mut next_uid);
             if item.itype.as_deref() == Some("remote") {
                 item.option
-                    .get_or_insert_with(PrfOption::default)
+                    .get_or_insert_default()
                     .allow_auto_update
                     .get_or_insert(true);
             }

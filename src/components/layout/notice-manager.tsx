@@ -52,6 +52,20 @@ const getAnchorOrigin = (position: NoticePosition): SnackbarOrigin => {
   }
 }
 
+const renderPermissionGuide = (t: TranslationFn) => (
+  <Link
+    href={SERVICE_PERMISSION_GUIDE}
+    color="inherit"
+    underline="always"
+    onClick={(event) => {
+      event.preventDefault()
+      void openExternalUrl(SERVICE_PERMISSION_GUIDE).catch(showNotice.error)
+    }}
+  >
+    {t('settings.feedback.notifications.clashService.permissionRepairGuide')}
+  </Link>
+)
+
 /** Resolve notice text, bounding display output but not clipboard content. */
 const resolveNoticeMessage = (
   notice: NoticeItem,
@@ -82,21 +96,7 @@ const resolveNoticeMessage = (
             {t(
               'settings.feedback.notifications.clashService.permissionRejectedReason',
             )}{' '}
-            <Link
-              href={SERVICE_PERMISSION_GUIDE}
-              color="inherit"
-              underline="always"
-              onClick={(event) => {
-                event.preventDefault()
-                void openExternalUrl(SERVICE_PERMISSION_GUIDE).catch(
-                  showNotice.error,
-                )
-              }}
-            >
-              {t(
-                'settings.feedback.notifications.clashService.permissionRepairGuide',
-              )}
-            </Link>
+            {renderPermissionGuide(t)}
           </Box>
         )}
         {t('settings.feedback.errors.clashService.coreAlreadyRunning')}
@@ -133,23 +133,7 @@ const resolveNoticeMessage = (
             'settings.feedback.notifications.clashService.permissionRejectedReason',
           ),
         })}
-        <Box sx={{ mt: 1 }}>
-          <Link
-            href={SERVICE_PERMISSION_GUIDE}
-            color="inherit"
-            underline="always"
-            onClick={(event) => {
-              event.preventDefault()
-              void openExternalUrl(SERVICE_PERMISSION_GUIDE).catch(
-                showNotice.error,
-              )
-            }}
-          >
-            {t(
-              'settings.feedback.notifications.clashService.permissionRepairGuide',
-            )}
-          </Link>
-        </Box>
+        <Box sx={{ mt: 1 }}>{renderPermissionGuide(t)}</Box>
       </>
     )
   }

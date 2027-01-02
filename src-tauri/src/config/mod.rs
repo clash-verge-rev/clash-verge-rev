@@ -14,7 +14,7 @@ mod verge;
 
 pub(crate) use self::config::Config;
 pub(crate) use self::prfitem::{
-    build_remote_profile, download_subscription, prepare_remote_refresh, read_profile_item_file, subscription_proxy,
+    build_remote_profile, download_subscription, prepare_remote_refresh, read_optional_profile_file, subscription_proxy,
 };
 pub use self::{clash::*, encrypt::*, mixed_port::*, profiles::*, verge::*};
 pub(crate) use clash_verge_config_render::mihomo_yaml;

@@ -106,18 +106,6 @@ const LazyReactMarkdown = lazy(async () => {
   }
 })
 
-const getAlertTypeFromClassName = (
-  className: unknown,
-): GitHubAlertType | null => {
-  const value = Array.isArray(className)
-    ? className.join(' ')
-    : typeof className === 'string'
-      ? className
-      : ''
-  const match = value.match(GITHUB_ALERT_CLASS_PATTERN)
-  return alertTypeOf(match?.[1]) ?? null
-}
-
 const openUrlWithNotice = (url: string) => {
   void openExternalUrl(url).catch(showNotice.error)
 }
@@ -156,7 +144,9 @@ const MARKDOWN_COMPONENTS: ReactMarkdownOptions['components'] = {
     )
   },
   blockquote: ({ className, children }) => {
-    const alertType = getAlertTypeFromClassName(className)
+    const alertType = alertTypeOf(
+      className?.match(GITHUB_ALERT_CLASS_PATTERN)?.[1],
+    )
 
     if (!alertType) {
       return <blockquote className={className}>{children}</blockquote>

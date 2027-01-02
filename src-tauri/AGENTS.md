@@ -20,3 +20,12 @@
   release synchronous guards before suspension.
 - Reuse backend retry policy, preserving attempts, delays and terminal errors.
   Monitor lifetime, condition waits and candidate fallback have separate contracts.
+
+## Shared operations
+
+- Route commands, tray actions and background jobs through the same application
+  operation when they perform the same profile, backup or service change.
+  Keep domain defaults and validation in the owning crate.
+- Before sharing filesystem or persistence steps, compare when each caller
+  acquires locks, commits, notifies and recovers. Share only the steps with
+  matching failure and cancellation behavior across the supported platforms.

@@ -2,7 +2,7 @@ import { styled, Box } from '@mui/material'
 import type { ReactNode } from 'react'
 
 import type { SearchState } from '@/components/base'
-import { buildRegex } from '@/utils/search-matcher'
+import { buildSearchRegex } from '@/utils/search-matcher'
 
 const Item = styled(Box)(({ theme: { palette, typography } }) => ({
   padding: '8px 0',
@@ -55,23 +55,7 @@ const getHighlightRegex = (searchState: SearchState): RegExp | null => {
   if (highlightRegexCache?.state === searchState)
     return highlightRegexCache.regex
 
-  const searchText = searchState.text
-  let pattern: string
-
-  if (searchState.useRegularExpression) {
-    try {
-      new RegExp(searchText)
-      pattern = searchText
-    } catch {
-      pattern = searchText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    }
-  } else {
-    const escaped = searchText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    pattern = searchState.matchWholeWord ? `\\b${escaped}\\b` : escaped
-  }
-
-  const flags = searchState.matchCase ? 'g' : 'gi'
-  const regex = buildRegex(pattern, flags)
+  const regex = buildSearchRegex(searchState.text, searchState, true)
   highlightRegexCache = { state: searchState, regex }
   return regex
 }

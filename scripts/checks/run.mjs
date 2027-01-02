@@ -17,6 +17,13 @@ function make(...task) {
 }
 
 function main(action, args) {
+  if (action === 'duplication') {
+    const { values } = parseArgs({
+      args,
+      options: { base: { type: 'string' }, scope: { type: 'string' } },
+    })
+    return import('./duplication.mjs').then(({ report }) => report(values))
+  }
   if (action === 'frontend-scope') {
     if (args.length !== 1) throw new Error('Expected one base revision')
     console.log(frontendScope(changedPaths(args[0], 'HEAD')) ?? 'none')

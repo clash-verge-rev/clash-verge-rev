@@ -2,13 +2,7 @@ import { getNetworkInterfacesInfo } from '@/services/cmds'
 import { useQuery } from '@/services/query-client'
 
 export const useNetworkInterfaces = () => {
-  const {
-    data,
-    error,
-    isFetching,
-    isLoading,
-    refetch: mutate,
-  } = useQuery({
+  const { data, isFetching, isLoading } = useQuery({
     queryKey: ['getNetworkInterfacesInfo'],
     queryFn: getNetworkInterfacesInfo,
     refetchOnWindowFocus: false,
@@ -19,7 +13,5 @@ export const useNetworkInterfaces = () => {
   return {
     networkInterfaces: data || [],
     loading: isLoading || isFetching,
-    error,
-    mutate,
   }
 }

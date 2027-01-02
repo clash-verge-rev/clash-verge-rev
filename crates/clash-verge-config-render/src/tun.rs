@@ -1,45 +1,33 @@
 use serde_yaml_ng::{Mapping, Value};
 
-macro_rules! revise {
-    ($map: expr, $key: expr, $val: expr) => {
-        let ret_key = Value::String($key.into());
-        $map.insert(ret_key, Value::from($val));
-    };
-}
-
 pub(crate) fn use_tun(mut config: Mapping, enable: bool) -> Mapping {
     let mut tun_val = super::take_mapping(&mut config, "tun");
 
     if enable {
         let mut dns_val = super::take_mapping(&mut config, "dns");
-        let ipv6_key = Value::from("ipv6");
-        let ipv6_val = config.get(&ipv6_key).and_then(|v| v.as_bool()).unwrap_or(false);
 
-        let current_mode = dns_val
-            .get(Value::from("enhanced-mode"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("fake-ip");
-
-        if current_mode == "fake-ip" {
-            revise!(dns_val, "enable", true);
-            revise!(dns_val, "ipv6", ipv6_val);
-
-            if !dns_val.contains_key(Value::from("enhanced-mode")) {
-                revise!(dns_val, "enhanced-mode", "fake-ip");
-            }
-
-            if !dns_val.contains_key(Value::from("fake-ip-range")) {
-                revise!(dns_val, "fake-ip-range", "198.18.0.1/16");
-            }
-
+        if dns_val
+            .get("enhanced-mode")
+            .and_then(Value::as_str)
+            .is_none_or(super::is_fake_ip)
+        {
+            let ipv6 = config.get("ipv6").and_then(Value::as_bool).unwrap_or(false);
+            dns_val.insert("enable".into(), true.into());
+            dns_val.insert("ipv6".into(), ipv6.into());
+            dns_val
+                .entry("enhanced-mode".into())
+                .or_insert_with(|| "fake-ip".into());
+            dns_val
+                .entry("fake-ip-range".into())
+                .or_insert_with(|| "198.18.0.1/16".into());
             super::ensure_fake_ip_range6(&mut dns_val);
         }
 
-        revise!(config, "dns", dns_val);
+        config.insert("dns".into(), Value::Mapping(dns_val));
     }
 
-    revise!(tun_val, "enable", enable);
-    revise!(config, "tun", tun_val);
+    tun_val.insert("enable".into(), enable.into());
+    config.insert("tun".into(), Value::Mapping(tun_val));
 
     config
 }
@@ -48,7 +36,10 @@ pub(crate) fn use_tun(mut config: Mapping, enable: bool) -> Mapping {
 pub(super) fn apply_native_dns_default(config: &mut Mapping) {
     if let Some(dns) = config.get("dns")
         && dns.get("enable").and_then(Value::as_bool) == Some(true)
-        && dns.get("enhanced-mode").and_then(Value::as_str) == Some("fake-ip")
+        && dns
+            .get("enhanced-mode")
+            .and_then(Value::as_str)
+            .is_some_and(super::is_fake_ip)
         && let Some(Value::Mapping(tun)) = config.get_mut("tun")
         && tun.get("enable").and_then(Value::as_bool) == Some(true)
         && tun.get("dns-mode").is_none_or(|mode| mode.as_str() == Some(""))

@@ -81,7 +81,6 @@ interface BaseColumn {
   headerName: string
   width: number
   minWidth: number
-  maxWidth?: number
   align?: 'left' | 'right'
   cell?: (row: IConnectionsItem, snapshot: TableRowSnapshot) => string
 }
@@ -119,10 +118,7 @@ const resolveColumnSize = (
     return column.width
   }
 
-  const boundedMin = Math.max(column.minWidth, storedSize)
-  return column.maxWidth === undefined
-    ? boundedMin
-    : Math.min(column.maxWidth, boundedMin)
+  return Math.max(column.minWidth, storedSize)
 }
 
 const sameStaticConnection = (
@@ -330,7 +326,6 @@ const RowComponent = memo(
               boxSizing: 'border-box',
               flex: `0 0 ${column.size}px`,
               minWidth: column.minWidth,
-              maxWidth: column.maxWidth,
               padding: '8px',
               fontSize: 13,
               display: 'flex',
@@ -686,14 +681,6 @@ export const ConnectionTable = (props: Props) => {
     [baseColumns, setColumnVisibilityModel],
   )
 
-  const handleManagerOrderChange = useCallback(
-    (order: string[]) => {
-      const baseFields = baseColumns.map((col) => col.field)
-      setColumnOrder(reconcileColumnOrder(order, baseFields))
-    },
-    [baseColumns, setColumnOrder],
-  )
-
   const handleResetColumns = useCallback(() => {
     resizeCleanupRef.current?.()
     setColumnVisibilityModel({})
@@ -719,11 +706,8 @@ export const ConnectionTable = (props: Props) => {
 
   const startResize = useCallback(
     (
-      field: ColumnField,
+      { field, size: startWidth, minWidth }: DisplayColumn,
       startClientX: number,
-      startWidth: number,
-      minWidth: number,
-      maxWidth: number | undefined,
     ) => {
       resizeCleanupRef.current?.()
       let latestWidth = startWidth
@@ -731,8 +715,7 @@ export const ConnectionTable = (props: Props) => {
       let rafId: number | null = null
 
       const handleMove = (clientX: number) => {
-        const clamped = Math.max(minWidth, startWidth + clientX - startClientX)
-        latestWidth = maxWidth ? Math.min(maxWidth, clamped) : clamped
+        latestWidth = Math.max(minWidth, startWidth + clientX - startClientX)
         dirty = true
         if (rafId === null) {
           rafId = window.requestAnimationFrame(() => {
@@ -783,13 +766,7 @@ export const ConnectionTable = (props: Props) => {
     (column: DisplayColumn, event: ReactMouseEvent<HTMLDivElement>) => {
       event.preventDefault()
       event.stopPropagation()
-      startResize(
-        column.field,
-        event.clientX,
-        column.size,
-        column.minWidth,
-        column.maxWidth,
-      )
+      startResize(column, event.clientX)
     },
     [startResize],
   )
@@ -799,13 +776,7 @@ export const ConnectionTable = (props: Props) => {
       event.stopPropagation()
       const touch = event.touches.item(0)
       if (!touch) return
-      startResize(
-        column.field,
-        touch.clientX,
-        column.size,
-        column.minWidth,
-        column.maxWidth,
-      )
+      startResize(column, touch.clientX)
     },
     [startResize],
   )
@@ -868,7 +839,6 @@ export const ConnectionTable = (props: Props) => {
                       boxSizing: 'border-box',
                       flex: `0 0 ${column.size}px`,
                       minWidth: column.minWidth,
-                      maxWidth: column.maxWidth,
                       fontSize: 13,
                       fontWeight: 600,
                       color: textSecondary,
@@ -975,7 +945,7 @@ export const ConnectionTable = (props: Props) => {
         open={columnManagerOpen}
         columns={managerColumns}
         onClose={onCloseColumnManager}
-        onOrderChange={handleManagerOrderChange}
+        onOrderChange={setColumnOrder}
         onReset={handleResetColumns}
       />
     </>

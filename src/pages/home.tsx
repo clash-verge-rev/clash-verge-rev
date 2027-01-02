@@ -62,6 +62,7 @@ const LazyTestCard = lazy(preloadTestCard)
 const LazyIpInfoCard = lazy(preloadIpInfoCard)
 const LazyClashInfoCard = lazy(preloadClashInfoCard)
 const LazySystemInfoCard = lazy(preloadSystemInfoCard)
+const cardFallback = <Skeleton variant="rectangular" height={200} />
 
 // Used by bootstrap to initiate optional card imports without blocking render.
 // eslint-disable-next-line react-refresh/only-export-components
@@ -224,25 +225,25 @@ const HomePage = () => {
       ),
       renderCard(
         'test',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
+        <Suspense fallback={cardFallback}>
           <LazyTestCard />
         </Suspense>,
       ),
       renderCard(
         'ip',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
+        <Suspense fallback={cardFallback}>
           <LazyIpInfoCard />
         </Suspense>,
       ),
       renderCard(
         'clashinfo',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
+        <Suspense fallback={cardFallback}>
           <LazyClashInfoCard />
         </Suspense>,
       ),
       renderCard(
         'systeminfo',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
+        <Suspense fallback={cardFallback}>
           <LazySystemInfoCard />
         </Suspense>,
       ),

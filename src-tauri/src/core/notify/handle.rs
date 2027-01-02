@@ -21,17 +21,9 @@ const MENU_BAR_HANDOVER: std::time::Duration = std::time::Duration::from_millis(
 #[cfg(target_os = "macos")]
 static DOCK_SHOWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Handle {
     is_exiting: AtomicBool,
-}
-
-impl Default for Handle {
-    fn default() -> Self {
-        Self {
-            is_exiting: AtomicBool::new(false),
-        }
-    }
 }
 
 singleton!(Handle, HANDLE);

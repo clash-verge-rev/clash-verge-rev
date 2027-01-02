@@ -122,20 +122,17 @@ impl FailureTable {
     }
 
     fn retire_guard(&self) -> bool {
-        let mut entries = self.entries.lock();
-        let before = entries.map.len();
-        entries
-            .map
-            .retain(|_, failure| failure.operation != FailedOperation::SystemProxyGuard);
-        before != entries.map.len()
+        self.retire_where(|operation| operation == FailedOperation::SystemProxyGuard)
     }
 
     fn retire_system_proxy(&self, asked: FailedOperation) -> bool {
+        self.retire_where(|operation| operation.retired_by_success_of(asked))
+    }
+
+    fn retire_where(&self, should_retire: impl Fn(FailedOperation) -> bool) -> bool {
         let mut entries = self.entries.lock();
         let before = entries.map.len();
-        entries
-            .map
-            .retain(|_, failure| !failure.operation.retired_by_success_of(asked));
+        entries.map.retain(|_, failure| !should_retire(failure.operation));
         before != entries.map.len()
     }
 }

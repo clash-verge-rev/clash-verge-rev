@@ -117,8 +117,6 @@ export const selectProfile = (
     return
 
   queued = { profile, force }
-  if (previous?.profile !== profile) {
-    publish({ profile, showProgress: previous?.showProgress ?? false })
-  }
+  publish({ profile, showProgress: previous?.showProgress ?? false })
   if (!previous) void runSwitches(current)
 }

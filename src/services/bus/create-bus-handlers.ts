@@ -15,7 +15,7 @@ type BusHandlers = {
   ) => void
 }
 
-export interface BusHandlerDeps {
+interface BusHandlerDeps {
   dispatch: (action: AppStoreAction) => void
   handleNotice: (payload: [string, string]) => void
   revalidateKeys: (keys: readonly string[]) => void

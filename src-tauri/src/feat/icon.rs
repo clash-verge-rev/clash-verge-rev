@@ -51,27 +51,26 @@ fn normalized_text_prefix(content: &[u8]) -> std::string::String {
     std::string::String::from_utf8_lossy(prefix).to_ascii_lowercase()
 }
 
-fn looks_like_html(content: &[u8]) -> bool {
-    let prefix = normalized_text_prefix(content);
+fn looks_like_html(prefix: &str) -> bool {
     prefix.starts_with("<!doctype html") || prefix.starts_with("<html") || prefix.starts_with("<head")
 }
 
-fn looks_like_svg(content: &[u8]) -> bool {
-    let prefix = normalized_text_prefix(content);
+fn looks_like_svg(prefix: &str) -> bool {
     prefix.starts_with("<svg")
         || ((prefix.starts_with("<?xml") || prefix.starts_with("<!doctype svg")) && prefix.contains("<svg"))
 }
 
 fn is_supported_icon_content(content: &[u8]) -> bool {
-    if looks_like_html(content) {
+    let prefix = normalized_text_prefix(content);
+    if looks_like_html(&prefix) {
         return false;
     }
 
-    tauri::image::Image::from_bytes(content).is_ok() || looks_like_svg(content)
+    tauri::image::Image::from_bytes(content).is_ok() || looks_like_svg(&prefix)
 }
 
 pub async fn download_icon_cache(url: String, name: String) -> CmdResult<String> {
-    let icon_cache_dir = dirs::app_home_dir().stringify_err()?.join("icons").join("cache");
+    let icon_cache_dir = dirs::app_icons_dir().stringify_err()?.join("cache");
     let icon_name = normalize_icon_segment(name.as_str())?;
     let icon_path = ensure_icon_cache_target(&icon_cache_dir, icon_name.as_str())?;
 
@@ -136,7 +135,7 @@ pub async fn copy_icon_file(path: String, icon_info: IconInfo) -> CmdResult<Stri
         Some(normalize_icon_segment(icon_info.previous_t.as_str())?)
     };
 
-    let icon_dir = dirs::app_home_dir().stringify_err()?.join("icons");
+    let icon_dir = dirs::app_icons_dir().stringify_err()?;
     if !icon_dir.exists() {
         fs::create_dir_all(&icon_dir).await.stringify_err()?;
     }
@@ -151,10 +150,11 @@ pub async fn copy_icon_file(path: String, icon_info: IconInfo) -> CmdResult<Stri
 
     if file_path.exists() {
         if let Some(previous_t) = previous_t {
-            let previous_png = ensure_icon_cache_target(&icon_dir, format!("{icon_name}-{previous_t}.png").as_str())?;
-            previous_png.remove_if_exists().await.unwrap_or_default();
-            let previous_ico = ensure_icon_cache_target(&icon_dir, format!("{icon_name}-{previous_t}.ico").as_str())?;
-            previous_ico.remove_if_exists().await.unwrap_or_default();
+            for extension in ["png", "ico"] {
+                let name = format!("{icon_name}-{previous_t}.{extension}");
+                let previous = ensure_icon_cache_target(&icon_dir, name.as_str())?;
+                previous.remove_if_exists().await.unwrap_or_default();
+            }
         }
 
         logging!(debug, Type::Cmd, "copying icon file: {path} -> {}", dest_path.display());

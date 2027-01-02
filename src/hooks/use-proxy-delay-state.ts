@@ -1,8 +1,8 @@
 import { useLockFn } from 'ahooks'
-import { useCallback, useEffect, useReducer } from 'react'
+import { useEffect, useReducer } from 'react'
 
 import { useVerge } from '@/hooks/use-verge'
-import delayManager, { type DelayUpdate } from '@/services/delay'
+import delayManager from '@/services/delay'
 import {
   isInteractableMember,
   isIdleChain,
@@ -18,17 +18,7 @@ const PRESET_PROXY_NAMES = [
   'COMPATIBLE',
 ]
 
-const identity = (previous: DelayUpdate, next: DelayUpdate): DelayUpdate =>
-  previous.delay === next.delay &&
-  previous.elapsed === next.elapsed &&
-  previous.updatedAt === next.updatedAt
-    ? previous
-    : next
-
-const INITIAL_DELAY: DelayUpdate = { delay: -1, updatedAt: 0 }
-
 export interface UseProxyDelayState {
-  delayState: DelayUpdate
   delayValue: number
   isPreset: boolean
   timeout: number
@@ -44,61 +34,40 @@ export function useProxyDelayState(
   const unresolved = member.kind === 'unresolved'
   const isPreset =
     unresolved || isIdleChain(member) || PRESET_PROXY_NAMES.includes(name)
-  const [delayState, setDelayState] = useReducer(identity, INITIAL_DELAY)
+  const [delayValue, updateDelay] = useReducer(
+    (_: number, update: { delay: number }) => update.delay,
+    -1,
+  )
   const { verge } = useVerge()
   const timeout = verge?.default_latency_timeout || 10000
 
   useEffect(() => {
     if (isPreset) return
-    delayManager.setListener(name, groupName, setDelayState)
+    delayManager.setListener(name, groupName, updateDelay)
     return () => {
       delayManager.removeListener(name, groupName)
     }
   }, [name, groupName, isPreset])
 
-  const updateDelay = useCallback(() => {
+  useEffect(() => {
     if (unresolved) {
-      setDelayState(INITIAL_DELAY)
+      updateDelay({ delay: -1 })
       return
     }
     const cachedUpdate = delayManager.getDelayUpdate(name, groupName)
-    if (cachedUpdate) {
-      setDelayState(cachedUpdate)
-      return
-    }
-
-    const fallbackDelay = delayManager.getDelayFix(member, groupName)
-    if (fallbackDelay === -1) {
-      setDelayState({ delay: -1, updatedAt: 0 })
-      return
-    }
-
-    let updatedAt = 0
-    const history = details?.history
-    if (history && history.length > 0) {
-      const lastRecord = history[history.length - 1]
-      const parsed = Date.parse(lastRecord.time)
-      if (!Number.isNaN(parsed)) {
-        updatedAt = parsed
-      }
-    }
-
-    setDelayState({ delay: fallbackDelay, updatedAt })
+    updateDelay(
+      cachedUpdate ?? { delay: delayManager.getDelayFix(member, groupName) },
+    )
   }, [details?.history, groupName, member, name, unresolved])
-
-  useEffect(() => {
-    updateDelay()
-  }, [updateDelay])
 
   const onDelay = useLockFn(async () => {
     if (!isInteractableMember(member)) return
-    setDelayState({ delay: -2, updatedAt: Date.now() })
-    setDelayState(await delayManager.checkDelay(member, groupName, timeout))
+    updateDelay({ delay: -2 })
+    updateDelay(await delayManager.checkDelay(member, groupName, timeout))
   })
 
   return {
-    delayState,
-    delayValue: delayState.delay,
+    delayValue,
     isPreset,
     timeout,
     onDelay,

@@ -198,12 +198,13 @@ note: |
         assert!(parsed.into_mapping().expect("merge").is_none());
     }
 
-    fn roundtrip(input: &str) {
+    fn roundtrip(input: &str) -> String {
         let value: serde_yaml_ng::Value = serde_yaml_ng::from_str(input).expect("input yaml should parse");
         let output = serialize_for_export(&value).expect("yaml should serialize");
         let reparsed: serde_yaml_ng::Value = serde_yaml_ng::from_str(&output).expect("serialized yaml should parse");
 
         assert_eq!(reparsed, value);
+        output
     }
 
     #[test]
@@ -218,10 +219,7 @@ dns:
     - "plain.example.com"
 "#;
 
-        roundtrip(input);
-
-        let value: serde_yaml_ng::Value = serde_yaml_ng::from_str(input).expect("input yaml should parse");
-        let output = serialize_for_export(&value).expect("yaml should serialize");
+        let output = roundtrip(input);
 
         assert!(output.contains("- '*.lan'"));
         assert!(output.contains("- '+.market.xiaomi.com'"));

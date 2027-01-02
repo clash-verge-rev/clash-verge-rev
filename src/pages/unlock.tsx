@@ -82,11 +82,6 @@ const dedupeUnlockItems = (items: StoredUnlockItem[]) => {
     const existingPriority = getStatusPriority(existing.status)
     const itemPriority = getStatusPriority(item.status)
 
-    if (itemPriority > existingPriority) {
-      map.set(key, mergeOptionalFields(item, existing))
-      return
-    }
-
     if (itemPriority < existingPriority) {
       map.set(key, mergeOptionalFields(existing, item))
       return
@@ -95,7 +90,7 @@ const dedupeUnlockItems = (items: StoredUnlockItem[]) => {
     map.set(key, mergeOptionalFields(item, existing))
   })
 
-  return Array.from(map.values())
+  return map
 }
 
 const UnlockPage = () => {
@@ -116,7 +111,7 @@ const UnlockPage = () => {
   }
 
   useEffect(() => {
-    let storedItems: StoredUnlockItem[] = []
+    let storedItems = new Map<string, StoredUnlockItem>()
     try {
       const itemsJson = readStorageItem(UNLOCK_RESULTS_STORAGE_KEY)
       if (itemsJson) {
@@ -143,11 +138,8 @@ const UnlockPage = () => {
     void (async () => {
       try {
         const defaultItems = await getUnlockItems()
-        const existingMap = new Map(
-          storedItems.map((item) => [normalizeUnlockName(item.name), item]),
-        )
         const mergedItems = defaultItems.map((item) => {
-          const matchedItem = existingMap.get(normalizeUnlockName(item.name))
+          const matchedItem = storedItems.get(normalizeUnlockName(item.name))
           return matchedItem ? { ...matchedItem, name: item.name } : item
         })
 

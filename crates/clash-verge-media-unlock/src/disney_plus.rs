@@ -2,7 +2,7 @@ use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::utils::extract_quoted_field;
+use crate::utils::{extract_quoted_field, get_text};
 
 use super::UnlockItem;
 
@@ -164,14 +164,7 @@ async fn is_unavailable(client: &Client) -> bool {
 }
 
 async fn fallback_region(client: &Client) -> Option<UnlockItem> {
-    let body = client
-        .get("https://www.disneyplus.com/")
-        .send()
-        .await
-        .ok()?
-        .text()
-        .await
-        .ok()?;
+    let body = get_text(client, "https://www.disneyplus.com/").await?;
 
     let region = extract_quoted_field(&body, "region")?;
 

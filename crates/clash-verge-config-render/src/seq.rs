@@ -22,7 +22,7 @@ pub(super) fn prepend_end(config: &Mapping, prepend: &[Value]) -> usize {
         .map_or(0, |index| index + 1)
 }
 
-fn proxy_name(proxy: &Value) -> Option<&str> {
+pub(super) fn proxy_name(proxy: &Value) -> Option<&str> {
     match proxy {
         Value::Mapping(proxy) => proxy.get("name").and_then(Value::as_str),
         Value::String(name) => Some(name),
@@ -31,10 +31,10 @@ fn proxy_name(proxy: &Value) -> Option<&str> {
 }
 
 fn is_selector_group(group_map: &Mapping) -> bool {
-    group_map.get("type").and_then(Value::as_str).is_some_and(|value| {
-        let value = value.to_ascii_lowercase();
-        value == "select" || value == "selector"
-    })
+    group_map
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(|value| value.eq_ignore_ascii_case("select") || value.eq_ignore_ascii_case("selector"))
 }
 
 pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
@@ -44,12 +44,12 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
         delete,
     } = seq;
 
-    let added_proxy_names = if field == "proxies" {
+    let mut added_proxy_names = if field == "proxies" {
         prepend
             .iter()
             .chain(&append)
             .filter_map(proxy_name)
-            .map(TriStr::from)
+            .map(str::to_owned)
             .collect::<Vec<_>>()
     } else {
         Vec::new()
@@ -57,6 +57,10 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
 
     const DELETE_INDEX_THRESHOLD: usize = 8;
     let delete_index = (delete.len() >= DELETE_INDEX_THRESHOLD).then(|| delete.iter().collect::<HashSet<_>>());
+    let should_delete = |name: &String| match &delete_index {
+        Some(index) => index.contains(name),
+        None => delete.contains(name),
+    };
     let mut updated_items = match config.remove(field) {
         Some(Value::Sequence(items)) => items,
         _ => Sequence::new(),
@@ -71,10 +75,7 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
                 },
                 _ => None,
             };
-            name.is_none_or(|name| match &delete_index {
-                Some(index) => !index.contains(name),
-                None => !delete.contains(name),
-            })
+            !name.is_some_and(should_delete)
         });
     }
     updated_items.splice(..0, prepend);
@@ -94,17 +95,14 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
         return config;
     };
 
-    let mut appended_to_selector = false;
     for group in &mut proxy_groups {
         let Value::Mapping(group_map) = group else {
             continue;
         };
         let mut group_proxies = match group_map.remove("proxies") {
             Some(Value::Sequence(mut proxies)) => {
-                if let Some(index) = &delete_index {
-                    proxies.retain(|member| !matches!(member, Value::String(name) if index.contains(name)));
-                } else if !delete.is_empty() {
-                    proxies.retain(|member| !matches!(member, Value::String(name) if delete.contains(name)));
+                if !delete.is_empty() {
+                    proxies.retain(|member| !matches!(member, Value::String(name) if should_delete(name)));
                 }
                 Some(proxies)
             }
@@ -115,26 +113,15 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
             None => None,
         };
 
-        if !appended_to_selector && !added_proxy_names.is_empty() && is_selector_group(group_map) {
-            let base_group_proxies = group_proxies.unwrap_or_else(Sequence::new);
-            let mut merged_proxies = Sequence::new();
-            let mut seen_proxy_names = HashSet::new();
-            for name in &added_proxy_names {
-                if seen_proxy_names.insert(name.clone()) {
-                    merged_proxies.push(Value::String(name.as_str().to_owned()));
-                }
-            }
-            for value in base_group_proxies {
-                if let Value::String(name) = &value
-                    && !seen_proxy_names.insert(TriStr::from(name.as_str()))
-                {
-                    continue;
-                }
-
-                merged_proxies.push(value);
-            }
-            group_proxies = Some(merged_proxies);
-            appended_to_selector = true;
+        if !added_proxy_names.is_empty() && is_selector_group(group_map) {
+            let proxies = group_proxies.get_or_insert_default();
+            let additions = std::mem::take(&mut added_proxy_names);
+            proxies.splice(..0, additions.into_iter().map(Value::String));
+            let mut seen = HashSet::new();
+            proxies.retain(|member| match member {
+                Value::String(name) => seen.insert(TriStr::from(name.as_str())),
+                _ => true,
+            });
         }
 
         if let Some(group_proxies) = group_proxies {
@@ -149,8 +136,6 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[allow(unused_imports)]
-    use serde_yaml_ng::Value;
 
     #[test]
     fn prepend_end_follows_surviving_rules_past_script_insertions() {
@@ -255,6 +240,9 @@ proxy-groups:
   type: "select"
   proxies:
     - "proxy1"
+    - "proxy3"
+    - !tag proxy3
+    - !tag proxy3
 - name: "group2"
   type: "select"
   proxies:
@@ -298,8 +286,9 @@ proxy-groups:
             .expect("group should have proxies")
             .as_sequence()
             .expect("group proxies should be a sequence");
-        let names: Vec<&str> = group1_proxies.iter().filter_map(Value::as_str).collect();
-        assert_eq!(names, vec!["proxy3", "proxy4", "proxy1"]);
+        let expected: Sequence =
+            serde_yaml_ng::from_str("[proxy3, proxy4, proxy1, !tag proxy3, !tag proxy3]").expect("valid members");
+        assert_eq!(group1_proxies, &expected);
 
         let group2_proxies = groups[1]
             .as_mapping()

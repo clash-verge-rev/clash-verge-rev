@@ -90,10 +90,7 @@ fn subscription_filename(url: &Url, headers: &HeaderMap) -> Option<String> {
     }
     let filename = url.path().rsplit('/').next()?;
     let filename = percent_decode_str(filename).decode_utf8_lossy();
-    if filename.trim().is_empty() {
-        return None;
-    }
-    Some(filename.into_owned())
+    (!filename.trim().is_empty()).then(|| filename.into_owned())
 }
 
 fn disposition_filename(header: &http::HeaderValue) -> Option<String> {
@@ -155,7 +152,7 @@ pub fn normalize_profile_home_url(raw: &str) -> Option<String> {
     }
 
     url.host_str()?;
-    Some(url.as_str().into())
+    Some(url.into())
 }
 
 fn find_field<'a, T>(target: &'a str, key: &str, mut parse: impl FnMut(&'a str) -> Option<T>) -> Option<T> {
@@ -247,9 +244,10 @@ mod tests {
     }
 
     #[test]
-    fn falls_back_when_suggested_filename_is_invalid_or_empty() -> Result<(), Box<dyn std::error::Error>> {
+    fn reads_filename_parameters_before_falling_back_to_the_url_path() -> Result<(), Box<dyn std::error::Error>> {
         let url = Url::parse("https://example.com/url.yaml?token=value")?;
         let root_url = Url::parse("https://example.com/")?;
+        let fragment = Url::parse("https://example.invalid/sub.yaml#my/notes")?;
         for (disposition, url, expected) in [
             (
                 "attachment; filename*=UTF-8''%FF; filename=valid.yaml",
@@ -263,27 +261,22 @@ mod tests {
             ),
             ("attachment; filename*=UTF-8''%FF", &url, Some("url.yaml")),
             ("attachment; filename=", &root_url, None),
+            (
+                r#"attachment; FileName="My; \"Work\".yaml""#,
+                &fragment,
+                Some(r#"My; "Work".yaml"#),
+            ),
+            (
+                "attachment; filename*=UTF-8'en'Work%27%27s.yaml",
+                &fragment,
+                Some("Work''s.yaml"),
+            ),
+            ("attachment", &fragment, Some("sub.yaml")),
         ] {
             let mut headers = HeaderMap::new();
             headers.insert("content-disposition", HeaderValue::from_static(disposition));
             let document = decode_subscription(url, &headers, "proxies: []")?;
             assert_eq!(document.filename.as_deref(), expected);
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn reads_filename_parameters_before_falling_back_to_the_url_path() -> Result<(), Box<dyn std::error::Error>> {
-        let url = Url::parse("https://example.invalid/sub.yaml#my/notes")?;
-        for (disposition, expected) in [
-            (r#"attachment; FileName="My; \"Work\".yaml""#, r#"My; "Work".yaml"#),
-            ("attachment; filename*=UTF-8'en'Work%27%27s.yaml", "Work''s.yaml"),
-            ("attachment", "sub.yaml"),
-        ] {
-            let mut headers = HeaderMap::new();
-            headers.insert("content-disposition", HeaderValue::from_static(disposition));
-            let document = decode_subscription(&url, &headers, "proxies: []")?;
-            assert_eq!(document.filename.as_deref(), Some(expected));
         }
         Ok(())
     }

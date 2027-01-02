@@ -1,8 +1,6 @@
 import { useCallback, useRef } from 'react'
 
-import type { ProfilePatch } from '@/services/bindings'
-import { getProfiles, patchProfile } from '@/services/cmds'
-import { mutate } from '@/services/mutate'
+import { getProfiles } from '@/services/cmds'
 import { profilesQueryKey } from '@/services/profiles'
 import { useQuery } from '@/services/query-client'
 import { debugLog } from '@/utils/debug'
@@ -37,24 +35,9 @@ export const useProfiles = () => {
     await refetchRef.current()
   }, [])
 
-  const patchCurrent = useCallback(
-    async (value: ProfilePatch) => {
-      if (profiles?.current) {
-        const uid = profiles.current
-        await mutate(() => patchProfile(uid, value), {
-          id: `patch-profile:${uid}`,
-          errorNotice: false,
-        })
-        void mutateProfiles()
-      }
-    },
-    [mutateProfiles, profiles],
-  )
-
   return {
     profiles,
     current: profiles?.items?.find((p) => p.uid === profiles.current),
-    patchCurrent,
     mutateProfiles,
     isLoading: isValidating,
     error,

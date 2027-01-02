@@ -52,6 +52,20 @@ boundaries, even when the diff touches only one side.
 - Use English for code, comments, commits and PR text. Sign commits and use
   Conventional Commit subjects.
 
+## Reuse and duplication
+
+- Before adding an implementation, search for the behavior by its inputs,
+  outputs and callers, including outside the changed files. Check existing
+  language, standard library and dependency APIs first.
+- When a second caller needs the same rule or operation, reuse or extend its
+  owner. If the current implementation mixes shared behavior with caller
+  policy, extract the smallest operation both callers can use.
+- Compare defaults, ordering, errors, lifetimes and platform behavior before
+  sharing code. Keep independent policies separate when they can change for
+  different reasons. Avoid helpers that need flags to select a caller.
+- Remove redundant conversions, allocations, branches and forwarding layers
+  made unnecessary by the change. Keep the cleanup within scope.
+
 ## Code comments
 
 - Write no comments by default. Express intent through names, types and code

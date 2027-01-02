@@ -128,13 +128,10 @@ const localeLoaders = Object.entries(localeModules).reduce<
   return acc
 }, {})
 
-const loadLanguageSections = async (
-  language: string,
-  sections: readonly string[],
-) => {
+const loadLanguageBundle = async (language: string) => {
   try {
     const entries = await Promise.all(
-      sections.map(async (section) => {
+      STARTUP_LANGUAGE_SECTIONS.map(async (section) => {
         const loader = localeLoaders[language]?.[section]
         if (!loader) {
           throw new Error(
@@ -153,15 +150,10 @@ const loadLanguageSections = async (
       console.warn(
         `Failed to load language ${language}, fallback to ${FALLBACK_LANGUAGE}, ${error}`,
       )
-      return loadLanguageSections(FALLBACK_LANGUAGE, sections)
+      return loadLanguageBundle(FALLBACK_LANGUAGE)
     }
     throw error
   }
-}
-
-const getLoadedLanguageSections = (language: string) => {
-  const bundle: unknown = i18n.getResourceBundle(language, 'translation')
-  return bundle && typeof bundle === 'object' ? Object.keys(bundle) : []
 }
 
 i18n
@@ -176,36 +168,17 @@ i18n
   })
   .catch(console.error)
 
-const ensureLanguageSections = async (
-  sections: string | readonly string[],
-  language: string = i18n.language || FALLBACK_LANGUAGE,
-) => {
-  const targetLanguage = resolveLanguage(language)
-  const sectionList = typeof sections === 'string' ? [sections] : sections
-  const loadedSections = new Set(getLoadedLanguageSections(targetLanguage))
-  const missingSections = sectionList.filter(
-    (section) => !loadedSections.has(section),
-  )
+const ensureLanguageBundle = async (language: string) => {
+  if (i18n.hasResourceBundle(language, 'translation')) return
 
-  if (!missingSections.length) {
-    return
-  }
-
-  const resources = await loadLanguageSections(targetLanguage, missingSections)
-  i18n.addResourceBundle(targetLanguage, 'translation', resources, true, true)
+  const resources = await loadLanguageBundle(language)
+  i18n.addResourceBundle(language, 'translation', resources, true, true)
 }
 
 export const changeLanguage = async (language: string) => {
   const targetLanguage = resolveLanguage(language)
-  const loadedSections = getLoadedLanguageSections(
-    i18n.language || FALLBACK_LANGUAGE,
-  )
 
-  await ensureLanguageSections(
-    [...new Set([...loadedSections, ...STARTUP_LANGUAGE_SECTIONS])],
-    targetLanguage,
-  )
-
+  await ensureLanguageBundle(targetLanguage)
   await i18n.changeLanguage(targetLanguage)
   cacheLanguage(targetLanguage)
 }

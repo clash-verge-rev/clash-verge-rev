@@ -337,18 +337,7 @@ impl ProxyViewInput {
 fn partition_core(
     proxies: HashMap<String, ProxySnapshot>,
 ) -> (BTreeMap<String, ProxySnapshot>, BTreeMap<String, ProxySnapshot>) {
-    let mut groups = BTreeMap::new();
-    let mut nodes = BTreeMap::new();
-
-    for (name, proxy) in proxies {
-        if proxy.all.is_some() {
-            groups.insert(name, proxy);
-        } else {
-            nodes.insert(name, proxy);
-        }
-    }
-
-    (groups, nodes)
+    proxies.into_iter().partition(|(_, proxy)| proxy.all.is_some())
 }
 
 fn build_core_records(
@@ -382,19 +371,12 @@ fn build_provider_records(
     let mut candidates = BTreeMap::new();
 
     for (provider_name, provider) in providers.into_iter().flatten() {
-        let ProviderSnapshot {
-            vehicle_type,
-            proxies,
-            updated_at,
-            subscription_info,
-        } = provider;
         let provider_index = views.len();
         let mut proxy_record_ids = Vec::new();
 
-        for (member_index, proxy) in proxies.into_iter().enumerate() {
+        for (member_index, mut proxy) in provider.proxies.into_iter().enumerate() {
             let record_id: String = format!("p:{provider_index}:{member_index}").into();
-            let proxy_name = proxy.name.clone();
-            let node_name = proxy.name.clone();
+            let proxy_name = std::mem::take(&mut proxy.name);
             candidates
                 .entry(proxy_name.clone())
                 .or_insert_with(Vec::new)
@@ -403,7 +385,7 @@ fn build_provider_records(
                 record_id.clone(),
                 build_node(
                     record_id.clone(),
-                    node_name,
+                    proxy_name.clone(),
                     proxy,
                     ProxyNodeSource::Provider {
                         provider_name: provider_name.clone(),
@@ -416,9 +398,9 @@ fn build_provider_records(
 
         views.push(ProxyProviderView {
             name: provider_name,
-            vehicle_type,
-            updated_at,
-            subscription_info,
+            vehicle_type: provider.vehicle_type,
+            updated_at: provider.updated_at,
+            subscription_info: provider.subscription_info,
             proxy_record_ids,
         });
     }
@@ -427,20 +409,9 @@ fn build_provider_records(
 }
 
 fn build_group(name: String, proxy: ProxySnapshot, resolver: &MemberResolver<'_>) -> ProxyGroupView {
-    let ProxySnapshot {
-        all,
-        fixed,
-        hidden,
-        icon,
-        now,
-        test_url,
-        history,
-        capabilities,
-        proxy_type,
-        ..
-    } = proxy;
     let mut seen = BTreeMap::new();
-    let members = all
+    let members = proxy
+        .all
         .unwrap_or_default()
         .into_iter()
         .map(|member| resolver.resolve(&name, member, &mut seen))
@@ -448,42 +419,30 @@ fn build_group(name: String, proxy: ProxySnapshot, resolver: &MemberResolver<'_>
 
     ProxyGroupView {
         name,
-        proxy_type,
-        now,
-        fixed,
-        hidden,
-        icon,
-        test_url,
-        history,
-        capabilities,
+        proxy_type: proxy.proxy_type,
+        now: proxy.now,
+        fixed: proxy.fixed,
+        hidden: proxy.hidden,
+        icon: proxy.icon,
+        test_url: proxy.test_url,
+        history: proxy.history,
+        capabilities: proxy.capabilities,
         members,
     }
 }
 
 fn build_node(record_id: String, name: String, proxy: ProxySnapshot, source: ProxyNodeSource) -> ProxyNodeView {
-    let ProxySnapshot {
-        dialer_proxy,
-        id,
-        hidden,
-        icon,
-        test_url,
-        history,
-        capabilities,
-        proxy_type,
-        ..
-    } = proxy;
-
     ProxyNodeView {
-        dialer_proxy,
+        dialer_proxy: proxy.dialer_proxy,
         record_id,
         name,
-        proxy_type,
-        history,
-        id,
-        hidden,
-        icon,
-        test_url,
-        capabilities,
+        proxy_type: proxy.proxy_type,
+        history: proxy.history,
+        id: proxy.id,
+        hidden: proxy.hidden,
+        icon: proxy.icon,
+        test_url: proxy.test_url,
+        capabilities: proxy.capabilities,
         source,
     }
 }

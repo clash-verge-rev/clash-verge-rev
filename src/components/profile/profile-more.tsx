@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next'
 
 import { EditorViewer } from '@/components/profile/editor-viewer'
 import { useEditorDocument } from '@/hooks/use-editor-document'
-import { viewProfile, readProfileFile, saveProfileFile } from '@/services/cmds'
+import { viewProfile } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 
@@ -47,11 +47,11 @@ export const ProfileMore = (props: Props) => {
   const [fileOpen, setFileOpen] = useState(false)
   const [logOpen, setLogOpen] = useState(false)
 
-  const loadDocument = useCallback(() => readProfileFile(id), [id])
   const document = useEditorDocument({
     open: fileOpen,
     setOpen: setFileOpen,
-    load: loadDocument,
+    fileUid: id,
+    onSave,
   })
 
   const onEditFile = () => {
@@ -94,18 +94,6 @@ export const ProfileMore = (props: Props) => {
     alignItems: 'center',
     justifyContent: 'space-between',
     lineHeight: 1,
-  }
-
-  const handleSave = async () => {
-    const currentValue = document.value
-    const result = await mutate(() => saveProfileFile(id, currentValue), {
-      id: `save-profile-file:${id}`,
-      errorNotice: false,
-    })
-    if (!result.ok || !result.value) return false
-    onSave?.(document.savedValue, currentValue)
-    document.markSaved(currentValue)
-    return true
   }
 
   const { setValue } = document
@@ -196,17 +184,7 @@ export const ProfileMore = (props: Props) => {
           <MenuItem
             key={item.label}
             onClick={item.handler}
-            sx={[
-              { minWidth: 120 },
-              (theme) => {
-                return {
-                  color:
-                    item.label === 'Delete'
-                      ? theme.palette.error.main
-                      : undefined,
-                }
-              },
-            ]}
+            sx={{ minWidth: 120 }}
             dense
           >
             {t(item.label)}
@@ -228,7 +206,7 @@ export const ProfileMore = (props: Props) => {
           loading={document.loading}
           dirty={document.dirty}
           onChange={document.setValue}
-          onSave={handleSave}
+          onSave={document.save}
           onResetToDefault={id === 'Script' ? handleResetToDefault : undefined}
           onClose={() => setFileOpen(false)}
         />

@@ -465,14 +465,7 @@ const baseShowNotice = (
     timerId,
   )
 
-  if (code) {
-    notices
-      .filter((existing) => existing.code === code)
-      .forEach((existing) => {
-        if (existing.timerId) clearTimeout(existing.timerId)
-      })
-    notices = notices.filter((existing) => existing.code !== code)
-  }
+  if (code) removeNoticesByCode(code)
 
   notices = [...notices, notice]
   notifySubscribers()
@@ -507,26 +500,24 @@ export function hideNotice(id: number) {
   notifySubscribers()
 }
 
-function hideNoticesByCode(code: string) {
+function removeNoticesByCode(code: string) {
   const remaining: NoticeItem[] = []
-  let removed = false
   for (const notice of notices) {
     if (notice.code === code) {
-      removed = true
       if (notice.timerId) clearTimeout(notice.timerId)
     } else {
       remaining.push(notice)
     }
   }
-  if (!removed) return
+  if (remaining.length === notices.length) return false
   notices = remaining
-  notifySubscribers()
+  return true
 }
 
 export function syncSidecarFailure(snapshot: SidecarFailureSnapshot) {
   if (snapshot.revision <= sidecarFailureRevision) return
   sidecarFailureRevision = snapshot.revision
-  hideNoticesByCode('SERVICE_SIDECAR_FAILED')
+  if (removeNoticesByCode('SERVICE_SIDECAR_FAILED')) notifySubscribers()
   if (snapshot.detail === null) return
 
   const failure = { code: 'SERVICE_SIDECAR_FAILED', detail: snapshot.detail }

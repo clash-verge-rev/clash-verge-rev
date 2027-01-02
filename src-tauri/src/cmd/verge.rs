@@ -1,10 +1,5 @@
 use super::{CmdResult, proxy_aware_error};
-use crate::{
-    cmd::StringifyErr as _,
-    config::IVerge,
-    core::notification::{self, FailedOperation},
-    feat,
-};
+use crate::{cmd::StringifyErr as _, config::IVerge, core::notification, feat};
 use clash_verge_draft::SharedDraft;
 
 #[tauri::command]
@@ -16,18 +11,10 @@ pub async fn get_verge_config() -> CmdResult<SharedDraft<IVerge>> {
 #[tauri::command]
 #[specta::specta]
 pub async fn patch_verge_config(payload: IVerge) -> CmdResult {
-    let operation = system_proxy_operation(&payload);
+    let operation = payload.enable_system_proxy.map(feat::system_proxy_operation);
     let result = match operation {
         Some(operation) => notification::asking_for(operation, Box::pin(feat::patch_verge(&payload, false))).await,
         None => feat::patch_verge(&payload, false).await,
     };
     result.map_err(|error| proxy_aware_error(&error).asking_for(operation))
-}
-
-const fn system_proxy_operation(payload: &IVerge) -> Option<FailedOperation> {
-    match payload.enable_system_proxy {
-        Some(true) => Some(FailedOperation::SystemProxyEnable),
-        Some(false) => Some(FailedOperation::SystemProxyDisable),
-        None => None,
-    }
 }

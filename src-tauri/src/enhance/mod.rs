@@ -4,13 +4,10 @@ mod tailscale;
 
 pub(crate) use self::chain::invalidate_chain_item;
 use self::chain::load_chain_item;
+use crate::config::{Config, IProfiles, PrfItem, profiles::current_mapping};
 use crate::core::handle::Handle;
 use crate::core::notify::NoticeStatus;
 use crate::utils::dirs;
-use crate::{
-    config::{Config, IProfiles, IVerge, PrfItem, profiles::current_mapping},
-    constants,
-};
 use anyhow::{Context as _, Result};
 use clash_verge_config_render::{
     ChainItem, RenderChain, RenderProfile, RenderSettings, RenderedConfig, ResultLog, render,
@@ -34,78 +31,41 @@ async fn load_optional_item(item: Option<&PrfItem>) -> Option<Arc<ChainItem>> {
 }
 
 async fn get_config_values(profile_uid: &str) -> ConfigValues {
-    let clash = Config::clash().await;
-    let clash_arc = clash.latest_arc();
-    let clash_config = clash_arc.0.clone();
-    drop(clash_arc);
-    drop(clash);
-
-    let verge = Config::verge().await;
-
-    let verge_arc = verge.latest_arc();
-    let IVerge {
-        ref enable_tun_mode,
-        ref enable_builtin_enhanced,
-        ref verge_socks_enabled,
-        ref verge_http_enabled,
-        ref enable_external_controller,
-        ..
-    } = **verge_arc;
-    let enable_external_controller = enable_external_controller.unwrap_or(false);
-    let dns_settings = verge_arc.dns_settings_for(profile_uid);
-    let tailscale = verge_arc.tailscale.clone().filter(|settings| settings.enabled);
-
-    let (enable_tun, enable_builtin, socks_enabled, http_enabled) = (
-        enable_tun_mode.unwrap_or(false),
-        enable_builtin_enhanced.unwrap_or(true),
-        verge_socks_enabled.unwrap_or(false),
-        verge_http_enabled.unwrap_or(false),
-    );
-
-    #[cfg(not(target_os = "windows"))]
-    let redir_enabled = verge_arc.verge_redir_enabled.unwrap_or(false);
-
-    #[cfg(target_os = "linux")]
-    let tproxy_enabled = verge_arc.verge_tproxy_enabled.unwrap_or(false);
-
-    drop(verge_arc);
-    drop(verge);
+    let clash_config = Config::clash().await.latest_arc().0.clone();
+    let verge = Config::verge().await.latest_arc();
+    let tailscale = verge.tailscale.as_ref().filter(|settings| settings.enabled).cloned();
 
     ConfigValues {
         render: RenderSettings {
             compute_prepend_end: tailscale.is_some(),
             clash_config,
-            enable_tun,
-            enable_builtin,
-            socks_enabled,
-            http_enabled,
-            enable_external_controller,
+            enable_tun: verge.enable_tun_mode.unwrap_or(false),
+            enable_builtin: verge.enable_builtin_enhanced.unwrap_or(true),
+            socks_enabled: verge.verge_socks_enabled.unwrap_or(false),
+            http_enabled: verge.verge_http_enabled.unwrap_or(false),
+            enable_external_controller: verge.enable_external_controller.unwrap_or(false),
             #[cfg(not(target_os = "windows"))]
-            redir_enabled,
+            redir_enabled: verge.verge_redir_enabled.unwrap_or(false),
             #[cfg(target_os = "linux")]
-            tproxy_enabled,
+            tproxy_enabled: verge.verge_tproxy_enabled.unwrap_or(false),
         },
-        dns_settings,
+        dns_settings: verge.dns_settings_for(profile_uid),
         tailscale,
     }
 }
 
 async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
-    let current_profile_uid = match profiles.current.clone() {
-        Some(uid) => uid,
-        None => return Ok(RenderProfile::default()),
+    let Some(current_profile_uid) = profiles.current.as_deref() else {
+        return Ok(RenderProfile::default());
     };
 
     let current = current_mapping(profiles)
         .await
         .with_context(|| format!("failed to read current profile \"{current_profile_uid}\""))?;
 
-    let current_item = match profiles.get_item(&current_profile_uid) {
-        Ok(item) => item,
-        Err(err) => {
-            return Err(err).with_context(|| format!("failed to get current profile \"{current_profile_uid}\""));
-        }
-    };
+    let current_item = profiles
+        .get_item(current_profile_uid)
+        .with_context(|| format!("failed to get current profile \"{current_profile_uid}\""))?;
 
     let [merge_uid, script_uid, rules_uid, proxies_uid, groups_uid] = current_item.chain_refs();
 
@@ -173,7 +133,7 @@ async fn read_dns_settings(enabled: bool) -> Option<Mapping> {
         return None;
     }
 
-    let dns_path = dirs::app_home_dir().ok()?.join(constants::files::DNS_CONFIG);
+    let dns_path = dirs::dns_config_path().ok()?;
     if !dns_path.exists() {
         return None;
     }

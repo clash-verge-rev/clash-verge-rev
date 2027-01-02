@@ -282,13 +282,7 @@ const SysproxyViewerDialog = ({
       showNotice.error('settings.modals.sysproxy.messages.durationTooShort')
       return
     }
-    if (
-      value.enable_bypass_check &&
-      !value.pac &&
-      !value.use_default &&
-      value.bypass &&
-      !validReg.test(value.bypass)
-    ) {
+    if (bypassError) {
       showNotice.error('settings.modals.sysproxy.messages.invalidBypass')
       return
     }

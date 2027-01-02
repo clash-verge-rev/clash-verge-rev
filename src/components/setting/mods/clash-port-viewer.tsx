@@ -89,8 +89,7 @@ const readPortSettings = (
 })
 
 interface PortRowProps {
-  searchTarget: string
-  label: string
+  labelKey: TranslationKey
   secondary?: string
   port: number
   enabled: boolean
@@ -100,8 +99,7 @@ interface PortRowProps {
 }
 
 const PortRow = ({
-  searchTarget,
-  label,
+  labelKey,
   secondary,
   port,
   enabled,
@@ -112,11 +110,11 @@ const PortRow = ({
 
   return (
     <ListItem
-      data-setting-target={searchTarget}
+      data-setting-target={labelKey}
       sx={{ padding: '4px 0', minHeight: 36 }}
     >
       <ListItemText
-        primary={label}
+        primary={t(labelKey)}
         secondary={secondary}
         slotProps={{
           primary: { sx: { fontSize: 12 } },
@@ -254,8 +252,7 @@ export const ClashPortViewer = forwardRef<ClashPortViewerRef>((_, ref) => {
       <span data-settings-dialog="clash-port-viewer" />
       <List sx={{ width: '100%' }}>
         <PortRow
-          label={t('settings.modals.clashPort.fields.mixed')}
-          searchTarget="settings.modals.clashPort.fields.mixed"
+          labelKey="settings.modals.clashPort.fields.mixed"
           secondary={
             displayedMixedPort !== configuredMixedPort
               ? t('settings.modals.clashPort.messages.runningPort', {
@@ -272,8 +269,7 @@ export const ClashPortViewer = forwardRef<ClashPortViewerRef>((_, ref) => {
         {LISTENERS.filter(({ visible }) => visible).map(({ key, label }) => (
           <PortRow
             key={key}
-            label={t(label)}
-            searchTarget={label}
+            labelKey={label}
             port={ports[key].port}
             enabled={ports[key].enabled}
             onPortChange={(port) => updateListener(key, { port })}

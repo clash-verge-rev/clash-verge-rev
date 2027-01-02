@@ -12,8 +12,10 @@
     "rust-toolchain"
   ],
   "labels": ["dependencies"],
+  "automerge": false,
+  "rebaseWhen": "behind-base-branch",
   "prBodyNotes": [
-    "{{#if isMinor}}<!-- renovate-update\n{{encodeURIComponent datasource}}|{{encodeURIComponent depName}}|{{#if currentVersion}}{{encodeURIComponent currentVersion}}{{else}}{{encodeURIComponent currentValue}}{{/if}}|{{encodeURIComponent newVersion}}|{{updateType}}\n-->{{/if}}"
+    "Repository automation queues validated updates. Agentic workflow upgrades require manual review."
   ],
   "ignorePaths": [
     "**/node_modules/**",
@@ -29,10 +31,6 @@
   "prCreation": "immediate",
   "internalChecksFilter": "strict",
   "packageRules": [
-    {
-      "matchUpdateTypes": ["patch"],
-      "automerge": true
-    },
     {
       "matchPackageNames": ["*"],
       "semanticCommitType": "chore"
@@ -74,17 +72,17 @@
       "automerge": false
     },
     {
-      "description": "Skip TypeScript 7.0 series",
+      "description": "Keep TypeScript within the typescript-eslint peer range until it supports TypeScript 7 alone",
       "matchManagers": ["npm"],
       "matchPackageNames": ["typescript"],
-      "allowedVersions": "<7.0.0 || >=7.1.0"
+      "allowedVersions": "<6.1.0",
+      "groupName": "typescript"
     },
     {
-      "description": "Review tsrs bumps alone; the version encodes the pinned TypeScript release",
+      "description": "Group tsrs bumps separately; the version encodes the pinned TypeScript release",
       "matchPackageNames": ["tsrs", "/^@tsrs//"],
       "groupName": "tsrs",
-      "rangeStrategy": "pin",
-      "automerge": false
+      "rangeStrategy": "pin"
     },
     {
       "description": "Prevent project from supply chain attack",
@@ -120,8 +118,7 @@
       "matchPackageNames": ["specta", "tauri-specta", "specta-typescript"],
       "groupName": "specta",
       "groupSlug": "specta",
-      "prCreation": "immediate",
-      "automerge": false
+      "prCreation": "immediate"
     },
     {
       "description": "Keep Specta aligned with the supported tauri-specta release",
@@ -194,6 +191,6 @@
     "enabled": true,
     "description": "Force update lockfile to track latest commits of git dependencies",
     "schedule": ["* 0-4 1 * *"],
-    "automerge": true
+    "automerge": false
   }
 }

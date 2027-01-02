@@ -14,6 +14,8 @@ permissions:
 jobs:
   frontend:
     runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.scope.outputs.level }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -91,3 +93,10 @@ jobs:
       - name: Architecture gates (listen/emit only in the event bus, invoke only in services)
         if: *full
         run: pnpm arch:check
+
+  duplication:
+    needs: frontend
+    if: github.event_name == 'pull_request' && needs.frontend.outputs.scope != 'none'
+    uses: ./.github/workflows/duplication-check.yml
+    with:
+      scope: frontend

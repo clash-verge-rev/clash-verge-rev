@@ -3,7 +3,7 @@ use super::{PrfExtra, PrfItem, PrfOption};
 use crate::{
     config::profiles,
     utils::{
-        dirs, help,
+        help,
         network::{NetworkManager, ProxyType},
         tmpl,
     },
@@ -11,7 +11,7 @@ use crate::{
 use anyhow::{Context as _, Result, bail};
 use clash_verge_profile::{CompanionKind, RemoteProfileRefresh};
 use clash_verge_subscription::{decode_subscription, parse_subscription_url};
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 use tauri::Url;
 use tokio::fs;
 use tristr::alias::String;
@@ -38,28 +38,23 @@ pub(super) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> 
     }
 }
 
-async fn append_companion_item(item: &mut PrfItem) -> Result<String> {
-    profiles::append_profile(item).await?;
-    item.uid
-        .clone()
-        .ok_or_else(|| anyhow::anyhow!("appended companion item has no uid"))
+pub(super) fn build_companion(uid: String, kind: CompanionKind, template: &str) -> PrfItem {
+    PrfItem::companion(kind, uid, chrono::Local::now().timestamp() as usize, template.into())
 }
 
 async fn append_missing_companions(mut options: PrfOption) -> Result<PrfOption> {
-    if options.merge.is_none() {
-        options.merge = Some(append_companion_item(&mut build_merge_profile(None)).await?);
-    }
-    if options.script.is_none() {
-        options.script = Some(append_companion_item(&mut build_script_profile(None)).await?);
-    }
-    if options.rules.is_none() {
-        options.rules = Some(append_companion_item(&mut from_rules()).await?);
-    }
-    if options.proxies.is_none() {
-        options.proxies = Some(append_companion_item(&mut from_proxies()).await?);
-    }
-    if options.groups.is_none() {
-        options.groups = Some(append_companion_item(&mut from_groups()).await?);
+    for (slot, prefix, kind, template) in [
+        (&mut options.merge, "m", CompanionKind::Merge, tmpl::ITEM_MERGE_EMPTY),
+        (&mut options.script, "s", CompanionKind::Script, tmpl::ITEM_SCRIPT),
+        (&mut options.rules, "r", CompanionKind::Rules, tmpl::ITEM_RULES),
+        (&mut options.proxies, "p", CompanionKind::Proxies, tmpl::ITEM_PROXIES),
+        (&mut options.groups, "g", CompanionKind::Groups, tmpl::ITEM_GROUPS),
+    ] {
+        if slot.is_none() {
+            let mut item = build_companion(help::get_uid(prefix).into(), kind, template);
+            profiles::append_profile(&mut item).await?;
+            *slot = item.uid;
+        }
     }
     Ok(options)
 }
@@ -115,7 +110,6 @@ pub(crate) async fn download_subscription(
     proxy: ProxyType,
 ) -> Result<DownloadedSubscription> {
     let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
-    let user_agent = option.and_then(|o| o.user_agent.clone());
     let timeout = option.and_then(|o| o.timeout_seconds).unwrap_or(20);
     let url = parse_subscription_url(url).map_err(|e| {
         let input = help::mask_url(url);
@@ -127,7 +121,7 @@ pub(crate) async fn download_subscription(
             url.as_str(),
             proxy,
             Some(timeout),
-            user_agent.map(std::string::String::from),
+            option.and_then(|o| o.user_agent.as_deref()).map(str::to_owned),
             accept_invalid_certs,
         )
         .await
@@ -175,58 +169,17 @@ pub(crate) async fn prepare_remote_refresh(
     })
 }
 
-pub(super) fn build_merge_profile(uid: Option<String>) -> PrfItem {
-    let (id, template) = if let Some(uid) = uid {
-        (uid, tmpl::ITEM_MERGE.into())
-    } else {
-        (help::get_uid("m").into(), tmpl::ITEM_MERGE_EMPTY.into())
-    };
-    PrfItem::companion(
-        CompanionKind::Merge,
-        id,
-        chrono::Local::now().timestamp() as usize,
-        template,
-    )
-}
-
-pub(super) fn build_script_profile(uid: Option<String>) -> PrfItem {
-    let id = uid.unwrap_or_else(|| help::get_uid("s").into());
-    PrfItem::companion(
-        CompanionKind::Script,
-        id,
-        chrono::Local::now().timestamp() as usize,
-        tmpl::ITEM_SCRIPT.into(),
-    )
-}
-
-fn new_seq_item(prefix: &str, kind: CompanionKind, template: &str) -> PrfItem {
-    PrfItem::companion(
-        kind,
-        help::get_uid(prefix).into(),
-        chrono::Local::now().timestamp() as usize,
-        template.into(),
-    )
-}
-
-fn from_rules() -> PrfItem {
-    new_seq_item("r", CompanionKind::Rules, tmpl::ITEM_RULES)
-}
-
-fn from_proxies() -> PrfItem {
-    new_seq_item("p", CompanionKind::Proxies, tmpl::ITEM_PROXIES)
-}
-
-fn from_groups() -> PrfItem {
-    new_seq_item("g", CompanionKind::Groups, tmpl::ITEM_GROUPS)
-}
-
-pub(crate) async fn read_profile_item_file(file: Option<&str>) -> Result<String> {
-    let file = file.ok_or_else(|| anyhow::anyhow!("could not find the file"))?;
-    let path = dirs::app_profiles_dir()?.join(file);
-    let content = fs::read_to_string(&path)
+pub(crate) async fn read_optional_profile_file(path: &Path) -> Result<Option<std::string::String>> {
+    if !fs::try_exists(path)
+        .await
+        .map_err(|err| anyhow::anyhow!("failed to check profile file \"{}\": {err}", path.display()))?
+    {
+        return Ok(None);
+    }
+    let content = fs::read_to_string(path)
         .await
         .with_context(|| format!("failed to read the file \"{}\"", path.display()))?;
-    Ok(content.into())
+    Ok(Some(content))
 }
 
 #[cfg(test)]

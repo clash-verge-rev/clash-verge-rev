@@ -32,7 +32,7 @@ export const useUpdate = (enabled: boolean = true) => {
     return result
   }
 
-  const { data: updateInfo, isFetching: isValidating } = useQuery({
+  const { data: updateInfo } = useQuery({
     queryKey: ['checkUpdate'],
     queryFn: fetchUpdate,
     enabled: shouldCheck,
@@ -58,7 +58,6 @@ export const useUpdate = (enabled: boolean = true) => {
   return {
     updateInfo,
     checkUpdate,
-    loading: isValidating,
     lastCheckUpdate: lastCheckUpdate ?? null,
   }
 }

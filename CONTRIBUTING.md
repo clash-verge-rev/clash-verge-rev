@@ -180,7 +180,10 @@ evidence for the affected behavior.
    configuration, and actual versus expected behavior. For a bug fix, separate
    the reported symptom from the suspected cause. State what remains unknown.
 2. **Trace the affected path.** Read the relevant callers, state owners, and
-   failure paths before editing. Follow the module rules in
+   failure paths before editing. Look for an existing implementation and
+   [reuse its owner](AGENTS.md#reuse-and-duplication) when the contracts match.
+   Explain any non-obvious reason for keeping similar behavior separate in the
+   PR approach. Follow the module rules in
    [src/AGENTS.md](src/AGENTS.md) or [src-tauri/AGENTS.md](src-tauri/AGENTS.md)
    where applicable. Choose a reproduction or observable check that can
    distinguish the old behavior from the intended result.
@@ -220,6 +223,17 @@ When code changes after verification, repeat affected checks. Attribute a failur
 to the baseline only after comparing the same check on the base revision.
 
 ### Before Committing
+
+Use `pnpm dup:check` for a full duplication report or `pnpm dup:check --base REV`
+to review copies added in the tracked working tree since a Git revision. Stage
+new files to include them in the diff. Add `--scope frontend` for JS, TS and
+SCSS or `--scope backend` for Rust, shell and NSIS. External PRs get separate
+reports after the corresponding frontend or Rust checks succeed. As in the
+issue linkage check, bots, owners, members and collaborators are exempt.
+The scanner uses mild mode with a 10-line, 80-token threshold and also
+reports structurally similar functions (AST score ≥ 0.8, at least 60 nodes).
+Similarity alone does not block a change. Check both locations against the
+existing behavior, especially when moving or reformatting code.
 
 Run the applicable checks from the validation guidance above. After formatting
 or generation, inspect the final diff and stage only the intended changes.
