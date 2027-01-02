@@ -17,9 +17,13 @@ use std::env;
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
 
 pub async fn toggle_system_proxy() -> Option<bool> {
-    let verge = Config::verge().await;
-    let current = verge.latest_arc().enable_system_proxy.unwrap_or(false);
-    let auto_close_connection = verge.latest_arc().auto_close_connection.unwrap_or(false);
+    let config_write = Config::lock_config_write().await;
+    let verge = Config::verge().await.latest_arc();
+    #[cfg(target_os = "windows")]
+    let current = crate::core::sysopt::Sysopt::system_proxy_indicator(&verge).await;
+    #[cfg(not(target_os = "windows"))]
+    let current = verge.enable_system_proxy.unwrap_or(false);
+    let auto_close_connection = verge.auto_close_connection.unwrap_or(false);
 
     if current
         && auto_close_connection
@@ -35,7 +39,8 @@ pub async fn toggle_system_proxy() -> Option<bool> {
     let requested = !current;
     let patch_result = notification::asking_for(
         toggle_operation(requested),
-        Box::pin(super::patch_verge(
+        Box::pin(super::config::apply_verge_patch_locked(
+            &config_write,
             &IVerge {
                 enable_system_proxy: Some(requested),
                 ..IVerge::default()
@@ -44,6 +49,7 @@ pub async fn toggle_system_proxy() -> Option<bool> {
         )),
     )
     .await;
+    drop(config_write);
 
     match patch_result {
         Ok(_) => Some(requested),
