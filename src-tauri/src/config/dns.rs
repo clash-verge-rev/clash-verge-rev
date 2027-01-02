@@ -1,5 +1,6 @@
 use crate::core::notify::NoticeStatus;
 use anyhow::Result;
+use clash_verge_dns_policy::SettingsOrigin;
 pub(crate) use clash_verge_dns_policy::{DnsOverrideState, ProfileDnsSettings};
 use clash_verge_draft::DraftTransaction;
 use clash_verge_logging::{Type, logging, logging_error};
@@ -22,8 +23,8 @@ impl IVerge {
     fn apply_dns_override(&mut self, state: &DnsOverrideState) -> bool {
         let uid = state.profile_uid();
         let update = match self.profile_dns_settings.get(uid) {
-            Some(current) => state.reconcile(current, true),
-            None => state.reconcile(&self.inherited_dns_settings(), false),
+            Some(current) => state.reconcile(current, SettingsOrigin::Explicit),
+            None => state.reconcile(&self.inherited_dns_settings(), SettingsOrigin::Inherited),
         };
         let Some(settings) = update else {
             return false;

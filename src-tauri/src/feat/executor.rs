@@ -50,7 +50,7 @@ async fn ensure_effect(
         Effect::Autostart => autostart::update_launch().await?,
         Effect::Language => {
             if let Some(language) = &patch.language {
-                clash_verge_i18n::set_locale(language.as_str());
+                clash_verge_i18n::set_locale_or_default(language.as_str());
             }
         }
         Effect::SystemProxy => {
@@ -93,8 +93,7 @@ async fn ensure_effect(
         }
         Effect::LogLevel => logger::Logger::global().update_log_level(patch.get_log_level())?,
         Effect::LogFile => {
-            let (size_kb, count) = patch.log_file_limits();
-            logger::update_log_config(size_kb, count).await?;
+            logger::update_file_limits(Config::verge().await.latest_snapshot().log_file_limits()).await?
         }
     }
     Ok(())

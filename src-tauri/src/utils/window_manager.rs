@@ -34,7 +34,7 @@ static WINDOW_OPERATION_LIMITER: LazyLock<Limiter> = LazyLock::new(|| {
 });
 
 fn should_handle_window_operation() -> bool {
-    let allow = WINDOW_OPERATION_LIMITER.check();
+    let allow = WINDOW_OPERATION_LIMITER.try_admit();
     if !allow {
         logging!(debug, Type::Window, "window operation rate limited");
     }
