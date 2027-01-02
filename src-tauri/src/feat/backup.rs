@@ -92,11 +92,11 @@ async fn finalize_restored_verge_config(
 
 #[tracing::instrument(skip_all, level = "info")]
 pub async fn create_backup_and_upload_webdav() -> Result<()> {
-    let (file_name, temp) = backup::create_backup().await.inspect_err(|err| {
+    let (name, pending) = backup::create_backup(std::env::temp_dir()).await.inspect_err(|err| {
         logging!(error, Type::Backup, "Failed to create backup: {err:#}");
     })?;
 
-    if let Err(err) = backup::WebDavClient::global().upload(temp.path(), file_name).await {
+    if let Err(err) = backup::WebDavClient::global().upload(&pending, name).await {
         logging!(error, Type::Backup, "Failed to upload to WebDAV: {err:#}");
         backup::WebDavClient::global().reset();
         return Err(err);
@@ -137,16 +137,16 @@ async fn restore_backup_archive(path: PathBuf) -> Result<()> {
     };
 
     let home_dir = app_home_dir()?;
-    AsyncHandler::spawn_blocking(move || -> Result<()> {
+    let profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
+    let _profile_write = AsyncHandler::spawn_blocking(move || -> Result<_> {
         let file = std::fs::File::open(&path)?;
         let mut zip = zip::ZipArchive::new(file)?;
         zip.extract(&home_dir)?;
-        Ok(())
+        Ok(profile_write)
     })
     .await
     .map_err(|join| anyhow!("backup extraction task failed: {join}"))??;
 
-    let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
     finalize_restored_verge_config(webdav_url, webdav_username, webdav_password).await
 }
 
@@ -181,23 +181,17 @@ pub async fn create_local_backup_with_namer<F>(namer: F) -> Result<String>
 where
     F: FnOnce(&str) -> String,
 {
-    let (file_name, temp) = backup::create_backup().await.inspect_err(|err| {
+    let backup_dir = local_backup_dir()?;
+    let staging_dir = backup_dir.join(".pending");
+    fs::create_dir_all(&staging_dir).await?;
+    let (name, pending) = backup::create_backup(staging_dir).await.inspect_err(|err| {
         logging!(error, Type::Backup, "Failed to create local backup: {err:#}");
     })?;
 
-    let backup_dir = local_backup_dir()?;
-    let final_name = namer(file_name.as_str());
+    let final_name = namer(name.as_str());
     let target_path = backup_dir.join(final_name.as_str());
 
-    if let Err(err) = move_file(temp.path(), &target_path).await {
-        logging!(
-            error,
-            Type::Backup,
-            "Failed to move local backup file to {}: {err:#}",
-            target_path.display()
-        );
-        return Err(err);
-    }
+    publish_backup(pending, target_path).await?;
 
     Ok(final_name)
 }
@@ -252,25 +246,24 @@ async fn ensure_parent(path: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn move_file(from: &Path, to: &Path) -> Result<()> {
-    ensure_parent(to).await?;
-    match fs::rename(from, to).await {
-        Ok(_) => Ok(()),
-        Err(rename_err) => {
-            logging!(
-                warn,
-                Type::Backup,
-                "Failed to rename backup file directly, fallback to copy/remove: {rename_err}"
-            );
-            fs::copy(from, to)
-                .await
-                .map_err(|err| anyhow!("Failed to copy backup file: {err:#}"))?;
-            fs::remove_file(from)
-                .await
-                .map_err(|err| anyhow!("Failed to remove temp backup file: {err:#}"))?;
-            Ok(())
-        }
-    }
+#[tokio::test]
+async fn publishing_a_backup_never_replaces_an_existing_archive() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let first = tempfile::NamedTempFile::new_in(&dir)?.into_temp_path();
+    let second = tempfile::NamedTempFile::new_in(&dir)?.into_temp_path();
+    let target = dir.path().join("backup.zip");
+    fs::write(&first, b"old").await?;
+    publish_backup(first, target.clone()).await?;
+    fs::write(&second, b"new").await?;
+    assert!(publish_backup(second, target.clone()).await.is_err());
+    assert_eq!(fs::read(&target).await?, b"old");
+    assert_eq!(std::fs::read_dir(dir.path())?.count(), 1);
+    Ok(())
+}
+
+async fn publish_backup(pending: tempfile::TempPath, target: PathBuf) -> Result<()> {
+    AsyncHandler::spawn_blocking(move || pending.persist_noclobber(target)).await??;
+    Ok(())
 }
 
 pub async fn list_local_backup() -> Result<Vec<LocalBackupFile>> {
