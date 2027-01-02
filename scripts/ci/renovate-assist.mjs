@@ -165,7 +165,7 @@ export async function inspect(github, context, pr) {
       continue
     const job = check.detailsUrl?.match(/\/actions\/runs\/\d+\/job\/(\d+)$/)
     if (!job) continue
-    const { data } = await github.rest.actions.getJob({
+    const { data } = await github.rest.actions.getJobForWorkflowRun({
       ...context.repo,
       job_id: Number(job[1]),
     })
