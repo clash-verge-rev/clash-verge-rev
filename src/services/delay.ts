@@ -1,7 +1,6 @@
 import {
   delayProxyByName,
   healthcheckNodeInProvider,
-  type ProxyDelay,
 } from 'tauri-plugin-mihomo-api'
 
 import {
@@ -278,7 +277,6 @@ class DelayManager {
     member: InteractableProxyMember,
     group: string,
     timeout: number,
-    onRetry?: () => void,
   ): Promise<DelayUpdate> {
     const name = member.ref.name
     const providerName =
@@ -297,24 +295,40 @@ class DelayManager {
       const url = this.getUrl(group)
       debugLog(`[DelayManager] 调用API测试延迟，代理: ${name}, URL: ${url}`)
 
-      const attempt = async () => {
-        let timer: ReturnType<typeof setTimeout> | undefined
+      let publishedTimeout: DelayUpdate | undefined
+      const attempt = async (final: boolean) => {
+        let expired = false
+        const timer = setTimeout(() => {
+          expired = true
+          if (final) {
+            publishedTimeout = this.setDelay(name, group, 0, {
+              elapsed: Date.now() - startTime,
+            })
+          }
+        }, timeout)
+
         try {
-          return await Promise.race([
-            this.unifiedDelayCheck(apiName, url, timeout, providerName),
-            new Promise<ProxyDelay>((resolve) => {
-              timer = setTimeout(() => resolve({ delay: 0 }), timeout)
-            }),
-          ])
+          const result = await this.unifiedDelayCheck(
+            apiName,
+            url,
+            timeout,
+            providerName,
+          )
+          return expired ? 0 : result.delay
+        } catch (error) {
+          if (expired) return 0
+          throw error
         } finally {
           clearTimeout(timer)
         }
       }
 
-      let result = await attempt()
-      if (classifyDelay(result.delay, timeout) === 'timeout') {
-        onRetry?.()
-        result = await attempt()
+      let delay = await attempt(false)
+      if (classifyDelay(delay, timeout) === 'timeout') {
+        delay = await attempt(true)
+        if (publishedTimeout) {
+          return this.getDelayUpdate(name, group) ?? publishedTimeout
+        }
       }
 
       const elapsedTime = Date.now() - startTime
@@ -322,7 +336,6 @@ class DelayManager {
         await new Promise((resolve) => setTimeout(resolve, 500 - elapsedTime))
       }
 
-      const delay = result.delay
       const elapsed = elapsedTime
       debugLog(`[DelayManager] 延迟测试完成，代理: ${name}, 结果: ${delay}ms`)
 
@@ -341,9 +354,9 @@ class DelayManager {
     members: InteractableProxyMember[],
     group: string,
     timeout: number,
-    concurrency = 36,
   ) {
     const proxies = members.filter((member) => !isIdleChain(member))
+    const concurrency = Math.min(50, proxies.length)
     debugLog(
       `[DelayManager] 批量测试延迟开始，组: ${group}, 数量: ${proxies.length}, 并发数: ${concurrency}`,
     )
@@ -354,14 +367,12 @@ class DelayManager {
     })
 
     let index = 0
-    let detached = 0
     const startTime = Date.now()
 
     const help = async (): Promise<void> => {
       const currMember = proxies.at(index++)
       if (!currMember) return
       const currName = currMember.ref.name
-      let next: Promise<void> | undefined
 
       try {
         if (index > 1) {
@@ -370,11 +381,7 @@ class DelayManager {
           )
         }
 
-        await this.measureDelay(currMember, group, timeout, () => {
-          if (detached >= actualConcurrency) return
-          detached++
-          next = help()
-        })
+        await this.measureDelay(currMember, group, timeout)
       } catch (error) {
         console.error(
           `[DelayManager] 批量测试单个代理出错，代理: ${currName}`,
@@ -383,15 +390,11 @@ class DelayManager {
         this.setDelay(currName, group, 1e6)
       }
 
-      if (next) detached--
-      return next ?? help()
+      return help()
     }
 
-    const actualConcurrency = Math.min(concurrency, names.length, 10)
-    debugLog(`[DelayManager] 实际并发数: ${actualConcurrency}`)
-
     const promiseList: Promise<void>[] = []
-    for (let i = 0; i < actualConcurrency; i++) {
+    for (let i = 0; i < concurrency; i++) {
       promiseList.push(help())
     }
 
