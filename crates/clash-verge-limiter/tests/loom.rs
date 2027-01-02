@@ -37,7 +37,7 @@ fn limiter_at(now_ms: u64) -> (Arc<MockClock>, Arc<TestLimiter>) {
 fn run_two_concurrent_checks<C: Clock + 'static>(limiter: &Arc<Limiter<C>>) -> usize {
     let handles: [_; 2] = std::array::from_fn(|_| {
         let limiter = Arc::clone(limiter);
-        loom::thread::spawn(move || limiter.check())
+        loom::thread::spawn(move || limiter.try_admit())
     });
 
     handles
@@ -63,7 +63,7 @@ fn admits_exactly_one_caller_in_an_eligible_window() {
 fn rejects_concurrent_callers_inside_the_restricted_period() {
     loom::model(|| {
         let (clock, limiter) = limiter_at(START_MS);
-        assert!(limiter.check());
+        assert!(limiter.try_admit());
 
         clock.0.store(START_MS + PERIOD_MS - 1, Ordering::SeqCst);
 
@@ -75,7 +75,7 @@ fn rejects_concurrent_callers_inside_the_restricted_period() {
 fn admits_exactly_one_caller_at_the_period_boundary() {
     loom::model(|| {
         let (clock, limiter) = limiter_at(START_MS);
-        assert!(limiter.check());
+        assert!(limiter.try_admit());
 
         clock.0.store(START_MS + PERIOD_MS, Ordering::SeqCst);
 
@@ -148,7 +148,7 @@ fn stale_clock_sample_does_not_reopen_the_period() {
 
         let stale_caller = {
             let limiter = Arc::clone(&limiter);
-            loom::thread::spawn(move || limiter.check())
+            loom::thread::spawn(move || limiter.try_admit())
         };
 
         while clock.sampled.load(Ordering::SeqCst) < 1 {
@@ -158,7 +158,7 @@ fn stale_clock_sample_does_not_reopen_the_period() {
 
         let later_caller = {
             let limiter = Arc::clone(&limiter);
-            loom::thread::spawn(move || limiter.check())
+            loom::thread::spawn(move || limiter.try_admit())
         };
 
         let later_admitted = later_caller.join().unwrap();
@@ -171,7 +171,7 @@ fn stale_clock_sample_does_not_reopen_the_period() {
         stale_caller.thread().unpark();
 
         let stale_admitted = stale_caller.join().unwrap();
-        let reopened = limiter.check();
+        let reopened = limiter.try_admit();
 
         assert!(
             !stale_admitted,
@@ -194,7 +194,7 @@ fn multiple_stale_clock_samples_cannot_reopen_the_period() {
 
         let stale_callers: [_; 2] = std::array::from_fn(|_| {
             let limiter = Arc::clone(&limiter);
-            loom::thread::spawn(move || limiter.check())
+            loom::thread::spawn(move || limiter.try_admit())
         });
 
         while clock.sampled.load(Ordering::SeqCst) < 2 {
@@ -202,7 +202,7 @@ fn multiple_stale_clock_samples_cannot_reopen_the_period() {
         }
         clock.current.store(LATER_MS, Ordering::SeqCst);
         assert!(
-            limiter.check(),
+            limiter.try_admit(),
             "the later caller must be admitted before the stale callers resume"
         );
 
@@ -220,6 +220,6 @@ fn multiple_stale_clock_samples_cannot_reopen_the_period() {
             stale_admitted, 0,
             "stale callers must not be admitted after the later caller"
         );
-        assert!(!limiter.check(), "stale callers reopened the period at {LATER_MS}");
+        assert!(!limiter.try_admit(), "stale callers reopened the period at {LATER_MS}");
     });
 }

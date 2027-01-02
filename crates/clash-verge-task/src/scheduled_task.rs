@@ -20,6 +20,12 @@ pub enum Next<W> {
     Run(W),
 }
 
+/// Whether a mailbox update should wake the driver.
+pub enum Wake {
+    Notify,
+    Skip,
+}
+
 /// Synchronous policy owned and called by one driver.
 pub trait ScheduledTask {
     /// The merged pending input. Its default value represents no requests.
@@ -42,11 +48,11 @@ pub struct Mailbox<I> {
 impl<I> Mailbox<I> {
     /// Merge into the pending slot under a short synchronous lock.
     ///
-    /// Return true from `merge` when the driver should wake up. This only
+    /// Return `Wake::Notify` from `merge` when the driver should wake up. This only
     /// submits input. Any completion reply belongs to the caller's protocol.
-    pub fn update(&self, merge: impl FnOnce(&mut I) -> bool) {
-        let changed = merge(&mut *self.pending.lock());
-        if changed {
+    pub fn update(&self, merge: impl FnOnce(&mut I) -> Wake) {
+        let wake = merge(&mut *self.pending.lock());
+        if matches!(wake, Wake::Notify) {
             self.changed.notify_one();
         }
     }

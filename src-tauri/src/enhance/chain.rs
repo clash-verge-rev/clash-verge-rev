@@ -33,7 +33,8 @@ pub(crate) fn invalidate_chain_item(path: &Path) {
     drop(removed);
 }
 
-pub(super) async fn load_chain_item(item: &PrfItem) -> Option<Arc<ChainItem>> {
+pub(super) async fn load_chain_item(item: Option<&PrfItem>) -> Option<Arc<ChainItem>> {
+    let item = item?;
     let itype = item.itype.as_deref()?;
     let file = item.file.as_deref()?;
     let path = dirs::app_profiles_dir().ok()?.join(file);

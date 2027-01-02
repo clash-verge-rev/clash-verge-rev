@@ -5,7 +5,7 @@ use crate::{
     utils::{dirs, help},
 };
 use anyhow::Result;
-use clash_verge_logging::{Type, logging};
+use clash_verge_logging::{LogFileLimits, Type, logging};
 use log::LevelFilter;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -515,11 +515,11 @@ impl IVerge {
         patch_opt_field!(self, patch, enable_external_controller);
     }
 
-    pub(crate) fn log_file_limits(&self) -> (u64, usize) {
-        (
-            self.app_log_max_size.unwrap_or(Self::DEFAULT_LOG_SIZE_KB),
-            self.app_log_max_count.unwrap_or(Self::DEFAULT_LOG_COUNT),
-        )
+    pub(crate) fn log_file_limits(&self) -> LogFileLimits {
+        LogFileLimits {
+            max_size_kb: self.app_log_max_size.unwrap_or(Self::DEFAULT_LOG_SIZE_KB),
+            max_files: self.app_log_max_count.unwrap_or(Self::DEFAULT_LOG_COUNT),
+        }
     }
 
     pub fn get_log_level(&self) -> LevelFilter {

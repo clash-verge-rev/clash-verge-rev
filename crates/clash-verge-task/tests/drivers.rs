@@ -1,6 +1,6 @@
 use clash_verge_task::{
     countdown,
-    scheduled_task::{self, Mailbox, Next, ScheduledTask},
+    scheduled_task::{self, Mailbox, Next, ScheduledTask, Wake},
     watch_task,
 };
 use std::{error::Error, future::ready, time::Duration};
@@ -44,10 +44,10 @@ impl ScheduledTask for Schedule {
 fn request(mailbox: &Mailbox<Option<Instant>>, due: Instant) {
     mailbox.update(|pending| {
         if pending.is_some_and(|current| current <= due) {
-            return false;
+            return Wake::Skip;
         }
         *pending = Some(due);
-        true
+        Wake::Notify
     });
 }
 

@@ -70,7 +70,7 @@ proptest! {
                 None => true,
                 Some(last) => now >= last + period,
             };
-            let actual = limiter.check();
+            let actual = limiter.try_admit();
             prop_assert!(
                 actual == expected,
                 "period={} now={} last={:?}",
@@ -93,10 +93,10 @@ proptest! {
         let clock = SequenceClock::new(vec![start, start, boundary - 1, boundary]);
         let limiter = Limiter::new(Duration::from_millis(period), &clock);
 
-        prop_assert!(limiter.check(), "first check at {}", start);
-        prop_assert!(!limiter.check(), "repeated check at {}", start);
-        prop_assert!(!limiter.check(), "pre-boundary check at {}", boundary - 1);
-        prop_assert!(limiter.check(), "boundary check at {}", boundary);
+        prop_assert!(limiter.try_admit(), "first check at {}", start);
+        prop_assert!(!limiter.try_admit(), "repeated check at {}", start);
+        prop_assert!(!limiter.try_admit(), "pre-boundary check at {}", boundary - 1);
+        prop_assert!(limiter.try_admit(), "boundary check at {}", boundary);
     }
 
     #[test]
@@ -111,7 +111,7 @@ proptest! {
         let mut admitted = Vec::new();
 
         for now in times {
-            if limiter.check() {
+            if limiter.try_admit() {
                 admitted.push(now);
             }
         }
@@ -135,14 +135,14 @@ proptest! {
         let base_times = timestamps(start, &deltas);
         let base_clock = SequenceClock::new(base_times.clone());
         let base = Limiter::new(Duration::from_millis(period), &base_clock);
-        let base_results: Vec<bool> = base_times.iter().map(|_| base.check()).collect();
+        let base_results: Vec<bool> = base_times.iter().map(|_| base.try_admit()).collect();
 
         let mut repeated_times = vec![start, start];
         repeated_times.extend_from_slice(&base_times[1..]);
         let repeated_len = repeated_times.len();
         let repeated_clock = SequenceClock::new(repeated_times);
         let repeated = Limiter::new(Duration::from_millis(period), &repeated_clock);
-        let repeated_results: Vec<bool> = (0..repeated_len).map(|_| repeated.check()).collect();
+        let repeated_results: Vec<bool> = (0..repeated_len).map(|_| repeated.try_admit()).collect();
 
         prop_assert!(repeated_results[0]);
         prop_assert!(!repeated_results[1]);
@@ -167,8 +167,8 @@ proptest! {
 
         for now in times {
             prop_assert_eq!(
-                zero.check(),
-                submillisecond.check(),
+                zero.try_admit(),
+                submillisecond.try_admit(),
                 "nanos={} now={}",
                 nanos,
                 now
@@ -184,8 +184,8 @@ proptest! {
         let clock = SequenceClock::new(vec![start, start]);
         let limiter = Limiter::new(Duration::from_millis(period), &clock);
 
-        prop_assert!(limiter.check());
-        prop_assert!(!limiter.check());
+        prop_assert!(limiter.try_admit());
+        prop_assert!(!limiter.try_admit());
     }
 }
 
@@ -194,7 +194,7 @@ fn max_timestamp_boundary_does_not_overflow() {
     let clock = SequenceClock::new(vec![u64::MAX - 1, u64::MAX, u64::MAX]);
     let limiter = Limiter::new(Duration::from_millis(1), &clock);
 
-    assert!(limiter.check());
-    assert!(limiter.check());
-    assert!(!limiter.check());
+    assert!(limiter.try_admit());
+    assert!(limiter.try_admit());
+    assert!(!limiter.try_admit());
 }
