@@ -33,7 +33,7 @@ pub async fn switch_proxy_node(group_name: String, proxy_name: String, unfix: bo
 #[tauri::command]
 #[specta::specta]
 pub async fn get_proxy_view() -> CmdResult<ProxyViewV1> {
-    let runtime = Config::runtime().await.latest_arc();
+    let runtime = Config::runtime().await.latest_snapshot();
     let mihomo = Handle::mihomo();
     crate::feat::proxy_view::load_proxy_view(
         runtime.config.as_ref(),

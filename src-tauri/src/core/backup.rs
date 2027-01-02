@@ -78,7 +78,7 @@ impl WebDavClient {
             if let Some(cfg_arc) = existing_config.clone() {
                 (*cfg_arc).clone()
             } else {
-                let verge = Config::verge().await.data_arc();
+                let verge = Config::verge().await.committed_snapshot();
                 let (url, username, password) = match (
                     verge.webdav_url.as_ref(),
                     verge.webdav_username.as_ref(),

@@ -121,7 +121,7 @@ static BACKUP_REQUESTS: LazyLock<Arc<Mailbox<BackupInput>>> =
 
 pub(crate) async fn init() {
     let _write = Config::lock_config_write().await;
-    publish_settings(&Config::verge().await.data_arc());
+    publish_settings(&Config::verge().await.committed_snapshot());
 }
 
 pub(crate) fn publish_settings(verge: &IVerge) {

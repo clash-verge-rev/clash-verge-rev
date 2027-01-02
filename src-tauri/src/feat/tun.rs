@@ -34,7 +34,11 @@ pub(crate) fn request_tun_reconciliation() {
 
 pub async fn reconcile_startup_tun_availability() {
     let _config_write = Config::lock_config_write().await;
-    let tun_enabled = Config::verge().await.data_arc().enable_tun_mode.unwrap_or(false);
+    let tun_enabled = Config::verge()
+        .await
+        .committed_snapshot()
+        .enable_tun_mode
+        .unwrap_or(false);
     if !RUN_STATE.state().startup_tun_should_be_disabled(tun_enabled) {
         return;
     }
@@ -65,7 +69,11 @@ pub async fn reconcile_tun_availability() {
     }
 
     // Legacy writers may still hold an uncommitted draft.
-    let tun_enabled = Config::verge().await.data_arc().enable_tun_mode.unwrap_or(false);
+    let tun_enabled = Config::verge()
+        .await
+        .committed_snapshot()
+        .enable_tun_mode
+        .unwrap_or(false);
     if !state.tun_should_be_disabled(tun_enabled) {
         return;
     }

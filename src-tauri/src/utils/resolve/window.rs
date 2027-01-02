@@ -48,7 +48,7 @@ pub async fn build_new_window() -> Result<WebviewWindow, String> {
     let app_handle = handle::Handle::app_handle();
 
     let config = Config::verge().await;
-    let latest = config.latest_arc();
+    let latest = config.latest_snapshot();
     let start_page = latest.start_page.as_deref().unwrap_or("/");
     let initial_theme_mode = latest.theme_mode.as_deref().unwrap_or("system");
     let resolved_theme = match initial_theme_mode {

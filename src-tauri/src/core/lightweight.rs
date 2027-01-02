@@ -128,9 +128,17 @@ async fn refresh_lightweight_tray_state() {
 pub async fn auto_lightweight_boot() -> Result<()> {
     let generation = TIMER_GENERATION.load(Ordering::Acquire);
     let verge_config = Config::verge().await;
-    let is_enable_auto = verge_config.data_arc().enable_auto_light_weight_mode.unwrap_or(false);
-    let is_silent_start = verge_config.data_arc().enable_silent_start.unwrap_or(false);
-    if is_enable_auto && verge_config.latest_arc().enable_auto_light_weight_mode.unwrap_or(false) {
+    let is_enable_auto = verge_config
+        .committed_snapshot()
+        .enable_auto_light_weight_mode
+        .unwrap_or(false);
+    let is_silent_start = verge_config.committed_snapshot().enable_silent_start.unwrap_or(false);
+    if is_enable_auto
+        && verge_config
+            .latest_snapshot()
+            .enable_auto_light_weight_mode
+            .unwrap_or(false)
+    {
         enable_auto_light_weight_mode_at(generation).await;
     }
     if is_silent_start {
@@ -213,8 +221,11 @@ pub async fn add_light_weight_timer() {
 async fn auto_light_weight_is_enabled() -> bool {
     let verge = Config::verge().await;
     // A disable applies before persistence. A rollback restores eligibility for future hides.
-    verge.data_arc().enable_auto_light_weight_mode.unwrap_or(false)
-        && verge.latest_arc().enable_auto_light_weight_mode.unwrap_or(false)
+    verge
+        .committed_snapshot()
+        .enable_auto_light_weight_mode
+        .unwrap_or(false)
+        && verge.latest_snapshot().enable_auto_light_weight_mode.unwrap_or(false)
 }
 
 fn setup_auto_light_weight_listeners(generation: u64) {
@@ -241,7 +252,11 @@ fn prepare_countdown(generation: u64) -> Option<impl Future<Output = Duration>> 
     }
 
     Some(async {
-        let minutes = Config::verge().await.data_arc().auto_light_weight_minutes.unwrap_or(10);
+        let minutes = Config::verge()
+            .await
+            .committed_snapshot()
+            .auto_light_weight_minutes
+            .unwrap_or(10);
         logging!(
             info,
             Type::Timer,

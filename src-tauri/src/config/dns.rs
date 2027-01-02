@@ -61,7 +61,7 @@ impl Config {
 
     pub(crate) async fn sync_dns_override() -> Result<()> {
         let _config_write = Self::lock_config_write().await;
-        let state = Self::runtime().await.data_arc().dns_override.clone();
+        let state = Self::runtime().await.committed_snapshot().dns_override.clone();
         let Some(state) = state else {
             return Ok(());
         };
@@ -76,7 +76,7 @@ impl Config {
             PENDING_DNS_OVERRIDE_NOTICE.store(true, Ordering::Relaxed);
             Handle::notice(NoticeStatus::DnsOverrideAutoDisabled, "");
         }
-        let result = verge.data_arc().save_file().await;
+        let result = verge.committed_snapshot().save_file().await;
         Handle::refresh_verge();
         result
     }

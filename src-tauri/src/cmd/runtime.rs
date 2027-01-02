@@ -12,7 +12,7 @@ use tristr::alias::String;
 pub async fn get_runtime_config() -> CmdResult<Option<crate::ipc::YamlMapping>> {
     Ok(Config::runtime()
         .await
-        .latest_arc()
+        .latest_snapshot()
         .config
         .clone()
         .map(crate::ipc::YamlMapping))
@@ -22,7 +22,7 @@ pub async fn get_runtime_config() -> CmdResult<Option<crate::ipc::YamlMapping>> 
 #[specta::specta]
 pub async fn get_runtime_yaml() -> CmdResult<std::string::String> {
     let runtime = Config::runtime().await;
-    let runtime = runtime.latest_arc();
+    let runtime = runtime.latest_snapshot();
 
     let config = runtime.config.as_ref();
     config
@@ -34,7 +34,9 @@ pub async fn get_runtime_yaml() -> CmdResult<std::string::String> {
 #[tauri::command]
 #[specta::specta]
 pub async fn get_runtime_logs() -> CmdResult<RuntimeLogs> {
-    Ok(RuntimeLogs(Config::runtime().await.latest_arc().chain_logs.clone()))
+    Ok(RuntimeLogs(
+        Config::runtime().await.latest_snapshot().chain_logs.clone(),
+    ))
 }
 
 #[derive(serde::Serialize, specta::Type)]
