@@ -185,7 +185,7 @@ async fn disable_all_proxies(sys: Sysproxy, auto: Autoproxy) -> Result<()> {
 
 pub(super) type ProxyTarget = (Sysproxy, Autoproxy);
 
-fn disabled_target(mut sys: Sysproxy, mut auto: Autoproxy) -> ProxyTarget {
+const fn disabled_target(mut sys: Sysproxy, mut auto: Autoproxy) -> ProxyTarget {
     sys.enable = false;
     auto.enable = false;
     (sys, auto)
@@ -399,6 +399,8 @@ impl Sysopt {
         if restart_guard {
             guard.start();
         }
+        drop(guard);
+        drop(state);
         result
     }
 

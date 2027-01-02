@@ -584,8 +584,7 @@ impl CoreManager {
             self.shorten_sidecar_stop(deadline);
         }
         let _life = self.lifecycle_lock.lock().await;
-        self.controlled_stop_core_with_intent(ProxyStopIntent::Clear, kill_by)
-            .await
+        Box::pin(self.controlled_stop_core_with_intent(ProxyStopIntent::Clear, kill_by)).await
     }
 
     pub(crate) async fn controlled_stop_core_inner(&self) -> Result<()> {

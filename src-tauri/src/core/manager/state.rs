@@ -252,7 +252,8 @@ async fn wait_for_child(
                 () = tokio::time::sleep_until(deadline) => break,
                 update = stop.changed() => {
                     if update.is_err() { break; }
-                    if let Some(earlier) = *stop.borrow_and_update() {
+                    let requested = *stop.borrow_and_update();
+                    if let Some(earlier) = requested {
                         deadline = deadline.min(earlier);
                     }
                 }
