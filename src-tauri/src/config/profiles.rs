@@ -40,6 +40,7 @@ use tokio::{
 use tristr::alias::String;
 
 pub(crate) static PROFILE_WRITE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static REFRESH_PUBLICATION: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
 
 static SELECTED_ACTIVATION: OnceLock<watch::Sender<SelectedActivation>> = OnceLock::new();
 
@@ -133,6 +134,7 @@ pub(crate) async fn current_mapping(profiles: &IProfiles) -> Result<Mapping> {
                     Some(file) => dirs::app_profiles_dir()?.join(file.as_str()),
                     None => bail!("failed to get the file field"),
                 };
+                let _read = REFRESH_PUBLICATION.read().await;
                 return help::read_mapping(&file_path).await;
             }
             bail!("failed to find the current profile \"uid:{current}\"");
@@ -288,15 +290,22 @@ pub(crate) async fn save_remote_refresh(
 }
 
 async fn save_refresh_files(path: &Path, body: &str, save_index: impl Future<Output = Result<()>>) -> Result<()> {
-    let target;
-    let path = match fs::symlink_metadata(path).await {
-        Ok(metadata) if metadata.is_symlink() => {
-            target = fs::canonicalize(path).await?;
-            target.as_path()
+    let mut target = path.to_owned();
+    let mut followed = 0;
+    loop {
+        match fs::symlink_metadata(&target).await {
+            Ok(metadata) if metadata.is_symlink() => {
+                anyhow::ensure!(followed < 40, "too many symbolic links: {}", path.display());
+                followed += 1;
+                let next = fs::read_link(&target).await?;
+                target = target.with_file_name(next);
+            }
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+            _ => break,
         }
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
-        _ => path,
-    };
+    }
+    let path = target.as_path();
+    let _publish = REFRESH_PUBLICATION.write().await;
     let original = match fs::read(path).await {
         Ok(bytes) => Some(bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
@@ -539,7 +548,7 @@ pub(crate) async fn prune_refreshed_groups(
         return Ok(());
     }
     let runtime = Config::runtime().await;
-    let Some(config) = applied.config.as_ref() else {
+    let Some(config) = applied.complete_profile_config() else {
         return Ok(());
     };
     let groups = match config.get("proxy-groups") {
@@ -915,7 +924,7 @@ mod tests {
         let target = root.join("target");
         let link = root.join("link");
         fs::write(&target, "original").await?;
-        std::os::unix::fs::symlink(&target, &link)?;
+        std::os::unix::fs::symlink("target", &link)?;
         let error = save_refresh_files(&link, "replacement", async {
             assert_eq!(fs::read(&target).await?, b"replacement");
             bail!("index failure")
@@ -923,8 +932,12 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(error.to_string(), "index failure");
-        assert_eq!(fs::read_link(&link).await?, target);
+        assert_eq!(fs::read_link(&link).await?, Path::new("target"));
         assert_eq!(fs::read(&target).await?, b"original");
+        fs::remove_file(&target).await?;
+        save_refresh_files(&link, "recovered", async { Ok(()) }).await?;
+        assert_eq!(fs::read_link(&link).await?, Path::new("target"));
+        assert_eq!(fs::read(&target).await?, b"recovered");
         Ok(())
     }
 
@@ -941,6 +954,7 @@ mod tests {
                 }
             }
             let result = save_refresh_files(&path, "replacement", async {
+                assert!(REFRESH_PUBLICATION.try_read().is_err());
                 assert_eq!(fs::read(&path).await?, b"replacement");
                 bail!("index failure")
             })

@@ -177,6 +177,7 @@ pub async fn update_profile(uid: &str, option: Option<&PrfOption>, is_manual_tri
                 };
                 let message = mask_err(&message);
                 let message = if profile_persisted {
+                    announce(Refresh::Profiles);
                     format!("订阅已保存，但未能确认已应用到内核: {message}")
                 } else {
                     message
