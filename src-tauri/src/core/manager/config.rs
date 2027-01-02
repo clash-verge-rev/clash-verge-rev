@@ -14,7 +14,7 @@ use crate::{
     utils::{dirs, help},
 };
 use anyhow::{Result, anyhow};
-use clash_verge_draft::DraftTransaction;
+use clash_verge_draft::{DraftTransaction, SharedDraft};
 use clash_verge_logging::{Type, logging};
 use clash_verge_service_ipc::StageRuntimeOutcome;
 use std::{
@@ -42,6 +42,18 @@ enum ConfigApplication {
     ReloadFrom(String),
     ReplaceCore,
     Fail(String),
+}
+
+pub(crate) struct ConfigUpdate<'a> {
+    pub(crate) force: bool,
+    pub(crate) refreshed: Option<(&'a str, &'a SharedDraft<IProfiles>)>,
+}
+
+impl ConfigUpdate<'_> {
+    pub(crate) const FORCED: Self = Self {
+        force: true,
+        refreshed: None,
+    };
 }
 
 pub(crate) struct ConfigUpdateGuard<'a>(&'a CoreManager);
@@ -163,6 +175,7 @@ impl CoreManager {
 
         Config::runtime().await.replace_draft(IRuntime {
             config: Some(clash_config.to_owned()),
+            profile_inputs_loaded: false,
             dns_override: None,
             exists_keys: HashSet::new(),
             chain_logs: Default::default(),
@@ -174,12 +187,8 @@ impl CoreManager {
         Ok(())
     }
 
-    pub async fn update_config_forced(&self) -> Result<ValidationOutcome> {
-        self.update_config_with_force(true).await
-    }
-
-    #[tracing::instrument(skip_all, level = "info", fields(force))]
-    pub async fn update_config_with_force(&self, force: bool) -> Result<ValidationOutcome> {
+    #[tracing::instrument(skip_all, level = "info", fields(force = update.force))]
+    pub(crate) async fn update_config(&self, update: ConfigUpdate<'_>) -> Result<ValidationOutcome> {
         if handle::Handle::global().is_exiting() {
             return Ok(ValidationOutcome::Skipped {
                 reason: ValidationSkipReason::Exiting,
@@ -192,18 +201,31 @@ impl CoreManager {
         }
         let _config_update = ConfigUpdateGuard(self);
 
-        if !force && !self.should_update_config() {
+        if !update.force && !self.should_update_config() {
             logging!(debug, Type::Core, "Skipping config update due to debounce");
             return Ok(ValidationOutcome::Skipped {
                 reason: ValidationSkipReason::Debounced,
             });
         }
 
-        if force {
+        if update.force {
             self.set_last_update(Instant::now());
         }
 
-        self.perform_config_update(None).await
+        let outcome = self.perform_config_update(None).await?;
+        if outcome.is_valid()
+            && let Some((uid, snapshot)) = update.refreshed
+            && let Err(error) =
+                crate::config::profiles::prune_refreshed_groups(uid, snapshot, &Config::runtime().await.data_arc())
+                    .await
+        {
+            logging!(
+                warn,
+                Type::Config,
+                "Failed to prune refreshed profile selections: {error:#}"
+            );
+        }
+        Ok(outcome)
     }
 
     #[tracing::instrument(skip_all, level = "info", fields(profile = ?candidate.current, outcome = tracing::field::Empty))]
@@ -283,7 +305,7 @@ impl CoreManager {
     }
 
     pub async fn update_config_checked(&self) -> Result<()> {
-        let outcome = self.update_config_forced().await?;
+        let outcome = self.update_config(ConfigUpdate::FORCED).await?;
         if outcome.is_valid() {
             Ok(())
         } else {

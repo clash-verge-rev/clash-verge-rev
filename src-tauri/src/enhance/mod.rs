@@ -54,9 +54,9 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
     }
 }
 
-async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
+async fn collect_profile_items(profiles: &IProfiles) -> Result<(RenderProfile, bool)> {
     let Some(current_profile_uid) = profiles.current.as_deref() else {
-        return Ok(RenderProfile::default());
+        return Ok((RenderProfile::default(), false));
     };
 
     let current = current_mapping(profiles)
@@ -81,18 +81,28 @@ async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
         load_optional_item(profiles.get_item("Script").ok()),
     );
 
-    Ok(RenderProfile::new(
-        current,
-        name,
-        RenderChain {
-            merge_item,
-            script_item,
-            rules_item,
-            proxies_item,
-            groups_item,
-            global_merge,
-            global_script,
-        },
+    let loaded = merge_item.is_some()
+        && script_item.is_some()
+        && global_merge.is_some()
+        && global_script.is_some()
+        && (rules_item.is_some() || current_item.current_rules().is_none())
+        && (proxies_item.is_some() || current_item.current_proxies().is_none())
+        && (groups_item.is_some() || current_item.current_groups().is_none());
+    Ok((
+        RenderProfile::new(
+            current,
+            name,
+            RenderChain {
+                merge_item,
+                script_item,
+                rules_item,
+                proxies_item,
+                groups_item,
+                global_merge,
+                global_script,
+            },
+        ),
+        loaded,
     ))
 }
 
@@ -141,13 +151,18 @@ async fn read_dns_settings(enabled: bool) -> Option<Mapping> {
     serde_yaml_ng::from_str(&yaml).ok()
 }
 
-/// Returns the enhanced profile, its original keys, script logs, and DNS override decision.
 pub async fn render_runtime_config(
     profiles: &IProfiles,
-) -> Result<(Mapping, HashSet<String>, HashMap<String, ResultLog>, DnsOverrideState)> {
+) -> Result<(
+    Mapping,
+    HashSet<String>,
+    HashMap<String, ResultLog>,
+    DnsOverrideState,
+    bool,
+)> {
     let profile_uid = profiles.current.as_deref().unwrap_or_default();
     let settings = get_config_values(profile_uid).await;
-    let profile = collect_profile_items(profiles).await?;
+    let (profile, loaded) = collect_profile_items(profiles).await?;
     let dns_override = DnsOverrideState::new(
         profile_uid,
         dns_override_source(profile_uid, &profile.config)?,
@@ -175,5 +190,5 @@ pub async fn render_runtime_config(
     }
     notify_discarded_keys(discarded_keys);
 
-    Ok((config, exists_keys, logs, dns_override))
+    Ok((config, exists_keys, logs, dns_override, loaded))
 }

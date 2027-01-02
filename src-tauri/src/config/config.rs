@@ -252,7 +252,8 @@ impl Config {
     }
 
     pub(crate) async fn generate_with_profiles(profiles: &IProfiles) -> Result<()> {
-        let (mut config, exists_keys, logs, dns_override) = enhance::render_runtime_config(profiles).await?;
+        let (mut config, exists_keys, logs, dns_override, profile_inputs_loaded) =
+            enhance::render_runtime_config(profiles).await?;
 
         resolve_provider_path_conflicts(&mut config, &dirs::app_home_dir()?)?;
         sanitize_tunnels_proxy(&mut config);
@@ -266,6 +267,7 @@ impl Config {
             dns_override: Some(dns_override),
             exists_keys,
             chain_logs: logs,
+            profile_inputs_loaded,
         });
 
         Ok(())
