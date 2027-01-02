@@ -13,7 +13,13 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Deserialize)]
 struct FastResponse {
+    client: Option<FastClient>,
     targets: Vec<FastTarget>,
+}
+
+#[derive(Deserialize)]
+struct FastClient {
+    location: FastLocation,
 }
 
 #[derive(Deserialize)]
@@ -31,15 +37,10 @@ fn item(status: impl Into<String>) -> UnlockItem {
 }
 
 pub(super) async fn check_netflix(client: &Client) -> UnlockItem {
-    let cdn = check_netflix_cdn(client).await;
-    if cdn.status == "Yes" || cdn.status.starts_with("No") {
-        return cdn;
-    }
-
     let (r1, r2) = tokio::join!(check_title(client, "81280792"), check_title(client, "70143836"),);
 
     let (Ok(status1), Ok(status2)) = (r1, r2) else {
-        return item("Failed");
+        return check_netflix_cdn(client).await;
     };
 
     if status1 == StatusCode::NOT_FOUND && status2 == StatusCode::NOT_FOUND {
@@ -55,6 +56,11 @@ pub(super) async fn check_netflix(client: &Client) -> UnlockItem {
         .any(|s| matches!(*s, StatusCode::OK | StatusCode::MOVED_PERMANENTLY))
     {
         return check_region(client).await;
+    }
+
+    let cdn = check_netflix_cdn(client).await;
+    if cdn.status == "Yes" || cdn.status.starts_with("No") {
+        return cdn;
     }
 
     item(format!("Failed (状态码: {status1}_{status2})"))
@@ -83,14 +89,20 @@ async fn check_region(client: &Client) -> UnlockItem {
         }
     };
 
-    let region = response
+    let region_url = response
         .headers()
         .get("location")
         .and_then(|v| v.to_str().ok())
-        .and_then(|location| location.split('/').nth(3))
+        .unwrap_or_else(|| response.url().as_str());
+
+    let region = region_url
+        .split('/')
+        .nth(3)
+        .filter(|segment| *segment != "title")
         .and_then(|region| region.split('-').next())
         .filter(|region| !region.is_empty())
-        .unwrap_or("us");
+        .unwrap_or("us")
+        .to_ascii_uppercase();
 
     UnlockItem::checked_region(NETFLIX_NAME, "Yes", region)
 }
@@ -114,10 +126,15 @@ async fn check_netflix_cdn(client: &Client) -> UnlockItem {
     }
 
     match response.json::<FastResponse>().await {
-        Ok(data) => data.targets.first().map_or_else(
-            || item("Unknown"),
-            |target| UnlockItem::checked_region(NETFLIX_NAME, "Yes", &target.location.country),
-        ),
+        Ok(data) => data
+            .client
+            .as_ref()
+            .map(|c| c.location.country.as_str())
+            .or_else(|| data.targets.first().map(|t| t.location.country.as_str()))
+            .map_or_else(
+                || item("Unknown"),
+                |country| UnlockItem::checked_region(NETFLIX_NAME, "Yes", country),
+            ),
         Err(e) => {
             logging!(error, Type::Network, "解析 Fast.com API 响应失败: {e}");
             item("Failed (解析错误)")
