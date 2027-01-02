@@ -396,6 +396,8 @@ impl Tray {
         let icon = tray_image(&icon_bytes)?;
 
         let builder = TrayIconBuilder::with_id(TRAY_ID);
+        #[cfg(target_os = "linux")]
+        let builder = builder.title("Clash Verge");
         #[cfg(target_os = "macos")]
         let builder = if verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome") {
             builder.icon_templated(icon)
