@@ -55,7 +55,7 @@ fn sidecar_config_without_tun(yaml: &str) -> Result<std::string::String> {
 }
 
 const CORE_API_READY_TIMEOUT: Duration = Duration::from_secs(15);
-const SIDECAR_SIGTERM_GRACE: Duration = Duration::from_secs(5);
+const SIDECAR_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 #[cfg(target_os = "windows")]
 async fn retry_service_start<Start, StartFuture>(
@@ -190,6 +190,50 @@ async fn wait_for_exit_and_drain_output<T>(wait: impl Future<Output = T>, output
     }
 }
 
+#[cfg(unix)]
+fn request_shutdown(pid: u32) -> bool {
+    let Ok(pid) = i32::try_from(pid) else { return false };
+    // SAFETY: the caller owns the unreaped child.
+    unsafe { libc::kill(pid, libc::SIGTERM) == 0 }
+}
+
+#[cfg(windows)]
+fn windows_creation_flags() -> u32 {
+    use windows_sys::Win32::System::{
+        Console::GetConsoleCP,
+        Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW},
+    };
+    if unsafe { GetConsoleCP() } == 0 {
+        CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+    } else {
+        CREATE_NEW_PROCESS_GROUP
+    }
+}
+
+#[cfg(windows)]
+fn request_shutdown(pid: u32) -> bool {
+    use windows_sys::Win32::System::Console::{
+        AttachConsole, CTRL_BREAK_EVENT, FreeConsole, GenerateConsoleCtrlEvent, GetConsoleCP, GetStdHandle,
+        STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
+    };
+    // SAFETY: the live child handle pins the group leader. Never detach an inherited console.
+    unsafe {
+        if GetConsoleCP() != 0 {
+            return GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, pid) != 0;
+        }
+        let handles = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|id| (id, GetStdHandle(id)));
+        if AttachConsole(pid) == 0 {
+            return false;
+        }
+        let sent = GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, pid) != 0;
+        FreeConsole();
+        for (id, handle) in handles {
+            SetStdHandle(id, handle);
+        }
+        sent
+    }
+}
+
 async fn wait_for_child(
     child: &mut tokio::process::Child,
     mut stop: watch::Receiver<Option<Instant>>,
@@ -198,14 +242,9 @@ async fn wait_for_child(
         status = child.wait() => return status,
         _ = stop.changed() => *stop.borrow_and_update(),
     };
-    #[cfg(not(unix))]
-    let _ = deadline;
-    #[cfg(unix)]
     if let Some(mut deadline) = deadline
         && Instant::now() < deadline
-        && let Some(pid) = child.id().and_then(|id| i32::try_from(id).ok())
-        // SAFETY: this task exclusively owns the unreaped child, so its PID cannot be reused.
-        && unsafe { libc::kill(pid, libc::SIGTERM) } == 0
+        && child.id().is_some_and(request_shutdown)
     {
         loop {
             tokio::select! {
@@ -308,6 +347,8 @@ impl CoreManager {
             crate::core::owner_identity::current_user_pipe_sddl()?,
         );
         let mut command = tokio::process::Command::from(std::process::Command::from(command));
+        #[cfg(windows)]
+        command.creation_flags(windows_creation_flags());
         command.kill_on_drop(true);
         let spawned = {
             #[cfg(unix)]
@@ -402,7 +443,8 @@ impl CoreManager {
     }
 
     pub(super) async fn stop_core_by_sidecar_unprepared(&self, deadline: Option<Instant>) -> Result<()> {
-        let kill_by = deadline.unwrap_or_else(|| Instant::now() + SIDECAR_SIGTERM_GRACE);
+        let latest = Instant::now() + SIDECAR_SHUTDOWN_GRACE;
+        let kill_by = deadline.map_or(latest, |time| time.min(latest));
         if let Some(process) = &self.sidecar.lock().process {
             let kill_by = process.session_deadline.map_or(kill_by, |time| time.min(kill_by));
             process
@@ -420,7 +462,7 @@ impl CoreManager {
         // The lifecycle lock serializes callers. Keep a receipt in the session across timeouts.
         let exit = self.sidecar.lock().exit.clone();
         if let Some(exit) = exit {
-            tokio::time::timeout(SIDECAR_SIGTERM_GRACE + Duration::from_secs(1), exit)
+            tokio::time::timeout(SIDECAR_SHUTDOWN_GRACE + Duration::from_secs(1), exit)
                 .await
                 .context("Sidecar has not exited; core handoff is blocked")?
                 .context("Sidecar exit monitoring failed")?;
@@ -735,7 +777,7 @@ mod readiness_tests {
             child.stdout.take().unwrap().read_u8().await?;
             let (tx, rx) = tokio::sync::watch::channel(None);
             let grace = if signal.is_none() {
-                super::SIDECAR_SIGTERM_GRACE
+                super::SIDECAR_SHUTDOWN_GRACE
             } else {
                 Duration::from_millis(200)
             };
