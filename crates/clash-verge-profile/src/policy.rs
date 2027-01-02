@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn refresh_preserves_edits_made_during_download() -> Result<(), Box<dyn std::error::Error>> {
         let mut item: PrfItem = serde_yaml_ng::from_str(
-            "type: remote\nurl: original\noption: {update_interval: 30, allow_auto_update: true, script: old}",
+            "type: remote\nurl: original\noption: {update_interval: 30, allow_auto_update: true, script: old, rules: removed}",
         )?;
         let original = item.option.clone();
         let refresh = RemoteProfileRefresh {
@@ -270,7 +270,12 @@ mod tests {
             "update_interval: 60\nallow_auto_update: false\nscript: new",
         )?);
         item.apply_remote_refresh("original", original.as_ref(), &refresh)?;
-        let edited = item.option.as_ref().unwrap();
+        let edited = item.option.as_mut().unwrap();
+        let created = edited.prepare_missing_companions(original.as_ref(), |kind| {
+            PrfItem::companion(kind, "created".into(), 2, String::new())
+        });
+        assert!(edited.rules.is_none());
+        assert_eq!(created.len(), 2);
         assert_eq!(edited.update_interval, Some(60));
         assert_eq!(edited.allow_auto_update, Some(false));
         assert_eq!(edited.script.as_deref(), Some("new"));

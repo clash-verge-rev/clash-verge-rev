@@ -177,7 +177,7 @@ async fn persist_new_profile_at(
     let mut items = item
         .option
         .get_or_insert_default()
-        .prepare_missing_companions(new_companion);
+        .prepare_missing_companions(None, new_companion);
     items.push(item);
     profiles
         .with_data_modify(|mut candidate| async move {
@@ -278,7 +278,7 @@ pub(crate) async fn save_remote_refresh(
         let companions = profile
             .option
             .get_or_insert_default()
-            .prepare_missing_companions(new_companion);
+            .prepare_missing_companions(before_download, new_companion);
         let created = stage_new_items(&mut profiles, &dir, companions).await?;
         save_refresh_files(&path, &refresh.body, save_profiles(&profiles)).await?;
         created.commit();
@@ -487,12 +487,17 @@ async fn update_tray_after_activation(generation: u64) {
     }
 }
 
-async fn persist_selected_update<F, Fut>(edit: F) -> Result<()>
-where
-    F: FnOnce(IProfiles) -> Fut + Send,
-    Fut: std::future::Future<Output = Result<(IProfiles, SelectionEdit)>> + Send,
-{
-    let changed = Config::profiles().await.with_data_modify(edit).await?;
+async fn persist_selected_update(edit: impl FnOnce(&mut IProfiles) -> Result<SelectionEdit> + Send) -> Result<()> {
+    let changed = Config::profiles()
+        .await
+        .with_data_modify(move |mut profiles| async move {
+            let change = edit(&mut profiles)?;
+            if change != SelectionEdit::Unchanged {
+                save_profiles(&profiles).await?;
+            }
+            Ok::<_, anyhow::Error>((profiles, change))
+        })
+        .await?;
     if changed != SelectionEdit::Unchanged {
         if changed == SelectionEdit::Changed {
             supersede_selected_activation();
@@ -521,14 +526,7 @@ pub(crate) async fn forget_selected_node(group_name: &str) -> Result<()> {
 }
 
 async fn edit_selected_node(edit: impl FnOnce(&mut PrfItem) -> SelectionEdit + Send) -> Result<()> {
-    persist_selected_update(move |mut profiles| async move {
-        let change = current_item_mut(&mut profiles).map_or(SelectionEdit::Unchanged, edit);
-        if change != SelectionEdit::Unchanged {
-            save_profiles(&profiles).await?;
-        }
-        Ok((profiles, change))
-    })
-    .await
+    persist_selected_update(move |profiles| Ok(current_item_mut(profiles).map_or(SelectionEdit::Unchanged, edit))).await
 }
 
 pub(crate) async fn prune_refreshed_groups(
@@ -556,7 +554,7 @@ pub(crate) async fn prune_refreshed_groups(
     else {
         return Ok(());
     };
-    persist_selected_update(|mut data| async move {
+    persist_selected_update(|data| {
         if data.current.as_deref() != Some(uid)
             || !Arc::ptr_eq(snapshot, &profiles.data_arc())
             || !Arc::ptr_eq(snapshot, &profiles.latest_arc())
@@ -565,10 +563,9 @@ pub(crate) async fn prune_refreshed_groups(
                 .get_item_mut(uid)?
                 .retain_selected_groups(|name| names.contains(name))
         {
-            return Ok((data, SelectionEdit::Unchanged));
+            return Ok(SelectionEdit::Unchanged);
         }
-        save_profiles(&data).await?;
-        Ok((data, SelectionEdit::Repaired))
+        Ok(SelectionEdit::Repaired)
     })
     .await
 }
@@ -583,9 +580,9 @@ async fn persist_reconciled_selected(
         return Ok(());
     }
 
-    persist_selected_update(move |mut profiles| async move {
+    persist_selected_update(move |profiles| {
         if !is_activation_current(generation) || profiles.current.as_deref() != Some(profile_uid) {
-            return Ok((profiles, SelectionEdit::Unchanged));
+            return Ok(SelectionEdit::Unchanged);
         }
 
         let profile = profiles
@@ -594,12 +591,11 @@ async fn persist_reconciled_selected(
             .and_then(|items| items.iter_mut().find(|item| item.uid.as_deref() == Some(profile_uid)))
             .with_context(|| format!("failed to find the profile item \"uid:{profile_uid}\""))?;
         if profile.selected.as_deref().unwrap_or(&[]) != original_selected {
-            return Ok((profiles, SelectionEdit::Unchanged));
+            return Ok(SelectionEdit::Unchanged);
         }
 
         profile.selected = (!selected.is_empty()).then_some(selected);
-        save_profiles(&profiles).await?;
-        Ok((profiles, SelectionEdit::Repaired))
+        Ok(SelectionEdit::Repaired)
     })
     .await
 }
